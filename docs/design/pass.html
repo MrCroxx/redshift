@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redshift · 山口增援推演</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
+main{max-width:840px;margin:auto;--line:var(--border,GrayText);--dim:color-mix(in srgb,var(--foreground,CanvasText) 78%,var(--background,Canvas));--r:var(--radius,8px)}
+label,button,input{cursor:pointer}
+header,.line,.choice,.knobs,.units,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h2{font-size:18px;letter-spacing:.02em;margin:0}
+button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:var(--r);padding:3px 10px;background:transparent}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ring,Highlight)}
+button[aria-pressed=true]{background:var(--foreground,CanvasText);color:var(--background,Canvas)}
+.small,footer,details{font-size:12px;color:var(--dim)}
+.knobs{gap:24px;margin:13px 0 2px}
+.knobs label{flex:1}
+input[type=range]{accent-color:var(--foreground,CanvasText);width:100%;margin:10px 0}
+input[type=checkbox]{vertical-align:middle;accent-color:var(--foreground,CanvasText)}
+output,b,.number{font-variant-numeric:tabular-nums}
+#groups{margin:12px 0 8px;border-top:1px solid var(--line)}
+article{padding:12px 0;border-bottom:1px solid var(--line)}
+h3{font-size:15px;margin:0;display:flex;align-items:center;gap:7px}
+h3:before{content:"";display:block;width:9px;height:9px;background:var(--mark);border-radius:2px}
+.choice{gap:4px}
+.choice button{min-width:34px;line-height:20px;padding:3px 8px}
+.note{margin:2px 0 8px}
+.units{justify-content:start;flex-wrap:wrap;gap:6px}
+.units span{display:inline-block;font-size:12px}
+.badge{border:1px solid var(--line);border-left:4px solid var(--mark);border-radius:4px;padding:1px 6px;font-variant-numeric:tabular-nums}
+.info{font-variant-numeric:tabular-nums;margin-top:5px}
+footer{align-items:start;flex-wrap:wrap}
+summary{cursor:pointer;margin-top:8px}
+@media(max-width:490px){h2{font-size:16px}.knobs{gap:14px}.choice button{min-width:29px;padding:2px 4px}.small,footer{font-size:12px}body{font-size:13px}.info span{display:block}}
+</style>
+</head>
+<body>
+<main>
+<header><h2>第六泵站 · 山口增援</h2><button type="button" id="reset">重置</button></header>
+<div class="small">调走 0、1 或 2 套增产设备。只比较同族动员前后的到场组数，不计伤亡与战力。</div>
+<div class="knobs">
+<label><span class="line">交火时间 <b id="endLabel"></b></span><input id="end" type="range" min="20" max="120" step="5" value="45"></label>
+<label><span class="line">单程行军 <b id="roadLabel"></b></span><input id="road" type="range" min="10" max="50" step="5" value="20"></label>
+</div>
+<label><input type="checkbox" id="reserve"> 动员后优先留出 120 份材料用于研究</label>
+<div id="groups"></div>
+<footer><span id="stock"></span><span>色条为到场秒数 · 组数变化和收入减少均与本族零动员相比</span></footer>
+<details><summary>口径与限制</summary>
+<p>起始 120 材料、30 精材。基地每秒给 2 材料，每 5 秒给 1 精材。普通增援每组 60 材料，开工扣款，单线有钱就造。研究需 120 材料与 40 精材。勾选后仅留材料，不自动购买。先执行动员指令，若余额不足则等到能留够再开工。</p>
+<p>人类两车每车每 15 秒运回 15 材料。每派一车花 24 材料，抵达后用 8 秒救回一辆失能车，回程结束再开始运输。常规装配每 20 秒一组。</p>
+<p>寄居种每个采集壳每秒产 1 材料。花 18 材料、6 秒改装一副，改完出发并留在前线。新壳与人员并行准备 15 秒，再用独立工位装配 5 秒。</p>
+<p>阵列每个勘测节点每秒增产 1 材料。调入工厂后每秒改为贡献 1 制造进度，基础每秒 3 进度，每组需要 60 进度。节点已在工厂旁，可直接换接。</p>
+<p>同秒先结算收入与完工，再开新单。无伤亡、阻截、额外建造或升级，所有路线畅通，两具人类失能底盘已在山口。增援组数不等于战力。</p>
+</details>
+</main>
+<script>
+const factions=[
+  ['人类','抢修车','山口有两辆失能车。每派一车可抢修一辆，往返期间停止运料。','var(--chart-1,#ce7644)'],
+  ['寄居种','改装壳','采集者随壳出战，留在前线就每秒少产 1 材料。','var(--chart-2,#259986)'],
+  ['阵列','制造节点','将勘测节点调到工厂，生产提速，材料收入下降。','var(--chart-3,#9673ce)']
+];
+function simulate(id,n,end,road,reserve){
+  let stock=120-[24,18,0][id]*n, income=0, busyUntil=0, starts=0;
+  const arrivals=[];
+  if(id!==2) for(let k=0;k<n;k++) arrivals.push(road+(id===0?8:6));
+  for(let t=0;t<=end;t++){
+    if(t>0){
+      let gain=2;
+      if(id===0){
+        if(t%15===0) gain+=(2-n)*15;
+        const back=t-(2*road+8);
+        if(back>0 && back%15===0) gain+=n*15;
+      }else gain+=2-n;
+      income+=gain;
+      stock+=gain;
+    }
+    if(t>=busyUntil && stock>=60+(reserve?120:0)){
+      starts++;
+      stock-=60;
+      busyUntil=t+[20,15,60/(3+n)][id];
+      arrivals.push(busyUntil+(id===1?5:0)+road);
+    }
+  }
+  const reached=arrivals.filter(t=>t<=end).sort((a,b)=>a-b);
+  return {stock,income,reached,starts};
+}
+const $=id=>document.getElementById(id);
+const selected=[1,1,1];
+const delta=x=>x>0?'+'+x:String(x);
+$('groups').innerHTML=factions.map(([name,role,note,color],i)=>
+  '<article style="--mark:'+color+'"><div class="line"><h3>'+name+'</h3><div class="choice"><span class="small">'+role+'</span>'+
+  [0,1,2].map(n=>'<button aria-label="'+name+'动员 '+n+'" data-i="'+i+'" data-n="'+n+'">'+n+'</button>').join('')+
+  '</div></div><div class="small note">'+note+'</div><div id="arr'+i+'" class="units"></div><div class="info small" id="info'+i+'"></div></article>').join('');
+function draw(){
+  const end=Number($('end').value),road=Number($('road').value),reserve=$('reserve').checked;
+  const fine=30+Math.floor(end/5);
+  $('endLabel').textContent=end+' 秒';
+  $('roadLabel').textContent=road+' 秒';
+  $('stock').textContent='各族精材 '+fine+' · 首项研究需 120 材料和 40 精材';
+  for(const button of document.querySelectorAll('[data-n]')){
+    button.setAttribute('aria-pressed',String(selected[button.dataset.i]===Number(button.dataset.n)));
+  }
+  selected.forEach((n,i)=>{
+    const base=simulate(i,0,end,road,reserve);
+    const x=simulate(i,n,end,road,reserve);
+    $('arr'+i).innerHTML='<strong>'+x.reached.length+' 组（'+delta(x.reached.length-base.reached.length)+'）</strong>'+
+      x.reached.map(t=>'<span class="badge">'+t+'s</span>').join('');
+    const short=[120-x.stock,40-fine].map((gap,k)=>gap>0?gap+[' 材料',' 精材'][k]:'').filter(Boolean);
+    $('info'+i).innerHTML='余 '+x.stock+' 材料 · 收入减少 '+(base.income-x.income)+' 材料　<span>'+(short.length?'研究还缺 '+short.join('、'):'可立即研究')+'</span>';
+  });
+}
+$('groups').addEventListener('click',e=>{
+  const b=e.target.closest('[data-n]');
+  if(b){selected[b.dataset.i]=Number(b.dataset.n);draw();}
+});
+for(const id of ['road','end','reserve']) $(id).addEventListener('input',draw);
+$('reset').onclick=()=>{$('road').value=20;$('end').value=45;$('reserve').checked=false;selected.fill(1);draw();};
+draw();
+</script>
+</body>
+</html>
