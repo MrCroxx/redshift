@@ -1,5 +1,5 @@
 // Two public baseline policies. No access to the engine or to the other process.
-export function policy({ team, tick, own, enemies, materials, precision }, style) {
+export function policy({ team, tick, own, enemies, contacts, materials, precision }, style) {
   const heavy = style === 'foundry',
     out = [];
   const send = (u, op, args = {}) => out.push({ id: u.id, op, ...args });
@@ -21,14 +21,46 @@ export function policy({ team, tick, own, enemies, materials, precision }, style
       if (tank || materials >= 45) send(f, 'train', { kind: tank ? 'tank' : 'guard' });
     }
   if (!factories.length) send(base, 'build', { kind: 'factory', x: base.x, y: base.y + (team ? -4 : 4) });
-  if (tick === 30) for (const d of of('drone')) send(d, 'move', { x: team ? 26 : 21, y: team ? 15 : 14 });
+  // Vanguard broadcasts a false heavy contact on the opposite flank.
+  for (const d of of('drone')) {
+    const mirror = (x, y) => (team ? { x: 47 - x, y: 29 - y } : { x, y });
+    if (tick === 0) send(d, 'move', heavy ? mirror(13, 13) : mirror(30, 5));
+    if (!heavy && tick === 70) send(d, 'mimic');
+    const echo = contacts.find(
+      (c) => c.at === tick && c.channel === 'ground' && Math.hypot(c.x - d.x, c.y - d.y) < 14,
+    );
+    if (heavy && echo && !d.recovery) send(d, 'scan');
+    const vehicle = contacts.find((c) => c.at === tick && c.channel === 'scan' && c.band === 'vehicle');
+    if (heavy && vehicle) send(d, 'move', { x: vehicle.x, y: vehicle.y });
+  }
+  // Commit two starting vehicles to a back road. No hidden enemy lookups.
+  const flank =
+    !heavy && tick <= 200
+      ? of('tank')
+          .filter((u) => !u.down)
+          .slice(0, 2)
+      : [];
+  for (const [i, u] of flank.entries()) {
+    const via = (x, y) => (team ? { x, y } : { x: 47 - x, y: 29 - y });
+    if (tick === 0) send(u, 'move', via(25 - 1.85 * i, 4.55 + 0.96 * i));
+    if (tick === 90) {
+      send(u, 'silent');
+      send(u, 'move', via(7, 7 + 1.59 * i));
+    }
+    if (tick === 200) {
+      send(u, 'normal');
+      send(u, 'push', via(4, 10));
+    }
+  }
   const wreck = of('tank').find((u) => u.down && Math.hypot(u.x - base.x, u.y - base.y) < 10);
   if (wreck && trucks.length && !trucks.some((u) => u.order === 'repair'))
     send(trucks[0], 'repair', { target: wreck.id });
   if (tick >= push && !danger) {
-    for (const u of force) if (u.order === 'idle' && !u.siege) send(u, 'push', dest);
+    for (const u of force) if (!flank.includes(u) && u.order === 'idle' && !u.siege) send(u, 'push', dest);
   }
   if (danger)
-    for (const u of force) if (u.order === 'idle') send(u, 'push', { x: base.x + (team ? -4 : 4), y: base.y });
+    for (const u of force)
+      if (!flank.includes(u) && u.order === 'idle')
+        send(u, 'push', { x: base.x + (team ? -4 : 4), y: base.y });
   return out;
 }

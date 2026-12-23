@@ -9,6 +9,10 @@ pub extern "C" fn reset() {
     GAME.with(|c| *c.borrow_mut() = Game::new());
 }
 #[no_mangle]
+pub extern "C" fn clock() -> u32 {
+    GAME.with(|c| c.borrow().tick)
+}
+#[no_mangle]
 pub extern "C" fn step() {
     GAME.with(|c| c.borrow_mut().step())
 }
@@ -87,6 +91,11 @@ pub extern "C" fn view() -> *const f32 {
                     q(2),
                     q(3),
                     q(4),
+                    u.silent as u8 as f32,
+                    u.pulse as f32,
+                    u.mimic as f32,
+                    u.recovery as f32,
+                    SIGHT[u.kind],
                 ]);
             }
             for s in &g.shots {

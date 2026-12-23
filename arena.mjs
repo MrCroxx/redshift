@@ -52,15 +52,31 @@ let replies = [[], []];
 try {
   for (let t = 0; t < 2; t++) agents.push(connect(process.argv[t + 2], t));
   let frame = game.state();
+  let firstShot, firstVolley;
   while (frame.result < 0) {
-    const commands = await Promise.all(agents.map((agent, t) => agent.act(game.observe(t, frame, replies[t]))));
+    const commands = await Promise.all(
+      agents.map((agent, t) => agent.act(game.observe(t, frame, replies[t]))),
+    );
     const turn = game.resolve(frame, commands);
     replies = turn.replies;
     if (turn.accepted.length) orders.push([frame.tick, turn.accepted]);
-    for (let n = 0; n < INTERVAL; n++) game.step();
+    for (let n = 0; n < INTERVAL; n++) {
+      game.step();
+      if (!firstVolley) {
+        const { tick, shots } = game.state();
+        const tanks = shots.filter((s) => s.k === 6 || s.k === 8);
+        const hit = tanks[0] ?? shots[0];
+        if (hit) {
+          const cue = { tick, x: (hit.x + hit.bx) / 2, y: (hit.y + hit.by) / 2 };
+          firstShot ??= cue;
+          if (tanks.length >= 2) firstVolley = cue;
+        }
+      }
+    }
     frame = game.state();
   }
   const log = {
+    combat: firstVolley ?? firstShot,
     names: agents.map((a) => a.name),
     orders,
     result: frame.result,
@@ -70,7 +86,10 @@ try {
   const output = process.env.REPLAY || 'match.html';
   writeFileSync(
     output,
-    template.replace('id="record">null', () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c')),
+    template.replace(
+      'id="record">null',
+      () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c'),
+    ),
   );
   console.log(JSON.stringify({ ...log, orders: orders.length, output }));
 } finally {

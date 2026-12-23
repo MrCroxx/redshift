@@ -1,3 +1,4 @@
+import { pivot, spar, sweep } from '../art/source/fork.js';
 import { Parts, TAU } from './geometry.js';
 const coal = 0x191d23,
   iron = 0x363c46,
@@ -36,7 +37,8 @@ export function model(kind, team, mat) {
       0,
       () => {
         b(0, 0, 0, width, 0.105, d, coal, 0.04);
-        for (let i = 0; i < 6; i++) b(0, 0.063, ((i - 2.5) * d) / 6, width * 0.9, 0.022, d / 6 - 0.012, plate);
+        for (let i = 0; i < 6; i++)
+          b(0, 0.063, ((i - 2.5) * d) / 6, width * 0.9, 0.022, d / 6 - 0.012, plate);
         for (let s of signs) {
           b(width * s * 0.45, 0.085, 0, 0.032, 0.018, d, ash);
           for (let j of [-0.4, 0, 0.4]) b(width * s * 0.47, 0.103, d * j, 0.032, 0.02, 0.06, amber);
@@ -150,6 +152,36 @@ export function model(kind, team, mat) {
         b(0, 0.18, 2.91, 0.9, 0.35, 0.26, iron, 0.07);
         for (let s of signs) strip(s * 0.31, 0.285, 3.048, 0.093);
       });
+    // Power feed, radiator banks, service pods and deployment hardware.
+    for (const side of signs) {
+      a(0, 0, 0, side * 2.08, () => {
+        for (let j = 0; j < 3; j++) {
+          const x = (j - 1) * 0.335,
+            z = 1.68;
+          cyl(x, 0.316, z, 0.154, 0.6, ash, 12);
+          for (let y of [0.072, 0.41, 0.57]) cyl(x, y, z, 0.159, 0.054, y === 0.41 ? c : coal, 12);
+          cyl(x, 0.659, z, 0.149, 0.096, plate, 12, 0.48);
+          rod([x, 0.718, z], [x, 0.72, 1.16], 0.029, iron);
+        }
+        b(0, 0.116, 1.99, 1.15, 0.21, 0.212, iron, 0.03);
+        for (let j = 0; j < 8; j++) strip(-0.49 + j * 0.14, 0.169, 2.1, 0.048);
+      });
+      a(0, 0, 0, side * 0.586, () => {
+        b(0, 0.211, 1.64, 0.41, 0.4, 0.639, iron, 0.055);
+        for (let j = 0; j < 6; j++) b(0, 0.41, 1.444 + j * 0.067, 0.346, 0.052, 0.028, ash);
+        mast(0.146, 0.399, 1.827, 0.735);
+        strip(0, 0.307, 1.965, 0.211);
+      });
+      for (let i = 0; i < 2; i++) {
+        const x = side * (0.7 + i * 0.095);
+        rod([x, 0.65, 1.541], [x, 1.355, 1.46], 0.033, edge);
+        rod([x, 1.355, 1.46], [x * 0.79, 1.996, 1.13], 0.034, coal);
+      }
+    }
+    for (let j = -2; j <= 2; j++) {
+      b(j * 0.19, 2.829, 0.018, 0.144, 0.07, 0.3, plate, 0.013);
+      b(j * 0.19, 2.866, 0.018, 0.122, 0.018, 0.23, iron);
+    }
     // Recessed, vertical fabrication chamber and ceramic collet.
     a(0, 1.21, 1.385, 0, () => {
       for (const [h, r, d, col] of [
@@ -229,6 +261,19 @@ export function model(kind, team, mat) {
       ramp(s * 0.376, 1.34, 0.67, 0.7);
       mast(s * 1.25, 0.83, -1, 0.62);
     }
+    for (let s of signs) {
+      for (let i = 0; i < 3; i++) {
+        b(s * 1.522, 0.317, -0.789 + i * 0.666, 0.275, 0.48, 0.52, iron, 0.04);
+        b(s * 1.522, 0.582, -0.789 + i * 0.666, 0.224, 0.054, 0.45, ash);
+        strip(s * 1.522, 0.492, -0.51 + i * 0.666, 0.14);
+      }
+      for (let i = 0; i < 4; i++) {
+        b(s * 0.831, 0.23, 0.043 + i * 0.313, 0.098, 0.282, 0.243, plate, 0.024);
+        strip(s * 0.831, 0.376, 0.04 + i * 0.313, 0.064);
+      }
+      rod([s * 0.635, 0.546, -0.839], [s * 0.635, 1.432, 0.087], 0.043, edge);
+      b(s * 0.445, 0.96, -0.912, 0.419, 0.167, 0.186, plate, 0.024);
+    }
     for (let x of [-0.42, 0, 0.42]) strip(x, 0.74, -0.894, 0.36);
     b(0, 0.344, -0.22, 0.72, 0.29, 1.17, coal, 0.14, 0.8);
   } else if (kind === 'pit' || kind === 'mine') {
@@ -268,15 +313,41 @@ export function model(kind, team, mat) {
       strip(s * 0.26, 0.293, 0.682, 0.083);
       for (let j = 0; j < 6; j++) b(0.16 * s, 0.484, -0.518 + j * 0.035, 0.11, 0.024, 0.022, voids);
     }
-    a(0, 0.401, 0.36, 0, () => b(0, 0, 0, 0.173, 0.058, 0.652, c, 0.012), 0.242, 0);
-    arm.cyl(0, 0.507, -0.073, 0.277, 0.133, coal);
-    arm.box(0, 0.62, -0.087, 0.497, 0.225, 0.586, plate, 0.083, 0.789);
-    arm.box(0, 0.74, -0.091, 0.271, 0.029, 0.41, c, 0.024);
-    arm.rod([0, 0.612, 0.13], [0, 0.612, 0.99], 0.049, iron, 12);
-    arm.rod([0, 0.612, 0.167], [0, 0.612, 0.45], 0.079, edge, 10);
-    arm.rod([0, 0.612, 0.89], [0, 0.612, 1.024], 0.062, coal, 12);
-    arm.rod([0, 0.612, 1.024], [0, 0.612, 1.029], 0.043, voids, 12);
-    arm.box(-0.156, 0.69, 0.145, 0.068, 0.041, 0.059, amber);
+    // Keep the pointed nose, rib arches and open silhouette at map scale.
+    p.layers(
+      [
+        [
+          [-0.362, 0.242, 0.274],
+          [0.362, 0.242, 0.274],
+          [0.185, 0.162, 0.947],
+          [0, 0.112, 1.16],
+          [-0.185, 0.162, 0.947],
+        ],
+        [
+          [-0.267, 0.479, 0.271],
+          [0.267, 0.479, 0.271],
+          [0.122, 0.282, 0.93],
+          [0, 0.169, 1.141],
+          [-0.122, 0.282, 0.93],
+        ],
+      ],
+      iron,
+    );
+    for (const side of signs)
+      for (const d of signs) {
+        let last;
+        for (let i = 0; i <= 7; i++) {
+          const u = i / 7;
+          const pt = [side * 0.534, 0.231 + 0.208 * Math.sin(u * Math.PI * 0.92), d * u * 0.884];
+          if (last) p.rod(last, pt, 0.043, plate, 5);
+          last = pt;
+        }
+      }
+    arm.cyl(0, 0.5, -0.118, 0.278, 0.123, coal);
+    arm.box(0, 0.553, -0.116, 0.692, 0.169, 0.959, iron, 0.161, 0.66);
+    for (const s of signs) arm.box(s * 0.211, 0.641, -0.119, 0.061, 0.013, 0.531, c, 0.01);
+    arm.cyl(0, 0.655, -0.21, 0.109, 0.025, plate, 10);
+    arm.box(0, 0.615, 0.324, 0.075, 0.081, 0.079, amber, 0.016);
   } else if (kind === 'truck') {
     b(0, 0.179, 0, 0.61, 0.142, 1.143, coal, 0.043);
     for (let s of signs)
@@ -323,6 +394,20 @@ export function model(kind, team, mat) {
   if (arm.vertices.length) {
     root.joint = arm.finish(mat);
     root.add(root.joint);
+    if (kind === 'tank') {
+      const turret = root.joint;
+      turret.name = 'Turret';
+      turret.position.fromArray(pivot);
+      turret.geometry.translate(...pivot.map((x) => -x));
+      for (const s of signs) {
+        const arm = new Parts();
+        sweep(arm, s, 9, spar, (j) => (j === 7 ? amber : j === 5 ? plate : iron));
+        const jaw = arm.finish(mat);
+        jaw.name = s < 0 ? 'jawL' : 'jawR';
+        jaw.geometry.translate(...pivot.map((x) => -x));
+        turret.add(jaw);
+      }
+    }
   }
   return root;
 }

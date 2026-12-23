@@ -92,30 +92,11 @@ impl Map {
         }
         self.revision += 1;
     }
-    pub fn free(&self, p: P) -> bool {
-        p.0 >= -0.24
-            && p.1 >= -0.24
-            && p.0 < W as f32 - 0.76
-            && p.1 < H as f32 - 0.76
-            && [-0.21, 0.21].iter().all(|&x| {
-                [-0.21, 0.21]
-                    .iter()
-                    .all(|&y| !self.block[cell((p.0 + x, p.1 + y))])
-            })
-    }
     // Traversal visits both side cells at exact grid corners.
-    fn trace(&self, a: P, b: P, sight: bool) -> bool {
+    pub fn los(&self, a: P, b: P) -> bool {
         let mut i = cell(a) as isize;
         let end = cell(b) as isize;
-        let open = |k: isize| {
-            k >= 0
-                && (k as usize) < N
-                && if sight {
-                    self.ground[k as usize] != 1
-                } else {
-                    !self.block[k as usize]
-                }
-        };
+        let open = |k: isize| k >= 0 && (k as usize) < N && self.ground[k as usize] != 1;
         let (x, y) = pos(i as usize);
         let sx = if b.0 > a.0 { 1 } else { -1 };
         let sy = if b.1 > a.1 { 1 } else { -1 };
@@ -148,104 +129,163 @@ impl Map {
         }
         true
     }
-    pub fn los(&self, a: P, b: P) -> bool {
-        self.trace(a, b, true)
-    }
-    pub fn clear(&self, a: P, b: P) -> bool {
-        self.free(a)
-            && self.free(b)
-            && [-0.21, 0.21].iter().all(|&x| {
-                [-0.21, 0.21]
-                    .iter()
-                    .all(|&y| self.trace((a.0 + x, a.1 + y), (b.0 + x, b.1 + y), false))
-            })
-    }
-    pub fn nearby(&self, p: P) -> P {
-        if self.free(p) {
-            return p;
+
+    // Slab intersection in configuration space. Expand every blocked tile
+    // by the hull half-width, then sweep the centre for the entire segment.
+    pub fn traversable(&self, a: P, b: P, r: f32) -> bool {
+        let (xmin, xmax) = (a.0.min(b.0) - r, a.0.max(b.0) + r);
+        let (ymin, ymax) = (a.1.min(b.1) - r, a.1.max(b.1) + r);
+        if xmin < -0.5 || ymin < -0.5 || xmax >= W as f32 - 0.5 || ymax >= H as f32 - 0.5 {
+            return false;
         }
-        let mut best = f32::MAX;
-        let mut q = p;
-        for (i, blocked) in self.block.iter().enumerate() {
-            if !blocked {
-                let d = dist(pos(i), p);
-                if d < best {
-                    best = d;
-                    q = pos(i)
+        let half = 0.5 + r;
+        for y in ymin.round().max(0.) as usize..=ymax.round() as usize {
+            for x in xmin.round().max(0.) as usize..=xmax.round() as usize {
+                if !self.block[y * W + x] {
+                    continue;
+                }
+                let mut enter = 0f32;
+                let mut leave = 1f32;
+                for (offset, delta) in [(x as f32 - a.0, b.0 - a.0), (y as f32 - a.1, b.1 - a.1)] {
+                    if delta.abs() < 0.000001 {
+                        if offset.abs() > half {
+                            leave = -1.;
+                        }
+                    } else {
+                        let t0 = (offset - half) / delta;
+                        let t1 = (offset + half) / delta;
+                        enter = enter.max(t0.min(t1));
+                        leave = leave.min(t0.max(t1));
+                    }
+                }
+                if enter <= leave {
+                    return false;
                 }
             }
         }
-        q
+        true
     }
-    // Octile A*; return a stack of visible waypoints. Use the closest
-    // reachable cell if the clicked tile is cut off by construction.
-    pub fn path(&self, a: P, b: P) -> Vec<P> {
-        let b = self.nearby(b);
-        if self.clear(a, b) {
+    pub fn fits(&self, p: P, r: f32) -> bool {
+        self.traversable(p, p, r)
+    }
+    // A half-cell lattice lets wide vehicles centre themselves in a
+    // two-cell pass. Entry, exit, diagonal edges and string pulling all
+    // use the exact same hull as the movement step.
+    pub fn route(&self, a: P, b: P, r: f32) -> Vec<P> {
+        self.around(a, b, r, &[])
+    }
+    pub fn around(&self, a: P, b: P, r: f32, obstacles: &[(P, f32)]) -> Vec<P> {
+        let clear = |p: P, q: P| {
+            let v = (q.0 - p.0, q.1 - p.1);
+            let vv = (v.0 * v.0 + v.1 * v.1).max(1e-9);
+            self.traversable(p, q, r)
+                && obstacles.iter().all(|&(e, gap)| {
+                    let d = (e.0 - p.0, e.1 - p.1);
+                    let t = ((v.0 * d.0 + v.1 * d.1) / vv).clamp(0., 1.);
+                    (d.0 - v.0 * t).powi(2) + (d.1 - v.1 * t).powi(2) >= gap * gap - 0.00001
+                })
+        };
+        if clear(a, b) {
             return vec![b];
         }
-        let start = cell(a);
-        let goal = cell(b);
-        let heuristic = |i: usize| {
-            let x = (i % W).abs_diff(goal % W);
-            let y = (i / W).abs_diff(goal / W);
-            10 * x.max(y) + 4 * x.min(y)
+        const ROW: usize = 2 * W - 1;
+        const COUNT: usize = ROW * (2 * H - 1);
+        let point = |i: usize| ((i % ROW) as f32 * 0.5, (i / ROW) as f32 * 0.5);
+        let heuristic = |p: P| {
+            let x = (p.0 - b.0).abs() * 2.;
+            let y = (p.1 - b.1).abs() * 2.;
+            (10. * x.max(y) + 4. * x.min(y)) as u32
         };
-        let mut cost = [usize::MAX; N];
-        let mut parent = [N; N];
-        cost[start] = 0;
-        let mut q = BinaryHeap::new();
-        q.push(Reverse((heuristic(start), 0, start)));
-        let mut best = start;
-        while let Some(Reverse((_, g, i))) = q.pop() {
-            if g != cost[i] {
+        let mut cost = vec![u32::MAX; COUNT];
+        let mut parent = vec![COUNT; COUNT];
+        let mut heap = BinaryHeap::new();
+        let index = |x: i32, y: i32| {
+            if x >= 0 && y >= 0 && x < ROW as i32 && y < (H * 2 - 1) as i32 {
+                Some(x as usize + y as usize * ROW)
+            } else {
+                None
+            }
+        };
+        for y in -1..=1 {
+            for x in -1..=1 {
+                let Some(i) = index((a.0 * 2.).round() as i32 + x, (a.1 * 2.).round() as i32 + y)
+                else {
+                    continue;
+                };
+                if clear(a, point(i)) {
+                    cost[i] = (dist(a, point(i)) * 20.).round() as u32;
+                    heap.push(Reverse((cost[i] + heuristic(point(i)), cost[i], i)));
+                }
+            }
+        }
+        let mut best = COUNT;
+        let mut near = dist(a, b);
+        let mut exact = false;
+        let goal_free = clear(b, b);
+        let mut limit = 0.;
+        if !goal_free {
+            let center = ((b.0 * 2.).round() as i32, (b.1 * 2.).round() as i32);
+            limit = f32::MAX;
+            for y in -6..=6 {
+                for x in -6..=6 {
+                    if let Some(i) = index(center.0 + x, center.1 + y) {
+                        let q = point(i);
+                        if dist(q, b) < limit && clear(q, q) {
+                            limit = dist(q, b);
+                        }
+                    }
+                }
+            }
+            limit = limit.min(3.) + 0.01;
+        }
+        while let Some(Reverse((_, g, i))) = heap.pop() {
+            if cost[i] != g {
                 continue;
             }
-            if heuristic(i) < heuristic(best) {
+            let p = point(i);
+            let d = dist(p, b);
+            if d < near {
+                near = d;
                 best = i;
             }
-            if i == goal {
+            if d < 0.76 && goal_free && clear(p, b) {
+                best = i;
+                exact = true;
                 break;
             }
-            for dy in -1isize..=1 {
-                for dx in -1isize..=1 {
-                    let x = i as isize % W as isize + dx;
-                    let y = i as isize / W as isize + dy;
-                    if x < 0 || y < 0 || x >= W as isize || y >= H as isize {
+            // A blocked destination (e.g. attacking a factory) needs only
+            // the nearest reachable perimeter, never a path inside it.
+            if !goal_free && d <= limit {
+                break;
+            }
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let Some(j) = index((i % ROW) as i32 + dx, (i / ROW) as i32 + dy) else {
                         continue;
-                    }
-                    let j = x as usize + y as usize * W;
-                    if self.block[j]
-                        || self.block[i / W * W + x as usize]
-                        || self.block[y as usize * W + i % W]
-                    {
-                        continue;
-                    }
+                    };
                     let n = g + if dx * dy == 0 { 10 } else { 14 };
-                    if n < cost[j] {
+                    if n < cost[j] && clear(p, point(j)) {
                         cost[j] = n;
                         parent[j] = i;
-                        q.push(Reverse((n + heuristic(j), n, j)))
+                        heap.push(Reverse((n + heuristic(point(j)), n, j)));
                     }
                 }
             }
         }
-        let mut rev = vec![if best == goal { b } else { pos(best) }];
-        while best != start {
-            rev.push(pos(best));
+        let mut rev = Vec::new();
+        if exact {
+            rev.push(b)
+        }
+        while best != COUNT {
+            rev.push(point(best));
             best = parent[best];
         }
-        rev.push(pos(start));
         let mut out = Vec::new();
         let mut last = a;
-        while !rev.is_empty() {
-            if let Some(n) = rev.iter().position(|&p| self.clear(last, p)) {
-                last = rev[n];
-                out.push(last);
-                rev.truncate(n)
-            } else {
-                break;
-            }
+        while let Some(i) = rev.iter().position(|&p| clear(last, p)) {
+            last = rev[i];
+            out.push(last);
+            rev.truncate(i);
         }
         out.reverse();
         out

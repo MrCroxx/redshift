@@ -15,7 +15,17 @@ const HP: [i32; 8] = [1150, 540, 440, 260, 90, 84, 210, 70];
 const ARM: [i32; 8] = [3, 2, 2, 2, 1, 0, 3, 0];
 const SPEED: [f32; 8] = [0., 0., 0., 0., 2.45, 2.65, 2.05, 4.4];
 const RANGE: [f32; 8] = [6., 0., 0., 6.6, 0., 4.25, 5.5, 0.];
-const SIGHT: [f32; 8] = [10., 7., 8., 8., 5., 6., 6., 10.];
+pub const SIGHT: [f32; 8] = [8., 5., 5., 7., 4., 7., 6., 8.];
+// Hull footprints exclude gun barrels, antennae and the raised manipulators.
+pub fn radius(kind: usize) -> f32 {
+    match kind {
+        TANK => 0.68,
+        TRUCK => 0.56,
+        GUARD => 0.405,
+        DRONE => 0.68,
+        _ => 0.,
+    }
+}
 const IDLE: u8 = 0;
 const MOVE: u8 = 1;
 const PUSH: u8 = 2;
@@ -57,6 +67,7 @@ pub struct Entity {
     target: u32,
     path: Vec<P>,
     dest: P,
+    stalled: u8,
     revision: u32,
     cd: u32,
     face: f32,
@@ -67,6 +78,10 @@ pub struct Entity {
     saved: bool,
     siege: bool,
     deploy: u32,
+    silent: bool,
+    pulse: u32,
+    mimic: u32,
+    recovery: u32,
 }
 impl Entity {
     fn command(&mut self, order: u8, p: P, target: u32) {
@@ -82,9 +97,32 @@ impl Entity {
     }
     fn walk(&mut self, map: &Map, to: P, others: &[Entity]) -> bool {
         let air = self.kind == DRONE;
-        if self.revision != map.revision || dist(to, self.dest) > 0.65 {
+        if self.stalled >= 4 || self.revision != map.revision || dist(to, self.dest) > 0.65 {
+            let detour = self.stalled >= 4;
+            self.stalled = 0;
             self.dest = to;
-            self.path = if air { vec![to] } else { map.path(self.p, to) };
+            self.path = if air {
+                vec![to]
+            } else {
+                let r = radius(self.kind);
+                let obstacles = others
+                    .iter()
+                    .filter(|e| {
+                        e.id != self.id
+                            && e.kind >= TRUCK
+                            && e.kind != DRONE
+                            && dist(self.p, e.p) < 5.
+                            && (detour || e.order == IDLE || e.down || e.siege)
+                    })
+                    .map(|e| (e.p, (r + radius(e.kind) + 0.025).min(dist(self.p, e.p))))
+                    .collect::<Vec<_>>();
+                let path = map.around(self.p, to, r, &obstacles);
+                if path.is_empty() && !obstacles.is_empty() {
+                    map.route(self.p, to, r)
+                } else {
+                    path
+                }
+            };
             self.revision = map.revision;
         }
         while self.path.last().is_some_and(|&p| dist(p, self.p) < 0.06) {
@@ -94,50 +132,60 @@ impl Entity {
             return true;
         };
         let d = dist(q, self.p);
-        let step = (SPEED[self.kind] / HZ as f32).min(d);
+        let step = (SPEED[self.kind] * if self.silent { 0.55 } else { 1. } / HZ as f32).min(d);
         let (x, y) = (self.p.0, self.p.1);
         let v = ((q.0 - x) / d, (q.1 - y) / d);
-        let mut drift = (0., 0.);
-        for e in others {
-            if e.id == self.id
-                || e.kind < TRUCK
-                || e.kind == TRUCK
-                || self.kind == TRUCK
-                || (e.kind == DRONE) != air
-            {
-                continue;
-            }
-            let r = if e.kind == TANK || self.kind == TANK {
-                0.94
-            } else {
-                0.68
-            };
-            let gap = dist(self.p, e.p);
-            if gap < r && gap > 0.001 {
-                let f = (r - gap) / gap;
-                drift.0 += (x - e.p.0) * f;
-                drift.1 += (y - e.p.1) * f;
-            }
-        }
-        let straight = (x + v.0 * step, y + v.1 * step);
-        let offset = (
-            straight.0 + drift.0.clamp(-0.09, 0.09),
-            straight.1 + drift.1.clamp(-0.09, 0.09),
-        );
+        let r = radius(self.kind);
         let safe = |p: P| {
             if air {
                 p.0 >= 0. && p.1 >= 0. && p.0 <= W as f32 - 1. && p.1 <= H as f32 - 1.
             } else {
-                map.free(p) && map.clear(self.p, p)
+                map.traversable(self.p, p, r)
             }
         };
-        if d > 0.5 && safe(offset) && (air || map.clear(offset, q)) {
-            self.p = offset;
-        } else if safe(straight) {
-            self.p = straight;
+        // Rank collision-free velocities. Prefer going straight and pass on
+        // the right on a head-on approach. Never add speed to avoid a peer.
+        let mut best = None;
+        let mut score = -1.;
+        for theta in [0f32, 0.42, -0.42, 0.84, -0.84, 1.22, -1.22, 1.56, -1.56] {
+            let (s, c) = theta.sin_cos();
+            let dir = (v.0 * c - v.1 * s, v.1 * c + v.0 * s);
+            let next = (x + dir.0 * step, y + dir.1 * step);
+            if !safe(next) || (!air && theta != 0. && !map.traversable(next, q, r)) {
+                continue;
+            }
+            let mut rank = c;
+            for e in others {
+                if e.id == self.id || e.kind < TRUCK || (e.kind == DRONE) != air {
+                    continue;
+                }
+                let gap = r + radius(e.kind);
+                let delta = (e.p.0 - x, e.p.1 - y);
+                let t = (delta.0 * dir.0 + delta.1 * dir.1).clamp(0., step + 0.47);
+                let sep = dist((x + t * dir.0, y + t * dir.1), e.p);
+                if sep < gap + 0.075 {
+                    if dist(next, e.p) < gap.min(dist(self.p, e.p)) - 0.0001 {
+                        rank = -2.;
+                        break;
+                    }
+                    rank -= (gap + 0.075 - sep) * 1.8;
+                }
+            }
+            if rank > score {
+                score = rank;
+                best = Some(next)
+            }
+            if score > 0.999 {
+                break;
+            }
+        }
+        if let Some(p) = best {
+            self.p = p;
+        }
+        if dist(self.p, q) > d - step * 0.22 {
+            self.stalled += 1
         } else {
-            self.reset_path();
-            return false;
+            self.stalled = 0
         }
         self.face = v.1.atan2(v.0);
         self.aim = self.face;
@@ -188,12 +236,12 @@ impl Game {
                 (FACTORY, (10., 13.)),
                 (TRUCK, (4., 14.)),
                 (TRUCK, (6., 12.)),
-                (GUARD, (10.7, 18.35)),
-                (GUARD, (9.36, 19.07)),
-                (GUARD, (10.52, 19.68)),
-                (TANK, (9.79, 15.46)),
-                (TANK, (10.17, 16.81)),
-                (TANK, (9.11, 18.12)),
+                (GUARD, (9.81, 15.45)),
+                (GUARD, (10.74, 15.43)),
+                (GUARD, (11.56, 15.78)),
+                (TANK, (9.34, 18.46)),
+                (TANK, (10.74, 18.83)),
+                (TANK, (9.68, 16.82)),
                 (DRONE, (8., 15.)),
             ] {
                 g.spawn(t, k, if t == 0 { p } else { flip(p) }, false);
@@ -222,6 +270,7 @@ impl Game {
             target: 0,
             path: vec![],
             dest: p,
+            stalled: 0,
             revision: 0,
             cd: 0,
             face,
@@ -232,6 +281,10 @@ impl Game {
             saved: false,
             siege: false,
             deploy: 0,
+            silent: false,
+            pulse: 0,
+            mimic: 0,
+            recovery: 0,
         };
         if k == TRUCK {
             u.order = HARVEST;
@@ -314,8 +367,8 @@ impl Game {
         }
         if self.units.iter().any(|u| {
             u.kind != DRONE
-                && (p.0 - u.p.0).abs() < r as f32 + 0.74
-                && (p.1 - u.p.1).abs() < r as f32 + 0.74
+                && (p.0 - u.p.0).abs() < r as f32 + 0.5 + radius(u.kind)
+                && (p.1 - u.p.1).abs() < r as f32 + 0.5 + radius(u.kind)
         }) {
             return 2;
         }
@@ -395,6 +448,33 @@ impl Game {
         if kind < TRUCK {
             return 1;
         }
+        if matches!(op, 12 | 13) && matches!(kind, GUARD | TANK) {
+            let u = &mut self.units[i];
+            if u.deploy > 0 || u.siege {
+                return 8;
+            }
+            u.silent = op == 12;
+            if u.silent && matches!(u.order, PUSH | FOCUS) {
+                u.command(MOVE, u.goal, 0);
+            }
+            return 0;
+        }
+        if matches!(op, 14 | 15) && kind == DRONE {
+            let u = &mut self.units[i];
+            if u.recovery > 0 {
+                return 11;
+            }
+            u.recovery = 120;
+            if op == 14 {
+                u.pulse = 11;
+            } else {
+                u.mimic = 61;
+            }
+            return 0;
+        }
+        if self.units[i].silent && matches!(op, PUSH | FOCUS | 8) {
+            return 12;
+        }
         if op == 8 && kind == TANK {
             let u = &mut self.units[i];
             if u.deploy > 0 {
@@ -461,9 +541,6 @@ impl Game {
         }
         self.tick += 1;
         self.shots.clear();
-        if self.tick.is_multiple_of(2) {
-            self.see();
-        }
         let snapshot = self.units.clone();
         let mut dmg = vec![0; snapshot.len()];
         let mut repairs = vec![];
@@ -480,6 +557,9 @@ impl Game {
             if u.down {
                 continue;
             }
+            u.recovery = u.recovery.saturating_sub(1);
+            u.pulse = u.pulse.saturating_sub(1);
+            u.mimic = u.mimic.saturating_sub(1);
             if u.deploy > 0 {
                 u.deploy -= 1;
                 if u.deploy == 0 {
@@ -505,12 +585,17 @@ impl Game {
                     for y in -3..=3 {
                         for x in -3..=3 {
                             let q = (u.p.0 + x as f32, u.p.1 + y as f32);
-                            if self.map.free(q) {
-                                let mut sc = dist(p, q);
-                                for e in &snapshot {
-                                    if dist(e.p, q) < 0.8 {
-                                        sc += 5.
-                                    }
+                            if self.map.fits(q, radius(next)) {
+                                let sc = dist(p, q);
+                                if snapshot.iter().any(|e| {
+                                    e.kind >= TRUCK
+                                        && (next == DRONE) == (e.kind == DRONE)
+                                        && dist(e.p, q) < radius(e.kind) + radius(next) + 0.08
+                                }) || births.iter().any(|&(_, k, pt, _)| {
+                                    (k == DRONE) == (next == DRONE)
+                                        && dist(pt, q) < radius(k) + radius(next)
+                                }) {
+                                    continue;
                                 }
                                 if sc < score {
                                     score = sc;
@@ -545,12 +630,16 @@ impl Game {
                 }
                 let lane = lane.min(1) as f32 * 2. - 1.;
                 let dock = if loaded {
-                    (HOME.0 + lane, HOME.1 - 2.)
+                    (HOME.0 + lane, HOME.1 - 2.25)
                 } else {
-                    (SITES[0].0 + lane, SITES[0].1 + 1.)
+                    (SITES[0].0 + lane, SITES[0].1 + 1.2)
                 };
                 let dock = if t == 0 { dock } else { flip(dock) };
-                let to = if self.map.free(dock) { dock } else { site };
+                let to = if self.map.fits(dock, radius(k)) {
+                    dock
+                } else {
+                    site
+                };
                 let range = if loaded { 2.85 } else { 1.48 };
                 if dist(u.p, dock) < 0.18 || (to == site && dist(u.p, site) <= range) {
                     u.work += 1;
@@ -590,7 +679,7 @@ impl Game {
             let mut chosen = None;
             let mut min = f32::MAX;
             let range = if u.siege { 9.5 } else { RANGE[k] };
-            if range > 0. && (u.order != MOVE || k == GUARD) {
+            if !u.silent && range > 0. && (u.order != MOVE || k == GUARD) {
                 for (i, e) in snapshot.iter().enumerate() {
                     if e.team == t || (k == TANK && e.kind == DRONE) || self.fog[t][cell(e.p)] < 2 {
                         continue;
@@ -669,6 +758,43 @@ impl Game {
                 u.order = IDLE;
             }
         }
+        // Resolve simultaneous steps in rotating priority order. The
+        // accepted centres also reserve every new unit's spawn location.
+        let mut occupied: Vec<_> = snapshot.iter().map(|e| (e.kind, e.p)).collect();
+        occupied.extend(births.iter().map(|&(_, k, p, _)| (k, p)));
+        let n = self.units.len();
+        for pass in 0..n {
+            let i = (pass + self.tick as usize) % n;
+            let u = &mut self.units[i];
+            let prev = snapshot[i].p;
+            if u.kind < TRUCK || prev == u.p {
+                continue;
+            }
+            let mut limit = 1f32;
+            let v = (u.p.0 - prev.0, u.p.1 - prev.1);
+            let vv = v.0 * v.0 + v.1 * v.1;
+            for (j, &(k, p)) in occupied.iter().enumerate() {
+                if j == i || k < TRUCK || (k == DRONE) != (u.kind == DRONE) {
+                    continue;
+                }
+                let delta = (p.0 - prev.0, p.1 - prev.1);
+                let along = delta.0 * v.0 + delta.1 * v.1;
+                if along <= 0. {
+                    continue;
+                }
+                let gap = radius(k) + radius(u.kind);
+                let c = delta.0 * delta.0 + delta.1 * delta.1 - gap * gap;
+                let disc = along * along - vv * c;
+                if disc > 0. {
+                    limit = limit.min(((along - disc.sqrt()) / vv - 0.0001).max(0.))
+                }
+            }
+            u.p = (prev.0 + v.0 * limit, prev.1 + v.1 * limit);
+            if limit < 0.1 {
+                u.stalled = 4;
+            }
+            occupied[i].1 = u.p;
+        }
         for (t, k, p, rally) in births {
             self.spawn(t, k, p, false);
             if let Some(r) = rally {
@@ -681,6 +807,7 @@ impl Game {
             if u.hp <= 0 {
                 if u.kind == TANK && !u.saved {
                     u.down = true;
+                    u.silent = false;
                     u.saved = true;
                     u.hp = HP[TANK] / 5;
                     u.siege = false;
@@ -701,6 +828,7 @@ impl Game {
             }
         }
         self.units.retain(|u| u.hp > 0);
+        self.see();
         self.result = match dead {
             [true, true] => 2,
             [true, false] => 1,
@@ -715,9 +843,55 @@ mod wasm;
 mod tests {
     use super::*;
     #[test]
+    fn hull_clearance_distinguishes_infantry_and_vehicle_passes() {
+        let mut map = Map::new();
+        map.block.fill(false);
+        for x in [7, 9] {
+            for y in 0..H {
+                map.block[x + y * W] = true;
+            }
+        }
+        let a = (8., 3.);
+        let b = (8., 23.);
+        assert_eq!(map.route(a, b, radius(GUARD)), vec![b]);
+        for kind in [TANK, TRUCK] {
+            assert!(!map.fits(a, radius(kind)));
+            assert!(map.route(a, b, radius(kind)).is_empty());
+        }
+        for y in 0..H {
+            map.block[9 + y * W] = false;
+            map.block[10 + y * W] = true;
+        }
+        let r = radius(TANK);
+        assert!(map.traversable((8.5, 3.), (8.5, 23.), r));
+        assert!(!map.traversable((8.5, 3.), b, r));
+    }
+    #[test]
+    fn moving_around_a_parked_vehicle_keeps_clearance_on_smoothed_segments() {
+        let mut map = Map::new();
+        map.block.fill(false);
+        let r = radius(TANK);
+        let gap = r + radius(TRUCK);
+        let parked = (8., 9.);
+        let mut a = (4., 9.);
+        let goal = (13., 9.);
+        let path = map.around(a, goal, r, &[(parked, gap)]);
+        assert!(path.len() > 1);
+        for b in path.into_iter().rev() {
+            for i in 0..=100 {
+                let t = i as f32 / 100.;
+                assert!(
+                    dist((a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1)), parked) >= gap - 0.0001
+                );
+            }
+            a = b;
+        }
+        assert_eq!(a, goal);
+    }
+    #[test]
     fn building_snaps_charges_once_and_forces_detour() {
         let mut g = Game::new();
-        let target = (11.2, 20.1);
+        let target = (10.6, 20.85);
         let tank = 7;
         g.units[tank].p = (6., 20.);
         assert_eq!(g.order(0, g.units[tank].id, MOVE, target, 0), 0);
@@ -732,7 +906,7 @@ mod tests {
         for _ in 0..50 {
             let prev = g.units[tank].p;
             g.step();
-            assert!(g.map.clear(prev, g.units[tank].p));
+            assert!(g.map.traversable(prev, g.units[tank].p, radius(TANK)));
         }
         assert!(dist(g.units[tank].p, target) < 0.06);
     }
@@ -744,19 +918,19 @@ mod tests {
         for p in [(6., 5.), (5., 6.), (7., 6.), (6., 7.)] {
             m.mark(p, 0, true);
         }
-        assert!(!m.clear(a, b));
-        assert_eq!(m.path(a, b), vec![a]);
+        assert!(!m.traversable(a, b, radius(GUARD)));
+        assert!(m.route(a, b, radius(GUARD)).is_empty());
         m.mark((7., 6.), 0, false);
-        assert_eq!(m.path(a, b), vec![b, (7., 6.)]);
+        assert_eq!(m.route(a, b, radius(GUARD)), vec![b, (7., 6.)]);
     }
     #[test]
     fn cliff_detour_ends_on_clicked_subtile() {
         let m = Map::new();
         let mut p = (10., 18.);
         let b = (16.2, 18.1);
-        assert!(!m.clear(p, b));
-        for q in m.path(p, b).into_iter().rev() {
-            assert!(m.clear(p, q));
+        assert!(!m.traversable(p, b, radius(TANK)));
+        for q in m.route(p, b, radius(TANK)).into_iter().rev() {
+            assert!(m.traversable(p, q, radius(TANK)));
             p = q;
         }
         assert_eq!(p, b);
@@ -789,6 +963,7 @@ mod tests {
         g.step();
         assert!(g.shots.is_empty());
         g.spawn(0, DRONE, (13., 18.), false);
+        g.see();
         g.step();
         assert_eq!(g.shots[0].kind, 8);
         assert_eq!(g.units[2].hp, HP[DRONE]);
@@ -823,7 +998,7 @@ mod tests {
         let pad = SITES[1];
         assert_eq!(g.place(0, MINE, (7., 21.)), 3);
         assert_eq!(g.place(0, MINE, pad), 4);
-        assert_eq!(g.order(0, 3, MOVE, (12., 7.), 0), 0);
+        assert_eq!(g.order(0, 3, MOVE, (11.75, 7.), 0), 0);
         for _ in 0..60 {
             g.step();
         }

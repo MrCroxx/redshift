@@ -5,16 +5,23 @@ import { build } from 'esbuild';
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 execFileSync('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown'], { stdio: 'inherit' });
 const bytes = readFileSync('target/wasm32-unknown-unknown/release/redshift.wasm');
-const bundle = await build({
-  entryPoints: ['web/viewer.js'],
-  bundle: true,
-  write: false,
-  minify: true,
-  format: 'iife',
-  legalComments: 'inline',
-});
-const license = readFileSync('node_modules/three/LICENSE', 'utf8');
-const html = readFileSync('web/index.tpl', 'utf8')
-  .replace('__WASM__', () => bytes.toString('base64'))
-  .replace('__GAME__', () => bundle.outputFiles[0].text);
-writeFileSync('index.html', html + '\n<!--\n' + license + '-->\n');
+for (const [entry, page] of [
+  ['viewer', 'index'],
+  ['showroom', 'showroom'],
+  ['gothic', 'gothic'],
+]) {
+  const bundle = await build({
+    entryPoints: ['web/' + entry + '.js'],
+    bundle: true,
+    loader: { '.jpg': 'dataurl', '.ao': 'binary' },
+    write: false,
+    minify: true,
+    format: 'iife',
+    legalComments: 'inline',
+  });
+  const license = readFileSync('node_modules/three/LICENSE', 'utf8');
+  const html = readFileSync('web/' + page + '.tpl', 'utf8')
+    .replace('__WASM__', () => bytes.toString('base64'))
+    .replace('__GAME__', () => bundle.outputFiles[0].text);
+  writeFileSync(page + '.html', html + '\n<!--\n' + license + '-->\n');
+}

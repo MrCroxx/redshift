@@ -35,17 +35,34 @@ button:hover,button.on{background:#ffffff20;color:white}
 [hidden]{display:none!important}
 @media(max-width:760px){.info{font-size:10px}.score{padding:0 8px;height:41px;width:36%}.club{font-size:13px;gap:5px}#clock{height:41px;font-size:16px}#map{width:95px;height:60px}button{padding:7px 8px}footer{left:10px;right:10px}}
 @media(max-width:610px){#place,.info{display:none}.score{justify-content:center}.club{font-size:12px}#map{position:absolute;bottom:49px;left:0}footer{justify-content:center}#clock{width:73px}button{padding:6px 7px}}
+#intel{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+#eyes{display:flex;gap:2px;position:absolute;top:70px;left:50%;transform:translateX(-50%);padding:3px;white-space:nowrap;background:#0b101ae0;border:1px solid #b7cbe137;border-radius:5px}
+#eyes button{font-size:12px;padding:5px 12px;color:#caced6}
+#eyes button.on{color:white;background:#5562747a}
+#eyes button[data-team="0"].on{background:#a04125}
+#eyes button[data-team="1"].on{background:#196888}
+#brief{position:absolute;bottom:74px;left:50%;transform:translateX(-50%);padding:6px 11px;color:#ffe1ac;font-size:12px;max-width:70%;text-align:center;background:#0b101cda;border:1px solid #ffdfae45;border-radius:4px}
+@media(max-width:760px){#eyes{top:61px}#brief{bottom:62px;max-width:62%;width:max-content}}
+@media(max-width:610px){#eyes button{padding:4px 9px}#brief{left:auto;right:9px;transform:none}#clock small{font-size:7px}}
+#review{display:flex;position:absolute;top:112px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#07101be0;border:1px solid #b2d3f339;border-radius:4px}
+#review button{font:500 12px system-ui;color:#efd5a7;padding:6px 11px}
+#review button.on{background:#edbc7329;color:white}
+@media(max-width:760px){#review{top:99px}}
+@media(max-width:610px){#full{display:none}#review{top:96px}}
 </style>
 <div><main>
-<canvas id="field"></canvas>
+<canvas id="field"></canvas><canvas id="intel" hidden></canvas>
 <header>
 <div class="score" id="left"><span class="club"></span><span class="info"></span><i></i></div>
 <div id="clock"><time>00:00</time><small>AGENT VS AGENT</small></div>
 <div class="score" id="right"><span class="club"></span><span class="info"></span><i></i></div>
 </header>
+<section id="eyes" aria-label="情报视角"><button data-team="0">橙方情报</button><button data-team="-1" class="on">全知</button><button data-team="1">蓝方情报</button></section>
+<div id="review" hidden><button data-tick="80">08s　监听</button><button data-tick="90">09s　扫描</button><button data-tick="110">11s　目视</button></div>
+<div id="brief" hidden></div>
 <footer>
 <div id="place"><small>REDSHIFT　/　06</small>第六泵站</div>
-<nav><button id="pause" title="暂停或继续">Ⅱ</button><button id="speed">1×</button><button id="auto" class="on">自动镜头</button><button id="wide">全图</button><button id="again">回放</button><button id="full">全屏</button></nav>
+<nav><button id="pause" title="暂停或继续">Ⅱ</button><button id="speed">1×</button><button id="auto" class="on">自动镜头</button><button id="wide">全图</button><button id="moments">关键帧</button><button id="again">回放</button><button id="full">全屏</button></nav>
 <canvas id="map" width="240" height="150"></canvas>
 </footer>
 <div id="result" class="panel" hidden><span></span><button id="restart">重新观看</button></div>

@@ -1,3 +1,5 @@
+import { rockSurface } from './pbr.js';
+import basalt from './basalt.jpg';
 import * as T from 'three';
 import { Parts, rng, TAU, materials } from './geometry.js';
 import { model } from './models.js';
@@ -19,6 +21,23 @@ const X = -10,
   Z = -11,
   DX = 68,
   DZ = 52;
+const aprons = [
+  [6, 17, 0.56, 5, 5],
+  [41, 12, -0.49, 5, 5],
+  [10, 13, 0.4, 3, 3],
+  [37, 16, -0.45, 3, 3],
+];
+function paving(x, z) {
+  let weight = 0;
+  for (const [u, v, yaw, cols, rows] of aprons) {
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw);
+    const a = Math.abs((x - u) * c - (z - v) * s) - cols * 0.67,
+      b = Math.abs((x - u) * s + (z - v) * c) - rows * 0.67;
+    weight = Math.max(weight, Math.min(1, 0.5 - 2 * Math.max(a, b, (a + b + 0.75) * 0.707)));
+  }
+  return weight;
+}
 function surface(land) {
   const canvas = document.createElement('canvas'),
     s = 42;
@@ -83,6 +102,93 @@ function surface(land) {
     road(new Path2D('M8 19 Q10 17 10 13'), 0.8);
     g.restore();
   }
+
+  // The ash gives way to modular load-bearing plates under the permanent
+  // landing aprons. Paint them into the ground so ruts and shadows cross
+  // the joints without z-fighting.
+  const patina = rng(587);
+  for (const [x, z, yaw, cols, rows] of aprons) {
+    g.save();
+    g.translate(x, z);
+    g.rotate(-yaw);
+    const w = cols * 0.67,
+      d = rows * 0.67;
+    const slab = new Path2D();
+    slab.moveTo(-w + 0.75, -d);
+    slab.lineTo(w - 0.75, -d);
+    slab.lineTo(w, -d + 0.75);
+    slab.lineTo(w, d - 0.75);
+    slab.lineTo(w - 0.75, d);
+    slab.lineTo(-w + 0.75, d);
+    slab.lineTo(-w, d - 0.75);
+    slab.lineTo(-w, -d + 0.75);
+    slab.closePath();
+    g.lineWidth = 0.17;
+    g.strokeStyle = '#242128c5';
+    g.stroke(slab);
+    g.clip(slab);
+    g.fillStyle = '#22232ae5';
+    g.fill(slab);
+    for (let i = 0; i < cols; i++)
+      for (let j = 0; j < rows; j++) {
+        const u = i * 1.34 - w,
+          v = j * 1.34 - d;
+        const val = 70 + Math.floor(patina() * 21);
+        g.fillStyle = 'rgb(' + val + ',' + (val + 1) + ',' + (val + 4) + ')';
+        g.fillRect(u + 0.019, v + 0.019, 1.302, 1.302);
+        g.strokeStyle = '#d7d1c44c';
+        g.lineWidth = 0.016;
+        g.strokeRect(u + 0.041, v + 0.041, 1.255, 1.255);
+        g.fillStyle = '#202028a1';
+        for (const k of [0.105, 1.235])
+          for (const l of [0.095, 1.245]) g.fillRect(u + k - 0.021, v + l - 0.021, 0.042, 0.042);
+        if (patina() < 0.28) {
+          g.fillRect(u + 0.148, v + 0.105, 0.304, 0.069);
+          g.fillStyle = '#a4a09377';
+          g.fillRect(u + 0.173, v + 0.12, 0.248, 0.021);
+        }
+        for (let k = 0; k < 10; k++) {
+          g.fillStyle = patina() < 0.5 ? '#fff5d909' : '#1a172110';
+          g.fillRect(u + patina(), v + patina() * 1.2, 0.3, 0.023 + patina() * 0.091);
+        }
+      }
+    g.lineWidth = 0.05;
+    g.strokeStyle = '#c9b07da6';
+    g.stroke(slab);
+    g.save();
+    g.scale(0.95, 0.95);
+    g.setLineDash([0.38, 0.24]);
+    g.lineWidth = 0.064;
+    g.strokeStyle = '#d6a86694';
+    g.stroke(slab);
+    g.restore();
+    const radius = cols === 5 ? 2.69 : 1.77;
+    for (const sign of [-1, 1]) {
+      g.save();
+      g.scale(sign, 1);
+      g.beginPath();
+      g.arc(0, 0, radius, -2.07, 1.073);
+      g.lineWidth = 0.055;
+      g.strokeStyle = '#dcd6b8a6';
+      g.stroke();
+      g.fillStyle = '#d3c9ac99';
+      g.fillRect(1.026, radius * 0.836, 0.049, d - radius * 0.836);
+      for (let j = 0; j < 7; j++) {
+        g.save();
+        g.translate(1.125 + j * 0.119, d - 0.41);
+        g.rotate(0.59);
+        g.fillStyle = '#e5a05299';
+        g.fillRect(0, 0, 0.059, 0.254);
+        g.restore();
+      }
+      g.restore();
+    }
+    for (let k = 0; k < 3800; k++) {
+      g.fillStyle = k % 3 ? '#342f3339' : '#ddc7af20';
+      g.fillRect((patina() * 2 - 1) * w, (patina() * 2 - 1) * d, patina() * 0.119, 0.037);
+    }
+    g.restore();
+  }
   for (let i = 0; i < 18500; i++) {
     const x = random() * W,
       z = random() * H,
@@ -105,7 +211,7 @@ function surface(land) {
   map.anisotropy = 4;
   return map;
 }
-export function terrain(scene, land, material) {
+export function terrain(scene, land, material, air) {
   const idx = (x, z) => Math.round(x) + W * Math.round(z);
   function height(x, z) {
     const u = Math.floor(x),
@@ -113,14 +219,13 @@ export function terrain(scene, land, material) {
     let h = 0;
     for (let i = u - 1; i <= u + 1; i++)
       for (let j = v - 1; j <= v + 1; j++) {
-        if (land[i + j * W] === 2) h = Math.max(h, 0.35 * Math.min(1, 1.46 - Math.hypot(i - x, j - z)));
+        if (i >= 0 && j >= 0 && i < W && j < H && land[i + j * W] === 2) {
+          const k = Math.max(0, Math.min(1, (1.57 - Math.hypot(i - x, j - z)) / 1.18));
+          h = Math.max(h, 0.61 * k * k * (3 - 2 * k));
+        }
       }
-    const d = Math.min(
-      1,
-      Math.abs(x - 6) * 0.4 + Math.abs(z - 17) * 0.4,
-      Math.abs(x - 41) * 0.4 + Math.abs(z - 12) * 0.4,
-    );
-    return h + d * (noise(x * 1.6, z * 1.6) * 0.052 + noise(x * 0.5, z * 0.5) * 0.082 - 0.065);
+    const variability = 1 - 0.984 * paving(x, z);
+    return h + variability * (noise(x * 1.6, z * 1.6) * 0.052 + noise(x * 0.5, z * 0.5) * 0.098 - 0.075);
   }
   const ground = new T.PlaneGeometry(DX, DZ, DX * 4, DZ * 4);
   ground.rotateX(-Math.PI / 2);
@@ -128,26 +233,88 @@ export function terrain(scene, land, material) {
   const pos = ground.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, height(pos.getX(i), pos.getZ(i)));
   ground.computeVertexNormals();
+  const apron = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) apron[i] = paving(pos.getX(i), pos.getZ(i));
+  ground.setAttribute('apron', new T.BufferAttribute(apron, 1));
+  const printMap = new T.WebGLRenderTarget(W * 32, H * 32, { depthBuffer: false });
   const map = surface(land),
-    floor = new T.Mesh(
-      ground,
-      new T.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.032, roughness: 1 }),
-    );
+    floor = new T.Mesh(ground, new T.MeshStandardMaterial({ map, ...rockSurface(DX / 9, DZ / 9) }));
+  const grain = new T.TextureLoader().load(basalt, () => window.dispatchEvent(new Event('resize')));
+  grain.wrapS = grain.wrapT = T.MirroredRepeatWrapping;
+  grain.repeat.set(DX / 9, DZ / 9);
+  grain.anisotropy = 4;
+  floor.material.onBeforeCompile = (s) => {
+    s.uniforms.strata = { value: grain };
+    s.uniforms.printMap = { value: printMap.texture };
+    s.uniforms.mapSize = { value: new T.Vector2(W, H) };
+    s.uniforms.wind = { value: air.field };
+    s.uniforms.clock = air.clock;
+    s.vertexShader =
+      'attribute float apron; varying vec4 site;\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nsite=vec4(position,apron);',
+      );
+    s.fragmentShader =
+      'uniform sampler2D strata,wind,printMap; uniform vec2 mapSize; uniform float clock; varying vec4 site;\n' +
+      s.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
+    #include <map_fragment>
+    vec3 clay=texture2D(strata,vNormalMapUv).rgb;
+    float speckle=texture2D(strata,vNormalMapUv*2.8).r;
+    vec2 markUv=(site.xz+.5)/mapSize;
+    float imprint=texture2D(printMap,clamp(markUv,.0,1.)).r;
+    imprint*=step(0.,min(markUv.x,markUv.y))*step(max(markUv.x,markUv.y),1.);
+    diffuseColor.rgb*=1.-imprint*.68;
+    float pad=site.w;
+    float dust=texture2D(strata,vNormalMapUv*.24+.29).r;
+    float ash=texture2D(strata,vNormalMapUv*.533).r;
+    float damp=smoothstep(.29,.504,.61*dust+.39*ash);
+    float crust=smoothstep(.09,.55,site.y);
+    vec2 p=site.xz+clock*vec2(.32,-.079);
+    float shade=texture2D(wind,p*.024+.09).r;
+    float chip=clamp(clay.r*3.1+speckle*.97-.74,.27,1.76);
+    diffuseColor.rgb*=mix(chip,.69+.38*chip,pad);
+    diffuseColor.rgb*=mix(vec3(.87,.87,.924),vec3(1.15,.912,.72),smoothstep(.29,.49,ash));
+    diffuseColor.rgb*=mix(1.,.71,damp);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(1.44,1.31,1.06),crust);
+    diffuseColor.rgb*=1.-.31*smoothstep(.35,.67,shade);
+    float ledge=smoothstep(.088,.158,site.y)*(1.-smoothstep(.35,.538,site.y));
+    diffuseColor.rgb*=1.-ledge*(.29+.12*sin(site.y*62.+ash*8.));
+
+    `,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+      #include <roughnessmap_fragment>
+      roughnessFactor=clamp(roughnessFactor-.35*pad-.24*damp+.12*imprint+.06*chip,.28,.99);`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
+      vec3 mapN=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;
+      mapN.xy*=normalScale*(1.-.805*pad)*sign(1.-mod(vNormalMapUv,2.));
+      normal=normalize(tbn*mapN);`,
+        );
+  };
   floor.receiveShadow = true;
   scene.add(floor);
-  const rockMat = materials(true);
+  const rockMat = materials(true, grain);
   // Broken hexagonal basalt columns with different fracture planes, surrounded by scree.
   function rock(p, x, z, r, h, low = false) {
     const n = low ? 4 : 5 + Math.floor(random() * 3),
       rot = random() * TAU,
       base = height(x, z) - 0.048;
-    const tilt = random() * 0.63 - 0.35,
+    const tilt = random() * 0.81 - 0.43,
       dx = random() * 0.22,
       dz = random() * 0.16;
     const verts = Array.from({ length: n }, (_, i) => {
       const a = rot + (i * TAU) / n,
         b = r * (0.78 + random() * 0.36);
-      return [b * Math.cos(a), b * Math.sin(a), r * (random() * 0.36 - 0.15)];
+      return [b * Math.cos(a), b * Math.sin(a), r * (random() * 0.51 - 0.22)];
     });
     const layer = (s, y, t) =>
       verts.map(([u, v, f]) => [
@@ -158,7 +325,9 @@ export function terrain(scene, land, material) {
     let tint = random();
     const col = tint < 0.16 ? 0x373a43 : tint < 0.61 ? 0x50525b : tint < 0.92 ? 0x63636a : 0x77767a;
     p.layers(
-      low ? [layer(1, 0, 0), layer(0.53, 1, 1)] : [layer(1.25, 0, 0), layer(1, 0.87, 0.92), layer(0.79, 1, 1)],
+      low
+        ? [layer(1, 0, 0), layer(0.53, 1, 1)]
+        : [layer(1.25, 0, 0), layer(1.03, 0.56, 0.6), layer(0.91, 0.88, 0.89), layer(0.64, 1, 1)],
       col,
     );
   }
@@ -179,18 +348,25 @@ export function terrain(scene, land, material) {
                 const h =
                   (0.43 + noise(u * 0.6, v * 0.6) * 1.32 + random() * 0.49) *
                   (outside ? 1.81 : near ? 0.68 : 1.03);
-                rock(p, u, v, (0.59 + random() * 0.38) / density, h);
+                // Clip the outer columns to the actual blocked tile. Tiny
+                // scree can extend past the cliff, tall pillars cannot.
+                const radius = (0.59 + random() * 0.38) / density;
+                const edgeX = land[idx(x + Math.sign(u - x), z)] === 1 ? 1 : 0.53 - Math.abs(u - x);
+                const edgeY = land[idx(x, z + Math.sign(v - z))] === 1 ? 1 : 0.53 - Math.abs(v - z);
+                const edge = Math.min(edgeX, edgeY) / 1.43;
+                rock(p, u, v, outside ? radius : Math.min(radius, edge), h);
               }
             if (!outside)
               for (let i = 0; i < 34; i++) {
-                const u = x + random() * 2.55 - 1.28,
-                  v = z + random() * 2.55 - 1.28;
-                const r = 0.052 + random() ** 3 * 0.238;
+                const u = x + random() * 1.39 - 0.695,
+                  v = z + random() * 1.39 - 0.695;
+                const r = 0.028 + random() ** 3 * 0.132;
                 rock(p, u, v, r, r * (1 + random() * 1.28), i % 3 !== 0);
               }
           } else {
             for (let i = 0; i < 6; i++) {
               const r = 0.023 + random() ** 5 * 0.082;
+              if (paving(x, z) > 0.5) continue;
               rock(p, x + random() - 0.5, z + random() - 0.5, r, 0.052 + r * 0.75, true);
             }
           }
@@ -225,5 +401,5 @@ export function terrain(scene, land, material) {
     scene.add(marker);
     markers.push(marker);
   }
-  return { height, markers };
+  return { height, markers, printMap };
 }

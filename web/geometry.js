@@ -12,11 +12,12 @@ varying vec3 vLocalNormal;
 `;
 // Brushed and chipped metal across all panels, in model space so it follows
 // the articulated part. Bright vertex colours double as emissive insets.
-function alloy(tex, stone) {
+function alloy(tex, stone, grain) {
   const m = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.23, roughness: 0.67 });
   m.customProgramCacheKey = () => (stone ? 'rock' : 'metal');
   m.onBeforeCompile = (s) => {
     s.uniforms.wear = { value: tex };
+    s.uniforms.basalt = { value: grain || tex };
     s.vertexShader =
       shader +
       s.vertexShader.replace(
@@ -27,7 +28,7 @@ function alloy(tex, stone) {
       );
     s.fragmentShader =
       (stone ? '#define ROCK\n' : '') +
-      'uniform sampler2D wear;\n' +
+      'uniform sampler2D basalt; uniform sampler2D wear;\n' +
       shader +
       s.fragmentShader.replace(
         '#include <color_fragment>',
@@ -46,6 +47,9 @@ function alloy(tex, stone) {
     diffuseColor.rgb*=max(.21,n-.31)*mix(.38,1.,smoothstep(.0,.93,vPanel.y));
     diffuseColor.rgb+=.045*smoothstep(.61,.84,dust);
     diffuseColor.rgb*=.84+.34*flake;
+    vec3 split=texture2D(basalt,q*vec2(.38,.13)).rgb;
+    diffuseColor.rgb*=clamp(split*4.5-.62,.23,2.);
+    diffuseColor.rgb*=.86+.28*sin(q.y*27.+12.*split.x);
    #else
     float scratches=texture2D(wear,q*vec2(.51,.025),-1.8).r;
     diffuseColor.rgb*=.19+.38*texel+.35*dirt+.48*coarse+.34*flake+.23*dust;
@@ -58,7 +62,7 @@ function alloy(tex, stone) {
   };
   return m;
 }
-export function materials(stone = false) {
+export function materials(stone = false, grain) {
   const random = rng(91),
     n = 512,
     data = new Uint8Array(n * n * 4);
@@ -72,7 +76,7 @@ export function materials(stone = false) {
   tex.generateMipmaps = true;
   tex.minFilter = T.LinearMipmapLinearFilter;
   tex.needsUpdate = true;
-  return alloy(tex, stone);
+  return alloy(tex, stone, grain);
 }
 // Local axes: +Y up, +Z front. Batch the plates of each rigid body into one mesh.
 export class Parts {

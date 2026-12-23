@@ -5,6 +5,11 @@ const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
 (async () => {
+  const html = require('node:fs').readFileSync(path.join(__dirname, '..', 'match.html'), 'utf8');
+  const match = JSON.parse(html.match(/id="record">([^<]+)/)[1]);
+  assert([0, 1].includes(match.result));
+  const sec = Math.floor(match.tick / 10);
+  const endTime = [Math.floor(sec / 60), sec % 60].map((n) => String(n).padStart(2, '0')).join(':');
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM,
     args: ['--enable-unsafe-swiftshader'],
@@ -19,7 +24,35 @@ const path = require('node:path');
     for (const file of ['index.html', 'match.html']) {
       await page.goto(pathToFileURL(path.join(__dirname, '..', file)).href);
       await page.waitForFunction(() => document.querySelector('time').textContent !== '00:00');
-      assert.equal(await page.locator('button').count(), 7);
+      if (file === 'index.html') {
+        await page.click('#moments');
+        for (const [tick, pattern] of [
+          [80, /未知动静/],
+          [90, /飞行器.*车辆/],
+          [110, /目视 2.*直射车/],
+        ]) {
+          await page.click('[data-tick="' + tick + '"]');
+          await page.waitForFunction(
+            (p) => new RegExp(p).test(document.querySelector('#brief').textContent),
+            pattern.source,
+          );
+          assert.equal(await page.locator('#intel').isVisible(), true);
+        }
+        await page.click('[data-tick="90"]');
+        await page.click('[data-team="1"]');
+        await page.waitForFunction(() => document.querySelector('#brief').textContent.includes('扫描源'));
+        await page.click('[data-team="-1"]');
+        await page.waitForSelector('#intel[hidden]', { state: 'attached' });
+        await page.click('#again');
+      }
+      if (file === 'match.html') {
+        await page.click('#moments');
+        assert.equal(await page.locator('#eyes .on').getAttribute('data-team'), '-1');
+        const stamp = await page.locator('time').textContent();
+        const [m, s] = stamp.split(':').map(Number);
+        assert(m * 60 + s >= Math.floor(match.combat.tick / 10) - 1);
+        await page.click('#again');
+      }
       assert(await page.evaluate(() => !!document.querySelector('#field').getContext('webgl2')));
       await page.click('#pause');
       const clock = await page.locator('time').textContent();
@@ -31,13 +64,50 @@ const path = require('node:path');
       await page.click('#speed');
       await page.click('#pause');
       await page.waitForSelector('#result:not([hidden])', { timeout: 100000 });
-      assert.equal(await page.locator('#result span').textContent(), 'Foundry 获胜');
-      assert.equal(await page.locator('time').textContent(), '01:27');
+      assert.equal(await page.locator('#result span').textContent(), match.names[match.result] + ' 获胜');
+      assert.equal(await page.locator('time').textContent(), endTime);
       await page.click('#again');
       await page.waitForSelector('#result[hidden]', { state: 'attached' });
       assert.deepEqual(errors, []);
       console.log(file, 'auto-start, pause, cameras, winner and restart passed');
     }
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'showroom.html')).href);
+    for (const [i, label] of [
+      '登陆场',
+      '登陆工厂',
+      '直射车',
+      '生产车间',
+      '战术俯视',
+      '警戒兵',
+      '侦察机',
+      '工程车',
+    ].entries()) {
+      await page.click('[data-view="' + i + '"]');
+      assert.ok((await page.locator('#label').textContent()).includes(label));
+      assert.match(await page.locator('#count').textContent(), /[0-9]+ TRI$/);
+    }
+    await page.click('#wire');
+    assert.equal(await page.locator('#wire').getAttribute('aria-pressed'), 'true');
+    await page.click('#wire');
+    await page.click('#reset');
+    assert.deepEqual(errors, []);
+    console.log('showroom.html asset views, wireframe and reset passed');
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'gothic.html')).href);
+    await page.click('#fire');
+    await page.waitForTimeout(1600);
+    const gothicCount = await page.locator('#count').textContent();
+    for (let i = 0; i < 5; i++) {
+      await page.click('[data-view="' + i + '"]');
+      assert.equal(await page.locator('[data-view="' + i + '"]').getAttribute('aria-pressed'), 'true');
+    }
+    await page.click('#swap');
+    assert.notEqual(await page.locator('#count').textContent(), gothicCount);
+    await page.click('#swap');
+    assert.equal(await page.locator('#count').textContent(), gothicCount);
+    await page.click('#wire');
+    assert.equal(await page.locator('#wire').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(errors, []);
+    console.log('gothic.html comparison, cameras and wireframe passed');
   } finally {
     await browser.close();
   }

@@ -1,3 +1,4 @@
+import { signals, passive, sweep } from './sensors.js';
 // Both spectators and the headless arena use this ABI. Only observe() crosses
 // the boundary to an agent. Positions are measured in tiles, time in ticks.
 export const W = 48,
@@ -19,6 +20,10 @@ export const ops = [
   'repair',
   'rally',
   'cancel',
+  'silent',
+  'normal',
+  'scan',
+  'mimic',
 ];
 const errors = [
   'ok',
@@ -32,6 +37,8 @@ const errors = [
   'deployed',
   'ground-only',
   'already-repairing',
+  'sensor-cooldown',
+  'silent-mode',
 ];
 export function engine(bytes) {
   const w = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
@@ -45,13 +52,13 @@ export function engine(bytes) {
     const a = new Float32Array(
       mem,
       ptr,
-      10 + 27 * new Float32Array(mem, ptr, 10)[6] + 6 * new Float32Array(mem, ptr, 10)[7],
+      10 + 32 * new Float32Array(mem, ptr, 10)[6] + 6 * new Float32Array(mem, ptr, 10)[7],
     );
     const [tick, result, m0, p0, m1, p1, n, s, k0, k1] = a,
       units = [],
       shots = [];
     let i = 10;
-    for (let j = 0; j < n; j++, i += 27) {
+    for (let j = 0; j < n; j++, i += 32) {
       const [
         id,
         team,
@@ -75,8 +82,17 @@ export function engine(bytes) {
         deploy,
         rx,
         ry,
-        ...q
-      ] = a.subarray(i, i + 27);
+        q1,
+        q2,
+        q3,
+        q4,
+        q5,
+        silent,
+        pulse,
+        mimic,
+        recovery,
+        sight,
+      ] = a.subarray(i, i + 32);
       units.push({
         id,
         team,
@@ -100,7 +116,12 @@ export function engine(bytes) {
         deploy,
         rx,
         ry,
-        queue: q.filter(Boolean).map((v) => kinds[v]),
+        silent: !!silent,
+        pulse,
+        mimic,
+        recovery,
+        sight,
+        queue: [q1, q2, q3, q4, q5].filter(Boolean).map((v) => kinds[v]),
       });
     }
     for (let j = 0; j < s; j++, i += 6) {
@@ -117,6 +138,20 @@ export function engine(bytes) {
       kills: [k0, k1],
     };
   }
+  let prev = state(),
+    intel = [[], []];
+  function reset() {
+    w.reset();
+    prev = state();
+    intel = [[], []];
+  }
+  function step() {
+    w.step();
+    if (w.clock() % INTERVAL !== 0 || w.clock() === prev.tick) return;
+    const frame = state();
+    intel = [0, 1].map((team) => signals(team, frame, prev, grid(w.fog(team)), W, intel[team]));
+    prev = frame;
+  }
   function observe(team, frame, feedback = []) {
     const { tick, units, mats, fine } = frame,
       fog = grid(w.fog(team));
@@ -131,6 +166,7 @@ export function engine(bytes) {
       precision: fine[team],
       own,
       enemies,
+      contacts: intel[team].map((c) => ({ ...c })),
       fog: Array.from(fog),
       feedback,
       ...(tick === 0
@@ -145,6 +181,7 @@ export function engine(bytes) {
               ],
             },
             costs,
+            sensors: { passive, sweep },
             hz: HZ,
             limit: LIMIT,
             interval: INTERVAL,
@@ -184,5 +221,5 @@ export function engine(bytes) {
     }
     return { replies, accepted };
   }
-  return { land, state, observe, resolve, apply, step: w.step, reset: w.reset };
+  return { land, state, observe, resolve, apply, step, reset };
 }
