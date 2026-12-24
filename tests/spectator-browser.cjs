@@ -213,10 +213,17 @@ async function test(dir) {
     assert.match(await text('#peek'), /损失/);
     const s = tape.stats().teams[0];
     assert.match(await text('#rail0'), new RegExp(s.lossCost + ' / ' + s.lossFine));
+    await key('5');
+    const originalView = await map();
     await $('#rail0 [data-loss]').first().click();
     await page.waitForSelector('#backmark');
     assert((await tick()) < 1110);
+    await seek(1117);
+    assert(await $('#backmark').isVisible());
     await click('#backmark');
+    assert.equal(await tick(), 1110);
+    assert(originalView === (await map()), 'return restores the original manual camera');
+    await $('#backmark').evaluate((b) => b.click());
     assert.equal(await tick(), 1110);
     await key('4');
     assert.match(await text('#rail0'), new RegExp('入库\\+' + s.ore));

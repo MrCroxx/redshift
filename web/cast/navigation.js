@@ -188,13 +188,16 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
       pins.append(b);
     }
   }
+  function recall(p) {
+    enter();
+    clear();
+    manual = { ...p };
+    ui();
+  }
   function pin(n, overwrite) {
     const group = saved.get(pov());
     if (!overwrite && group.has(n)) {
-      enter();
-      clear();
-      manual = { ...group.get(n) };
-      ui();
+      recall(group.get(n));
     } else {
       const p = manual || { ...pose(), ...scene.orientation() };
       group.set(n, { ...p });
@@ -423,6 +426,7 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
     clear,
     stop,
     pin,
+    recall,
     switchPins,
     survey,
   };

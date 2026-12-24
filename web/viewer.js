@@ -198,20 +198,23 @@ const summary = report({
   modal,
 });
 function markReturn(t) {
-  if (now.tick <= t || bookmark !== null) return;
-  bookmark = now.tick;
+  if (now.tick <= t || (bookmark && now.tick < bookmark.tick)) return;
+  bookmark = { tick: now.tick, wide, close, camera: nav.active ? { ...nav.pose } : null };
   $('#backmark').hidden = false;
-  $('#backmark').textContent = '返回 ' + clock(bookmark);
+  $('#backmark').textContent = '返回 ' + stamp(bookmark.tick);
 }
 function clearReturn() {
   bookmark = null;
   $('#backmark').hidden = true;
 }
 $('#backmark').onclick = () => {
-  const tick = bookmark;
+  if (!bookmark) return;
+  const saved = bookmark;
   clearReturn();
-  view(false);
-  jump(tick, true);
+  view(saved.wide, saved.close);
+  if (saved.camera) nav.recall(saved.camera);
+  $('#toast').hidden = true;
+  jump(saved.tick, true);
   if (now.result >= 0) finish();
 };
 function revisit(e) {
@@ -451,7 +454,9 @@ function hud() {
     progress.max = Math.max(1, farthest);
     updateText($('#duration'), stamp(farthest));
   }
-  if (bookmark !== null && now.tick >= bookmark) clearReturn();
+  // Reviewing a just-seen loss can catch up almost immediately. Leave
+  // a grace period to get back to the same time and camera.
+  if (bookmark && now.tick > bookmark.tick + 10 * HZ) clearReturn();
   if (!dragging) {
     progress.value = now.tick;
     position(now.tick);
