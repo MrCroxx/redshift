@@ -1,9 +1,10 @@
+import { animate } from './expedition/rig.js';
 import * as T from 'three';
 import { sprintStride } from '../art/source/pose.js';
 import { aimTurret, drive, liftCovers, machinery, march, vehicles, weld } from './motion.js';
 import { sampleMotion, clamp, arc, mix } from './kinematics.js';
 import { cycle, releasePoint } from './pulse.js';
-import { contact, weathering } from './damage.js';
+import { aimPoint, weathering } from './damage.js';
 
 function suspension(body, p, motion, height) {
   const { x, z, hull, aim, down, kick, shock } = p;
@@ -31,10 +32,11 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
   const ground = height(x, z);
   root.position.set(x, k === 'drone' ? 1.695 + 0.097 * Math.sin(time * 3.7) : ground, z);
   body.scale.y = body.scale.x * (1 - mix(prior.build || 0, u.build || 0, ratio) / 150);
-  if (k === 'tank' || k === 'truck') {
+  if (a.custom) animate(a, p, height);
+  else if (k === 'tank' || k === 'truck') {
     suspension(body, p, motion, height);
     if (k === 'tank') {
-      const target = p.lock && p.weight > 0 ? contact(p.lock, height) : null;
+      const target = p.lock && p.weight > 0 ? aimPoint(p.lock, height) : null;
       aimTurret(pivot, body, p, target);
       if (rig?.covers) liftCovers(rig.covers, p);
       cycle(a.pulse, p.deploy, p.charge, p.fired, down, p.failure?.jaw);
@@ -102,6 +104,7 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
 }
 
 export function muzzle(a) {
+  if (a.custom) return a.custom.parts.muzzle?.getWorldPosition(new T.Vector3());
   if (a.pulse) return releasePoint(a.pivot);
   if (a.rig?.soldiers) return a.rig.soldiers[0].rifle.localToWorld(new T.Vector3(0.007, -0.024, 0.332));
   if (a.motion.u.kind === 'turret') return a.pivot.localToWorld(new T.Vector3(0, 0.7, 0.78));

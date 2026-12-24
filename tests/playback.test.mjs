@@ -9,7 +9,7 @@ import { playback } from '../web/playback.js';
 import { model } from '../web/models.js';
 import { emitter, releasePoint } from '../web/pulse.js';
 import { poseActor, muzzle } from '../web/pose.js';
-import { impact, contact, debris } from '../web/damage.js';
+import { impact, contact, debris, barragePath } from '../web/damage.js';
 import { wreck } from '../web/wreck.js';
 
 const bytes = Buffer.from(readFileSync('index.html', 'utf8').match(/id="core">([^<]+)/)[1], 'base64');
@@ -113,9 +113,15 @@ test('the match keeps turret velocity continuous and lines up every shot on the 
         tank.motion = m;
         const slope = (x, z) => 0.036 * x - 0.021 * z;
         poseActor(tank, 0, slope);
-        const beam = contact(cue, slope).sub(muzzle(tank)).normalize();
+        const start = muzzle(tank);
+        const end = contact(cue, slope);
         const forward = tank.pivot.getWorldDirection(new T.Vector3());
-        near(beam.dot(forward), 1);
+        if (cue.k === 8) {
+          const path = barragePath(cue, start, end);
+          near(path.getTangent(0).dot(forward), 1);
+          assert(path.getPoint(0.5).y > (start.y + end.y) / 2 + 2);
+          near(path.getPoint(1).distanceTo(end), 0);
+        } else near(end.sub(start).normalize().dot(forward), 1);
       }
       previous.set(u.id, m);
     }

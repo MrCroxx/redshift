@@ -54,6 +54,9 @@ impl Default for Map {
 }
 impl Map {
     pub fn new() -> Self {
+        Self::battlefield(false)
+    }
+    pub fn battlefield(rift: bool) -> Self {
         let mut m = Self {
             ground: [0; N],
             block: [false; N],
@@ -74,7 +77,24 @@ impl Map {
                 || oval(8., 3., 3., 2.)
                 || oval(0., 0., 4., 6.)
                 || oval(13., 18., 1.4, 2.4);
-            let h = if cliff {
+            // A second, rotationally symmetric valley. The upper saddle and
+            // lower pass lead to elevated shoulders on either side of the cut.
+            let h = if rift && (13. ..=23.).contains(&x) {
+                if oval(19., 9., 3.25, 4.4)
+                    || oval(22., 1., 3.4, 2.6)
+                    || oval(22., 19., 1.65, 3.6)
+                    || oval(15., 21., 1.55, 3.2)
+                {
+                    1
+                } else if oval(15.8, 14.5, 3.85, 2.55)
+                    || oval(21., 5., 2.7, 2.1)
+                    || oval(18.5, 23., 2.4, 2.2)
+                {
+                    2
+                } else {
+                    0
+                }
+            } else if cliff {
                 1
             } else if oval(17., 14., 3.6, 2.8) || oval(12., 25., 3.5, 2.7) || oval(18., 4., 3., 2.)
             {
@@ -92,6 +112,17 @@ impl Map {
             m.block[cell(p)] = true;
         }
         m
+    }
+    pub fn optical(&self, from: P, to: P, base: f32) -> bool {
+        let level = self.ground[cell(from)] == 2;
+        let r = if level {
+            base + 2.5
+        } else if self.ground[cell(to)] == 2 {
+            base - 1.75
+        } else {
+            base
+        };
+        dist(from, to) <= r && self.los(from, to)
     }
     pub fn mark(&mut self, p: P, r: i32, on: bool) {
         for y in -r..=r {
@@ -184,6 +215,9 @@ impl Map {
         self.around(a, b, r, &[])
     }
     pub fn around(&self, a: P, b: P, r: f32, obstacles: &[(P, f32)]) -> Vec<P> {
+        self.path(a, b, r, obstacles, false)
+    }
+    pub(super) fn path(&self, a: P, b: P, r: f32, obstacles: &[(P, f32)], forming: bool) -> Vec<P> {
         let clear = |p: P, q: P| {
             let v = (q.0 - p.0, q.1 - p.1);
             let vv = (v.0 * v.0 + v.1 * v.1).max(1e-9);
@@ -247,12 +281,28 @@ impl Map {
             }
             limit = limit.min(3.) + 0.01;
         }
-        while let Some(Reverse((_, g, i))) = heap.pop() {
+        let mut shoulder = None;
+        while let Some(Reverse((bound, g, i))) = heap.pop() {
             if cost[i] != g {
                 continue;
             }
+            // For a group push, accept a nearby position on this side of
+            // the pass if reaching a more precise one would mean a long
+            // detour. The priority queue bounds all remaining route costs.
+            if let Some((price, site)) = shoulder {
+                if bound >= price {
+                    best = site;
+                    break;
+                }
+            }
             let p = point(i);
             let d = dist(p, b);
+            if forming && d <= 3.65 && self.los(p, b) {
+                let price = g + 25 + (60. * d).ceil() as u32;
+                if shoulder.is_none_or(|(old, _)| price < old) {
+                    shoulder = Some((price, i));
+                }
+            }
             if d < near {
                 near = d;
                 best = i;

@@ -1,3 +1,4 @@
+import { mobile } from '../roster.js';
 import { INTERVAL } from '../engine.js';
 import { createPolicy } from '../agents/policy.js';
 
@@ -10,7 +11,10 @@ function shotsAt(frame, previous) {
     );
     const target = previous.units.find(
       (u) =>
-        u.team !== shot.team && u.x === shot.bx && u.y === shot.by && !(shot.k >= 6 && u.kind === 'drone'),
+        u.team !== shot.team &&
+        u.x === shot.bx &&
+        u.y === shot.by &&
+        !([6, 8, 11, 13, 14].includes(shot.k) && u.kind === 'drone'),
     );
     return { ...shot, tick: frame.tick, source: source?.id, target: target?.id, kind: target?.kind };
   });
@@ -22,7 +26,7 @@ function shotsAt(frame, previous) {
 function waypoints(before, frame, after) {
   const fixed = new Set(after?.shots.flatMap((s) => [s.source, s.target]));
   return frame.units
-    .filter((u) => ['tank', 'truck', 'guard', 'drone'].includes(u.kind))
+    .filter((u) => mobile(u.kind))
     .map((u) => {
       if (!before || !after || fixed.has(u.id) || u.down) return u;
       const a = before.units.find((p) => p.id === u.id);

@@ -3,16 +3,24 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
-const { readdirSync, readFileSync } = require('node:fs');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const { tmpdir } = require('node:os');
 
 (async () => {
   const root = path.join(__dirname, '..');
-  const replay = readdirSync(root)
-    .filter((name) => /^match-\d{8}-\d{6}-\d{3}(-\d+)?\.html$/.test(name))
-    .sort((a, b) => path.parse(a).name.localeCompare(path.parse(b).name, 'en', { numeric: true }))
-    .at(-1);
-  assert(replay, 'Run node arena.mjs to export a match before the browser test');
-  const html = readFileSync(path.join(root, replay), 'utf8');
+  // The historical cues at 80/90/110 and tracked repairs belong to the
+  // original human mirror. Never pick up a different pair from a local export.
+  const dir = mkdtempSync(path.join(tmpdir(), 'redshift-smoke-'));
+  process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+  const { output: replay } = JSON.parse(
+    execFileSync(process.execPath, [path.join(root, 'arena.mjs')], {
+      cwd: dir,
+      env: { ...process.env, FACTIONS: 'classic', REPLAY: path.join(dir, 'classic'), REPLAY_CUE: 'combat' },
+      encoding: 'utf8',
+    }),
+  );
+  const html = readFileSync(replay, 'utf8');
   const match = JSON.parse(html.match(/id="record">([^<]+)/)[1]);
   assert([0, 1].includes(match.result));
   const sec = Math.floor(match.tick / 10);
@@ -35,7 +43,9 @@ const { readdirSync, readFileSync } = require('node:fs');
       if (msg.type() === 'error') errors.push(msg.text());
     });
     for (const file of ['index.html', replay]) {
-      await page.goto(pathToFileURL(path.join(root, file)).href);
+      await page.goto(
+        pathToFileURL(path.resolve(root, file)).href + (file === 'index.html' ? '#classic' : ''),
+      );
       await page.waitForFunction(() => document.querySelector('time').textContent !== '00:00');
       await page.click('#mining');
       await page.waitForFunction(() => document.querySelector('#subject').textContent.includes('切削'));

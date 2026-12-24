@@ -95,7 +95,35 @@ export function wreck(actor, now, height, burst, land) {
   const shadow = root.children[1];
   const shadowScale = shadow?.scale.x;
   const parts = [];
-  if (tank) {
+  if (actor.custom && !drone) {
+    // Throw only real subassemblies. Shells open at the mantle, articulated
+    // legs separate at a joint, and large structures shed a radial bay.
+    const b = actor.custom.parts;
+    const loose = building
+      ? [b.vault1, b.crest, b.pier1, b.hoist, b.vault2]
+      : [
+          b.recoil || b.aperture || b.cutters || b.turntable || b.crest || b.ear1,
+          b.hip1 || b.tendril2 || b['bogie11'],
+        ];
+    let index = 0;
+    for (const piece of loose.filter(Boolean)) {
+      const center = new T.Box3().setFromObject(piece).getCenter(new T.Vector3());
+      const carrier = detach(root, piece, piece.worldToLocal(center));
+      const angle = incoming + (index % 2 ? 1 : -1) * (0.55 + 0.22 * index);
+      parts.push(
+        toss(
+          carrier,
+          height,
+          angle,
+          1.37 + index * 0.39,
+          2.24 + index * 0.24,
+          (index % 2 ? 1 : -1) * (4.74 + index),
+          (p, t) => land?.(p, angle, now + t, building),
+        ),
+      );
+      index++;
+    }
+  } else if (tank) {
     const axis = pivot.getWorldDirection(new T.Vector3());
     const yaw = Math.atan2(axis.x, axis.z);
     const loose = motion.failure?.jaw ?? (Math.sin(incoming - yaw) > 0 ? -1 : 1);

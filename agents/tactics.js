@@ -3,13 +3,44 @@ import { bearing, combat, dist, gap, large, radius, range, segmentDistance, step
 const angles = [0, 0.5, -0.5, 1, -1, 1.42, -1.42];
 const ready = (u) => !u.silent && !u.deploy && u.cd <= 10;
 const armor = { hq: 3, factory: 2, turret: 2, tank: 3, truck: 1, guard: 0, drone: 0 };
-const priority = { tank: 11, guard: 8, turret: 9, truck: 5, hq: 4, factory: 2, drone: 2 };
-const expectedHit = (u, e) => (u.kind === 'guard' ? 8 - armor[e.kind] : 34 - Math.max(0, armor[e.kind] - 2));
-const harm = (u) => (u.siege ? 56 : { tank: 33, guard: 7, turret: 16, hq: 10 }[u.kind] || 0);
+const priority = {
+  tank: 11,
+  guard: 8,
+  turret: 9,
+  truck: 5,
+  hq: 4,
+  factory: 2,
+  drone: 2,
+  flak: 9,
+  bulwark: 7,
+  lance: 12,
+  warden: 7,
+  fan: 8,
+  listener: 4,
+  augur: 4,
+  well: 2,
+  reef: 4,
+  microphone: 2,
+  jammer: 3,
+  beacon: 5,
+  prism: 5,
+};
+const expectedHit = (u, e) =>
+  u.stats
+    ? Math.max(
+        1,
+        (u.kind === 'flak' && e.kind === 'drone' ? 22 : u.stats.damage) -
+          Math.max(0, (e.stats?.armour || 0) - u.stats.pen),
+      )
+    : u.kind === 'guard'
+      ? 8 - armor[e.kind]
+      : 34 - Math.max(0, armor[e.kind] - 2);
+const harm = (u) =>
+  u.siege ? 56 : u.stats?.damage || { tank: 33, guard: 7, turret: 16, hq: 10 }[u.kind] || 0;
 
 export function tactics(view, field, states, force, home, order) {
   const { own, enemies, tick } = view;
-  const guns = enemies.filter((e) => !e.down && range(e));
+  const guns = enemies.filter((e) => !e.down && !e.vacant && range(e));
   const friendly = own.filter(combat);
   const active = force.filter((u) => !u.deploy && !u.siege && !u.silent);
   const available = new Set(active);
@@ -150,7 +181,7 @@ export function tactics(view, field, states, force, home, order) {
     // Use a screened tank for indirect fire when its normal weapon cannot
     // reach. Release it when the spotter loses sight or enemies rush inside.
     const emplaced = friendly.filter((v) => v.siege || v.deploy);
-    for (const u of force.filter((u) => u.kind === 'tank' && !u.deploy)) {
+    for (const u of force.filter((u) => u.kind === 'tank' && u.faction !== 'array' && !u.deploy)) {
       const m = mem(u),
         targets = enemies.filter((e) => !e.down && e.kind !== 'drone' && gap(u, e) <= 9.5);
       const close = guns.some((e) => dist(u, e) < 4.6 && field.inRange(e, u, e, 1));
@@ -265,7 +296,11 @@ export function tactics(view, field, states, force, home, order) {
       for (const e of list) {
         const remaining = e.hp - (assigned.get(e.id) || 0);
         const value =
-          (e.down ? -12 : priority[e.kind]) +
+          (e.down || e.vacant
+            ? -12
+            : u.kind === 'flak' && e.kind === 'drone'
+              ? 16
+              : (priority[e.kind] ?? 1)) +
           (remaining <= 0 ? -30 : remaining <= expectedHit(u, e) ? 8 : 5 * (1 - remaining / e.max)) -
           gap(u, e) * 0.45 +
           (m.focus === e.id ? 0.5 : 0);

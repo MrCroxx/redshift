@@ -1,8 +1,25 @@
 # Redshift · 第六泵站
 
-两个 Agent 控制双方，人只观战。在支持 WebGL 2 的桌面浏览器里打开 [index.html](index.html)，两套内置策略会自动开战。可在全知、橙方情报、蓝方情报间切换。打开「关键帧」查看第 8、9、11 秒的判断，暂停时可以保持机位切换阵营。
+打开 [index.html](index.html) 就能观战。橙、蓝双方由 Agent 控制。左上角选种族和战场，右上角「图鉴」查看可旋转的实机模型，打开「战场图层」查看高地、探测区域或协作连线。支持 WebGL 2 的桌面浏览器可离线运行。
 
-[感知规则和实测战例](docs/design/intelligence.md)　·　[美术推演与实机对照](docs/design/compare.html)
+[三族玩法与情报规则](docs/design/expedition.md)　·　[经典人类镜像战](index.html#classic)　·　[早期美术推演](docs/design/compare.html)
+
+## 六局巡回赛
+
+```sh
+npm run series
+```
+
+终端输出 `Redshift-Fronts-时间戳.html` 的路径。一个文件包含六场完整比赛。第一轮依次为人类对寄居种、阵列对寄居种、阵列对人类。第二轮沿用每组地图，交换橙蓝方的种族。左上角切换对局，橙方始终由第一个进程控制。
+
+| 单局命令 | 对局 |
+| --- | --- |
+| `node arena.mjs` | 人类对寄居种，从头看 |
+| `FACTIONS=shell,array BATTLEFIELD=rift node arena.mjs --share` | 寄居种对阵列，双脊裂谷 |
+| `FACTIONS=array,array BATTLEFIELD=basin node arena.mjs --share` | 阵列镜像，玄武岩盆地 |
+| `FACTIONS=classic node arena.mjs --share` | 兼容早期人类对局和旧 Agent |
+
+三族代码为 `human`、`shell`、`array`。环境变量适用于单局。观战入口可以实时跑两张图上的 18 种组合，另有经典规则。经典规则的第 8、9、11 秒书签演示了[诱饵、复扫与目视](docs/design/intelligence.md)。
 
 ## 分享对局
 
@@ -14,24 +31,30 @@
 
 | 回放操作 | 效果 |
 | --- | --- |
-| 看交火 / 从头看 | 跳到第一次直射车齐射前一秒，或返回开局。没有齐射时使用第一次开火。 |
-| 看配合 | 半速看一次受击后撤和友军让路。默认对局的橙方 32 号警戒班从 43 耐久降到 11，38 秒开始后撤，39 秒 10 号直射车侧移。虚线箭头指向下令时的目标，圆环跟随实际位置。 |
+| 看交火 / 从头看 | 三族对局跳到首次主要火力交战前一秒，经典对局优先选择齐射。没有合适片段时使用第一次开火。也可返回开局。 |
+| 看配合 | 半速看一次受击后撤和友军让路。虚线箭头指向下令时的目标，圆环跟随实际位置。 |
 | 特写 / 自动镜头 / 全图 | 跟拍交火、自动选取战场焦点或俯瞰全图。自动镜头会跟拍车间和基地的倒塌。 |
-| 采矿 | 全知视角跟拍一辆车出发、切削、转向、卸货。默认对局跟拍橙方 3 号车，在 7.9 秒交付首车材料。 |
-| 看战损 | 全知视角下半速跟拍一次失能和击毁。默认对局中，蓝方 19 号车在 50.1 秒失能，52 秒解体。 |
-| 抢修 | 全知视角下跟拍一次成功抢修。默认对局中橙方 29 号车在 96.7 秒恢复。配合、采矿、战损、抢修按钮仅在全知回放录到对应事件时出现。 |
+| 采矿 | 跟拍一辆车出发、切削、转向、卸货。 |
+| 看战损 | 全知视角下半速跟拍一次失能和击毁。 |
+| 抢修 / 离壳接管 | 查看人类前线抢修，或寄居种撤离、空壳修补与重新接管。只提供录到的事件。 |
+| 听音追踪 / 地振追踪 | 切换到收到这份报告的一方，方框标出原始报告区。下方展示同区后续线索。 |
+| 交叉观测 | 全知视角下，查看两条观测线、通信链路、射击距离与常规射程。 |
+| 地形助攻 | 全知视角下，核对高地目视、增援观察点和越岭炮击。青线指向可见格，红虚线标出受阻的直射路线。 |
+| 探测覆盖 / 高地与岩壁 | 选一个假设信号源，点地面查传播路径与接收上限。高地图层可点地面查目视条件。 |
 | 时间轴 / 左右键 | 拖动后暂停。左右键每次移动 0.1 秒，按住 Shift 时每次移动 1 秒。可在特写内逐步查看。 |
 | 播放速度 | 在 0.25×、0.5×、1×、2×、4× 间循环切换。 |
 
-用 `REPLAY_CUE` 选择打开分享文件时的镜头，或给文件地址加 `#tactics`、`#mining`、`#repair`、`#damage`、`#combat` 跳到相应片段。以下命令分别从配合、采矿和抢修切入。抢修示例使用[延后 1 秒推进装甲的对手](tests/fixtures/delayed.mjs)。
+用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例沿用[经典测试对手](tests/fixtures/delayed.mjs)。
 
 ```sh
 REPLAY_CUE=tactics REPLAY=Redshift-Tactics.html node arena.mjs --share
 REPLAY_CUE=mining REPLAY=Redshift-Mining.html node arena.mjs --share
-REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --share '["node","agents/baseline.mjs","foundry"]' '["node","tests/fixtures/delayed.mjs"]'
+FACTIONS=classic REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --share '["node","agents/baseline.mjs","foundry"]' '["node","tests/fixtures/delayed.mjs"]'
 ```
 
 ## 3D 资产
+
+观战页内「图鉴」收录 20 个移动单位和 15 座建筑，按种族分别计数。打开后暂停比赛，拖动可旋转，滚轮可缩放。图鉴和对战共用 [Three.js 高精度组装件、材质和关节](web/expedition)，公开数值来自同一份 [Rust 名册](src/roster.rs)。远景换用轻量模型。两个独立展台保留人类装备的制作过程。
 
 [机械哥特直射车](gothic.html) 可试射并在同一机位切换新旧模型，查看正侧面、俯视、编队和线框。比赛和登陆场展台使用钳形脉冲发射器。[早期概念图](docs/world/art/gothic-foundry.png) 和 [旧模型](art/models/rover.glb) 保留供对照。
 
@@ -69,7 +92,7 @@ REPLAY=demo.html node arena.mjs '["node","agents/baseline.mjs","vanguard"]' '["n
 
 Foundry 和 Vanguard 运行确定性的规则策略。每场比赛、每支队伍各有一个 `createPolicy(style)` 实例。它每秒接收一次本方观察，记住首轮地图和己方上轮状态。两次决策间，模拟器每秒执行 10 步，负责寻路、避障、自动射击和伤害结算。两次观察间被击毁的单位来不及接到撤退指令。
 
-- [全局调度](agents/policy.js) 负责生产、补矿车、抢修和侦察。Foundry 偏重装甲，Vanguard 会派静默装甲绕后。遇袭时抽调附近兵力回防，其余部队分散推进。
+- [全局调度](agents/policy.js) 负责生产和抢修。[三族策略](agents/expedition.js) 根据地形、可见敌军和区块报告选择哨位、侦察、补矿车和集结。Foundry 偏重装甲，Vanguard 会派静默部队绕后。[寄居种调度](agents/crews.js) 管理离壳、接管与野外监听。
 - [战术决策](agents/tactics.js) 结合掉血、可见威胁、武器冷却和友军位置决定反击或后撤。友军侧移让出退路，残血单位复查落点。后排卡住时，优先保留即将开火的炮位，让后排绕行。集火会估算已分配的伤害，架设火炮会考虑友伤范围。
 - [局部路线检查](agents/field.js) 排除会擦墙、撞矿床、穿过残骸或抢占已选落点的短距离移动。战术层只用本方观察，模糊信号可引导侦察，集火需要目视目标。
 
@@ -80,28 +103,31 @@ Foundry 和 Vanguard 运行确定性的规则策略。每场比赛、每支队�
 - 每个 Agent 是贯穿整场比赛的进程。每轮读一行 UTF-8 JSON，向标准输出写一行 JSON 指令数组并刷新，日志写入标准错误。空数组表示本轮保持原指令。每轮最多 64 条指令。
 - 模拟每秒 10 步，每 10 步决策一次。双方收到同一模拟时刻的独立观察。等待两方响应期间模拟时间冻结。每轮默认最长等待 5000 毫秒，可设 AGENT_TIMEOUT_MS。协议错误、进程断开或超时会终止比赛并报错。
 - 队伍编号为 0 或 1。基地被摧毁的一方落败，同时失守或达到 6000 步记为平局，结果编号为 2。争抢同一建筑落点时，两方轮换优先权。
-- 每轮观察含 team、tick、materials、precision、own、enemies、contacts、deposits、fog、feedback。own 提供己方单位状态、生产队列、目标与冷却等。enemies 只给当前可见敌军的编号、类型、位置、耐久及失能和架设标志。feedback 按上轮指令顺序返回 ok 或错误码。
-- 首轮另有 map、costs、mining、sensors、hz、limit 和 interval。costs 按类型给出材料、精材和工期步数。地图 48 × 30，坐标原点在左上，横轴向右，纵轴向下，整数为格心。terrain 和 fog 按 y × 48 + x 排列。地形值 0 至 3 依次为平地、山崖、高地、天然矿床。视野值 0 至 2 依次为未探明、已探索、当前可见。
+- 每轮观察含 team、faction、tick、materials、precision、own、enemies、contacts、deposits、fog、feedback。own 提供己方状态、队列、冷却和协作信息。enemies 只提供当前目视到的敌军。三族规则下的敌方 id 在首次目视时分配，仅在本方这场对局内有效。feedback 按上轮指令顺序返回 ok 或错误码。
+- 首轮另有 map、costs、mining、sensors、hz、limit 和 interval。三族规则还提供 setup、roster 和 sensors.acoustics，详见[单位与指令](docs/design/expedition.md)。costs 按类型给出材料、精材和工期步数。地图 48 × 30，坐标原点在左上，横轴向右，纵轴向下，整数为格心。terrain 和 fog 按 y × 48 + x 排列。地形值 0 至 3 依次为平地、山崖、高地、天然矿床。视野值 0 至 2 依次为未探明、已探索、当前可见。
 
 例如，先从 own 中查出车间和警戒班的实际 id，再提交一轮指令。
 
 ```json
-[{"id":2,"op":"train","kind":"tank"},{"id":5,"op":"push","x":41,"y":12}]
+[{"id":3,"op":"train","kind":"tank"},{"id":9,"op":"push","x":41,"y":12}]
 ```
 
 | op | 其他字段 | 含义 |
 | --- | --- | --- |
-| silent / normal | id | 警戒班或直射车静默慢行、恢复正常 |
-| scan / mimic | id | 侦察机主动扫描、模拟重车信号，共用 12 秒冷却 |
+| silent / normal | id | guard、tank、listener、augur、lance 静默慢行或恢复正常 |
+| scan / mimic | id | 侦察机扫描、模拟重车，共用 12 秒冷却。已展开的 fan 和固定 prism 也能扫描 |
 | move / push | id, x, y | 移动或沿途交战 |
 | focus / repair | id, target | 集火可见敌人或派工程车抢修失能直射车 |
-| stop / deploy | id | 停止、切换直射车架设状态 |
+| stop / deploy | id | 停止、切换人类或寄居种 tank 架设状态。阵列的 fan 和空载 truck 可展开 / 收拢 |
 | mine | id，可选 x 和 y | 恢复自动采矿，或指定一个矿点。已装车的矿石先送回基地。 |
-| train | id, kind | 基地训练 truck，车间训练 guard、tank 或 drone |
-| build | kind, x, y | 放置 factory 或 turret，需要附近有已完工据点或工程车，并拥有视野 |
+| train | id, kind | 基地训练 truck，寄居种还可训练 pilot。车间训练 guard、tank、drone 和本族专属作战或侦察单位 |
+| build | kind, x, y | 放置 factory、turret 或本族专属建筑。需要附近有己方据点或采矿单位，并拥有施工范围的视野 |
+| refit | id | 寄居种空载采集壳与护卫壳互换 |
+| leave / board | id，接管另需 target | 寄居种主动离壳，或让离壳员接管己方空壳 |
+| link | id, target | 阵列空载采集节点连接制造台 |
 | rally / cancel | id，集结另需 x, y | 设置车间集结点或取消最后一项生产 |
 
-每条 `contacts` 报告包含 `channel`（ground / scan / emission）、`quality`（presence / size / class）、`band`（null、light / heavy 或 foot / vehicle / air / mixed）、估计区块中心 `x, y`、搜索半径 `radius` 和采样步 `at`。没有单位编号，不能当作 focus 的目标。己方状态新增 silent、pulse、mimic、recovery 和基础 sight，计时数值按模拟步计算。
+每条 `contacts` 报告包含 `channel`（ground / sound / tremor / scan / emission）、`quality`（presence / size / class）、`band`（null、light / heavy 或 foot / vehicle / air / mixed）、估计区块中心 `x, y`、搜索半径 `radius` 和采样步 `at`。没有单位编号，不能当作 focus 的目标。己方状态新增 silent、pulse、mimic、recovery 和基础 sight，计时数值按模拟步计算。
 
 建筑按整格占地。地面部队在半格网格上用八邻域 A* 寻路，路径平滑和移动按车体半宽检查整段路线。建筑增减或受阻后重新寻路。警戒兵小队、工程车、直射车和侦察机的碰撞半径分别为 0.405、0.56、0.68、0.68 格，空地分层避让，出厂预留位置。炮管、天线等突出件不参与碰撞。高地增加视野，侦察机可越岭，架设炮可以利用友军视野越障炮击并造成范围友伤。
 
@@ -109,7 +135,7 @@ Foundry 和 Vanguard 运行确定性的规则策略。每场比赛、每支队�
 
 地图上有 20 处天然矿床，双方出生区附近各有 4 处。每处储量 144，采空后留下不可通行的岩床。每轮 `deposits` 给出矿点的 `x, y, capacity, remaining`。位置与容量公开，当前视野外的余量为 `null`，矿石本身不提供视野。
 
-- 新车会结合当前位置和回程距离自动选矿，确认矿点采空后改派。每方在同一矿点只能分配一辆车。要改派到指定矿点，可发 `{"op":"mine","id":3,"x":5,"y":8}`。非矿格返回 `not-ore`，己方已占用返回 `ore-busy`，只给一个坐标返回 `invalid`。
+- 新车会结合当前位置和回程距离自动选矿，确认矿点采空后改派。每方在同一矿点只能分配一辆车。要改派到指定矿点，可发 `{"op":"mine","id":5,"x":5,"y":8}`。非矿格返回 `not-ore`，己方已占用返回 `ore-busy`，只给一个坐标返回 `invalid`。
 - 首轮 `mining` 中的 `cut`、`unload` 和 `payload` 分别是切削步数 30、卸货步数 6 和单车载量 12。采满才扣除储量，运回基地卸完才入账。基地另有每 5 步 1 材料、每 50 步 1 精材的基础收入。
 - 己方工程车 `cargo` 为车载矿石量，`fill` 为货舱充填比例，`kit` 表示是否携带抢修备件。途中改派抢修保留车载矿石，成功消耗备件。未用的备件可以继续抢修或带回基地退还 24 材料。
 - 车辆先转向再向前加速。直达线路会在空间允许时分开去程与返程，受阻后按车宽重新寻路。满载后自动选择卸货位。
@@ -124,14 +150,15 @@ npm ci
 npm run build
 cargo test --release
 npm test
-node arena.mjs
+npm run fronts
+npm run series
 ```
 
 `npm run build` 为观战页和两个展台导出同一时间戳的三份 HTML，同时更新固定入口 `index.html`、`showroom.html` 和 `gothic.html`，保证仓库中的链接和可复现构建。
 
-可选浏览器测试需要 Playwright 和 Chromium，生成默认对局后执行 `node tests/smoke.cjs`，它会读取最新的 `match-时间戳.html`。可用 PLAYWRIGHT 和 CHROMIUM 环境变量指定已有的模块和浏览器。
+`npm run fronts` 跑 36 组对照，覆盖 9 种有序种族组合、两张地图和两种 Agent 换边顺序。`node tests/fronts.mjs --json` 输出每局指令、接收报告、交叉射击和接管次数。用 `npm run test:browser` 生成临时回放，在离线 Chromium 检查图鉴、六局跳转、战争迷雾、时间轴及两个展台。浏览器测试需要 Playwright 和 Chromium，可用 PLAYWRIGHT 与 CHROMIUM 指向已有安装。
 
-### 策略对照测试
+### 经典规则的策略对照测试
 
 [对照脚本](tests/scrimmage.mjs) 使用同一个 Wasm 内核。第一组只关闭对手的战术决策，保留相同的生产、侦察、分兵和进攻目标选择。第二组载入改动前的策略。只加载可信的本地模块。
 
@@ -147,4 +174,4 @@ node tests/scrimmage.mjs "$reference_dir/previous.mjs"
 - `critical` 每个警戒班或直射车只记首次在决策时受损且剩余耐久不高于三分之一的情况。`survived` 统计 3 秒后仍存活且未失能的单位。缺少完整后续观察的样本不计入。
 - `moving` 按秒统计持有移动、推进或集火命令的作战单位。`stalled` 估算其中前方有近距离友军、距目标超过 1.2 格、移动不足半格且未开火的样本，排除冷却、架设和失能状态。`longest` 是连续符合条件的最长秒数。地形也可能造成这样的停顿。
 
-当前原型只有一张地图和人类镜像战。浏览器默认运行确定性的脚本策略，同一组开局和策略会复现相同战局。外部 Agent 在命令行比赛，结束后可看回放。暂未接入在线直播、第三方模型服务和完整科技树。
+当前版本有三种文明、两张地面战场和分散采矿。浏览器运行确定性的内置策略，外部 Agent 通过命令行参赛。完整科技树、联网直播和第三方模型服务尚未接入。

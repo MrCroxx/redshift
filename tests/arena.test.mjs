@@ -82,7 +82,7 @@ function checkFootprints({ units, tick }, land) {
 function runArena(dir, name, ...args) {
   const result = execFileSync(process.execPath, [resolve('arena.mjs'), ...args], {
     cwd: dir,
-    env: { ...process.env, REPLAY: name },
+    env: { ...process.env, FACTIONS: 'classic', REPLAY: name },
     encoding: 'utf8',
   });
   return JSON.parse(result).output;

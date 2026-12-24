@@ -9,7 +9,7 @@ export const mix = (a, b, t) => a + (b - a) * t;
 export const arc = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // Same tile-space disks as radius() in src/lib.rs. Air and ground
 // movements use separate collision planes.
-const radius = { tank: 0.68, truck: 0.56, guard: 0.405, drone: 0.68 };
+import { radius } from '../roster.js';
 const yaw = (angle) => Math.PI / 2 - angle;
 const bearing = (shot) => Math.atan2(shot.bx - shot.x, shot.by - shot.y);
 const hold = (angle) => ({ end: angle, speed: 0 });
@@ -90,7 +90,18 @@ function course(last, startX, startZ, path) {
   return heading;
 }
 
-const deployed = (u) => (u.deploy ? (u.siege ? u.deploy / 12 : 1 - u.deploy / 35) : Number(Boolean(u.siege)));
+const deployed = (u) =>
+  u.kind === 'fan' || u.kind === 'truck'
+    ? u.deploy
+      ? u.station
+        ? u.deploy / 10
+        : 1 - u.deploy / 40
+      : +!!u.station
+    : u.deploy
+      ? u.siege
+        ? u.deploy / 12
+        : 1 - u.deploy / 35
+      : Number(Boolean(u.siege));
 function transition(old, target, time, length) {
   if (old?.target === target) return old;
   const start = old ? level(old, time) : target;
@@ -166,6 +177,7 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
   const work = transition(last?.work, +(u.work > 0 && u.order === 'mine' && !u.cargo && !u.kit), time, 0.27);
   const extension = transition(last?.extension, +!!u.job, time, u.job ? 0.78 : 0.48);
   const scan = transition(last?.scan, +(u.pulse > 0), time, 0.35);
+  const empty = u.faction === 'shell' ? transition(last?.empty, +!!u.vacant, time, 0.49) : null;
   const cutter = (last?.cutter || 0) + (8.5 / HZ) * level(work, time + 0.5 / HZ);
   const hits = last?.hits?.filter((h) => tick - h.tick < 6) || [];
   if (impact) hits.push(impact);
@@ -184,6 +196,7 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
     prior,
     u,
     tick,
+    firstSeen: last?.firstSeen ?? time,
     heading,
     hull,
     aim,
@@ -202,6 +215,7 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
     work,
     extension,
     job: u.job ?? last?.job,
+    empty,
     scan,
     cutter,
     prevCutter: last?.cutter || 0,
@@ -260,6 +274,7 @@ export function sampleMotion(m, ratio, tail = 0) {
     heave,
     roll,
     down,
+    empty: m.empty ? level(m.empty, time) : 0,
     outage,
     failure: m.failure,
     struck,
@@ -277,6 +292,7 @@ export function sampleMotion(m, ratio, tail = 0) {
     scan: level(m.scan, time),
     cutter: mix(m.prevCutter, m.cutter, ratio),
     deploy: mix(deployed(prior), deployed(u), ratio),
+    loft: u.kind === 'tank' ? 0.69 * ease(mix(deployed(prior), deployed(u), ratio)) * (1 - down) : 0,
   };
 }
 

@@ -1,3 +1,12 @@
+import {
+  mobile,
+  fighter,
+  radius as footprints,
+  supportsAir,
+  large,
+  firingDistance as gap,
+} from '../roster.js';
+export { large, gap };
 // A local planner built from the same map and visible units as a JSONL client.
 // Distances and expected hits are estimates from the public unit rules. The
 // simulator still owns pathfinding, target legality, cooldowns and collision.
@@ -7,14 +16,11 @@ export const step = (p, angle, length) => ({
   x: p.x + Math.cos(angle) * length,
   y: p.y + Math.sin(angle) * length,
 });
-export const combat = (u) => !u.down && (u.kind === 'guard' || u.kind === 'tank');
-export const radius = (u) => ({ guard: 0.405, tank: 0.68, truck: 0.56 })[u.kind] || 0;
-export const range = (u) => (u.siege ? 9.5 : { guard: 4.25, tank: 5.5, turret: 6.6, hq: 6 }[u.kind] || 0);
-export const large = (u) => u.kind === 'hq' || u.kind === 'factory';
-export const gap = (p, e) =>
-  large(e)
-    ? Math.hypot(Math.max(0, Math.abs(p.x - e.x) - 1), Math.max(0, Math.abs(p.y - e.y) - 1))
-    : dist(p, e);
+export const combat = (u) =>
+  !u.down && !u.vacant && !u.refit && !u.service && u.order !== 'leave' && fighter(u.kind);
+export const radius = (u) => (u.kind === 'drone' ? 0 : footprints[u.kind] || 0);
+export const range = (u) =>
+  u.siege ? 9.5 : u.stats?.range || { guard: 4.25, tank: 5.5, turret: 6.6, hq: 6 }[u.kind] || 0;
 
 export function segmentDistance(a, b, p) {
   const x = b.x - a.x,
@@ -46,9 +52,10 @@ function intersects(a, b, x, y, half) {
 export function field(map, { own, enemies }) {
   const { width, height, terrain } = map;
   const units = [...own, ...enemies];
-  const structures = units.filter((u) => large(u) || u.kind === 'turret');
+  const structures = units.filter((u) => !mobile(u.kind));
   const ground = units.filter(radius);
   function clear(a, b, r) {
+    if (b.x < 0 || b.y < 0 || b.x > width - 1 || b.y > height - 1) return false;
     const x0 = Math.round(Math.min(a.x, b.x) - r),
       x1 = Math.round(Math.max(a.x, b.x) + r);
     const y0 = Math.round(Math.min(a.y, b.y) - r),
@@ -61,10 +68,48 @@ export function field(map, { own, enemies }) {
       }
     return !r || !structures.some((u) => intersects(a, b, u.x, u.y, (large(u) ? 1.5 : 0.5) + r));
   }
+  // Predict an array firing solution from friendly observations only. An
+  // opponent's cooldown, stillness and radio topology are never provided.
+  const level = (p) => terrain[Math.round(p.x) + width * Math.round(p.y)] === 2;
+  const eyes = own.filter(
+    (u) =>
+      u.faction === 'array' &&
+      !u.build &&
+      !u.silent &&
+      !u.deploy &&
+      (u.station || u.kind === 'beacon' || (u.kind === 'guard' && u.still >= 10)),
+  );
+  const drones = own.filter((u) => u.kind === 'drone');
+  function bearingPair(p, e) {
+    if (e.kind === 'drone') return null;
+    const seen = [];
+    for (const v of eyes) {
+      const reach = v.sight + (level(v) ? 2.5 : level(e) ? -1.75 : 0);
+      const a = dist(v, e);
+      if (a > reach || !clear(v, e, 0)) continue;
+      if ((dist(v, p) > 14 || !clear(v, p, 0)) && !drones.some((d) => dist(d, p) <= 11 && dist(d, v) <= 11))
+        continue;
+      for (const peer of seen) {
+        const b = dist(peer, e),
+          c = dist(peer, v);
+        if (c >= 3 && a * a + b * b - c * c <= Math.sqrt(3) * a * b) return [peer, v];
+      }
+      seen.push(v);
+    }
+    return null;
+  }
   function inRange(u, e, p = u, pad = 0) {
-    if (u.down || !range(u) || (u.kind === 'tank' && e.kind === 'drone')) return false;
+    if (u.down || u.vacant || !range(u) || (!supportsAir(u.kind) && e.kind === 'drone')) return false;
     const d = gap(p, e);
-    return d <= range(u) + pad && (u.siege ? d >= 2.5 : e.kind === 'drone' || clear(p, e, 0));
+    const reach = u.kind === 'flak' && e.kind === 'drone' ? 8.5 : range(u);
+    const extra =
+      d > reach + pad &&
+      d <= reach + pad + 3 &&
+      u.faction === 'array' &&
+      (u.kind === 'lance' || u.kind === 'tank') &&
+      u.team === own[0]?.team &&
+      bearingPair(p, e);
+    return (d <= reach + pad || !!extra) && (u.siege ? d >= 2.5 : e.kind === 'drone' || clear(p, e, 0));
   }
   // Reserve landing positions, not the whole route. Allow allies to vacate a
   // corridor, but never deliberately choose to drive through a wreck or enemy.
@@ -94,5 +139,5 @@ export function field(map, { own, enemies }) {
     }
     return blockers;
   }
-  return { clear, inRange, lane, reserved, at };
+  return { clear, inRange, bearingPair, lane, reserved, at };
 }

@@ -1,18 +1,48 @@
-import { overlay, mapIntel, perspective, label } from './intel.js';
+import { guide } from './expedition/guide.js';
+import { names as factions, landscapes, fighter, mobile } from '../roster.js';
+import { chooseMatch } from './expedition/matches.js';
+import { unitName } from './expedition/lexicon.js';
+import { tacticalLayers, legend } from './expedition/layers.js';
+import { sampleNames } from './expedition/probe.js';
+import { overlay, mapIntel, perspective, reportLine, media, sectorLine, label } from './intel.js';
 import { engine, W, H, HZ } from '../engine.js';
 import { playback } from './playback.js';
 import { renderer } from './render.js';
 import { orderOverlay } from './order-overlay.js';
 const $ = (q) => document.querySelector(q),
   page = $('main');
-const game = engine(Uint8Array.from(atob($('#core').textContent), (c) => c.charCodeAt(0)));
-const log = JSON.parse($('#record').textContent);
+const {
+  log,
+  setup,
+  scene: requested,
+} = chooseMatch(JSON.parse($('#record').textContent), $('#matches'), page.dataset.cue);
+const game = engine(
+  Uint8Array.from(atob($('#core').textContent), (c) => c.charCodeAt(0)),
+  setup,
+);
 const tape = playback(game, log);
 const names = log?.names || ['Foundry', 'Vanguard'];
 const teams = [$('#left'), $('#right')];
-teams.forEach((el, t) => (el.querySelector('.club').textContent = names[t]));
+teams.forEach((el, t) => {
+  const club = el.querySelector('.club');
+  if (!setup) {
+    club.textContent = names[t];
+    return;
+  }
+  club.textContent = factions[setup.factions[t]];
+  const agent = document.createElement('em');
+  agent.textContent = names[t];
+  club.append(agent);
+  club.title = factions[setup.factions[t]] + ' · ' + names[t];
+});
+if (setup) {
+  $('#place').lastChild.nodeValue = landscapes[setup.map];
+  $('#place small').textContent = 'REDSHIFT　/　' + (setup.map === 'rift' ? '07' : '06');
+  $('#tools').hidden = false;
+  if (!log) $('#moments').hidden = true;
+}
 const minimap = $('#map').getContext('2d');
-const scene = renderer($('#field'), game.land);
+const scene = renderer($('#field'), game.land, setup);
 let paused = false,
   wide = false,
   close = false,
@@ -33,7 +63,66 @@ let focus = opening(),
   width = 16,
   action = null,
   last = 0;
-const paint = overlay($('#intel'));
+const layers = tacticalLayers($('#analysis'), game, scene);
+const sample = document.createElement('select');
+sample.id = 'signal-sample';
+sample.setAttribute('aria-label', '假设信号源');
+for (const [value, label] of Object.entries(sampleNames)) sample.add(new Option(label, value));
+sample.onchange = () => {
+  dirty = true;
+};
+let layer = 'plain',
+  probeTile = null;
+const highlights = ['sound', 'tremor', 'cross', 'transfer', 'ridge'];
+const shotMark = (kind) => kind === 'cross' || kind === 'ridge';
+const fullView = (kind) => shotMark(kind) || kind === 'transfer';
+function showLayer(key) {
+  layer = key;
+  if (key === 'plain') $('#analysis').hidden = true;
+  probeTile = null;
+  page.classList.toggle('inspectable', key === 'relief' || key === 'reception');
+  for (const b of document.querySelectorAll('#layers button'))
+    b.classList.toggle('on', b.id === layer || b.id === inspection?.kind);
+  $('#layers-toggle').classList.toggle('on', layer !== 'plain');
+  const note = legend(key, intel?.faction, inspection?.kind, inspection?.cue);
+  const el = $('#layer-note');
+  el.hidden = !note;
+  if (note) {
+    const b = document.createElement('b');
+    b.textContent = note[0];
+    el.replaceChildren(b);
+    if (key === 'reception') el.append(sample);
+    el.append(note[1]);
+    if (page.classList.contains('inspectable')) {
+      const pin = document.createElement('small');
+      pin.textContent = key === 'relief' ? '点击地面核对距离与视野' : '点地面试算传播路径和损耗 / 上限';
+      el.append(pin);
+    }
+  }
+  dirty = true;
+}
+function menu(visible) {
+  $('#layers').hidden = !visible;
+  $('#layers-toggle').setAttribute('aria-expanded', String(visible));
+}
+$('#layers-toggle').onclick = () => menu($('#layers').hidden);
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#tools,#layers')) menu(false);
+});
+for (const button of document.querySelectorAll('#layers button'))
+  button.onclick = () => {
+    menu(false);
+    if (highlights.includes(button.id)) return inspect(button.id);
+    endInspection();
+    showLayer(button.id);
+  };
+page.addEventListener('click', (event) => {
+  if (!page.classList.contains('inspectable') || ![page, $('#field')].includes(event.target)) return;
+  const p = scene.pick(event.clientX, event.clientY);
+  probeTile = p && probeTile?.x === p.x && probeTile.y === p.y ? null : p;
+  dirty = true;
+});
+const paint = overlay($('#intel'), !!setup);
 const markOrders = orderOverlay($('#orders'), scene);
 let pov = -1,
   intel = null;
@@ -49,6 +138,21 @@ for (const event of ['resize', 'click', 'load', 'fullscreenchange'])
 new ResizeObserver(() => {
   dirty = true;
 }).observe(page);
+let guideOpen = false;
+if (setup)
+  guide(
+    game,
+    scene,
+    () => {
+      guideOpen = true;
+      menu(false);
+    },
+    () => {
+      guideOpen = false;
+      last = 0;
+      dirty = true;
+    },
+  );
 function stage(events = false) {
   scene.present(
     perspective(now, intel),
@@ -66,6 +170,7 @@ for (const el of document.querySelectorAll('#eyes button')) {
     showBookmarks();
     for (const b of document.querySelectorAll('#eyes button')) b.classList.toggle('on', b === el);
     restore(now.tick);
+    showLayer(layer);
     // Changing perspective while paused keeps the identical framing.
     if (!paused && !wide) direct(4);
   };
@@ -129,7 +234,7 @@ function direct(dt) {
   if (t > 6 && t < 12) dest = { x: 39.4, y: 13.8 };
   if (t >= 12 || (log && hot)) {
     const front = now.units
-      .filter((u) => u.kind === 'tank' || u.kind === 'guard')
+      .filter((u) => fighter(u.kind))
       .sort((a, b) => Math.abs(a.x - 23) - Math.abs(b.x - 23));
     dest = hot ? action : front[0] || focus;
     size = hot ? 13.6 : 21;
@@ -145,7 +250,28 @@ function direct(dt) {
     dest = { x: 16, y: 21 };
     size = 21;
   }
-  if (inspection?.kind === 'tactics') {
+  if (shotMark(inspection?.kind)) {
+    const c = inspection.cue;
+    const relays = c.observers.flatMap((eye) => eye.relay || []);
+    const cluster = [c, ...c.observers, ...relays, { x: c.bx, y: c.by }];
+    const x = cluster.map((v) => v.x),
+      y = cluster.map((v) => v.y);
+    dest = { x: (Math.max(...x) + Math.min(...x)) / 2, y: (Math.max(...y) + Math.min(...y)) / 2 - 0.45 };
+    size = Math.max(
+      14,
+      Math.max(...x) - Math.min(...x) + 6,
+      aspect * (Math.max(...y) - Math.min(...y) + 5) * 1.04,
+    );
+  } else if (['sound', 'tremor'].includes(inspection?.kind)) {
+    const c = inspection.cue;
+    const receivers = intel.own.filter(
+      (u) => !u.build && ['microphone', 'well', 'augur', 'listener', 'pilot'].includes(u.kind),
+    );
+    const ear =
+      receivers.sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0] || c;
+    dest = { x: (ear.x + c.x) * 0.5, y: (ear.y + c.y) * 0.5 };
+    size = Math.max(22, Math.abs(ear.x - c.x) + 11, (Math.abs(ear.y - c.y) + 10) * aspect * 0.86);
+  } else if (inspection?.kind === 'tactics') {
     const { retreat, helper, tick } = inspection.cue;
     const a = now.units.find((u) => u.id === retreat.id) || retreat;
     const b = now.units.find((u) => u.id === helper.id) || helper;
@@ -155,6 +281,12 @@ function direct(dt) {
       y: a.y + split * (b.y + retreat.y + helper.y - 3 * a.y),
     };
     size = Math.max(8.2, 5.45 * aspect);
+  } else if (inspection?.kind === 'transfer') {
+    const c = inspection.cue;
+    const pilot = now.units.find((u) => u.id === c.pilot);
+    const b = pilot && Math.hypot(pilot.x - c.x, pilot.y - c.y) < 3 ? pilot : c;
+    dest = { x: c.x + (b.x - c.x) * 0.38, y: c.y + (b.y - c.y) * 0.38 };
+    size = Math.max(4.75, aspect * 3.15);
   } else if (inspection?.kind === 'mining') {
     const truck = now.units.find((u) => u.id === inspection.cue.id);
     if (truck) {
@@ -188,7 +320,17 @@ function direct(dt) {
   focus.y = follow('y', focus.y, dest.y, rate, dt);
   const orbit = inspection?.kind === 'mining' ? 1.44 : inspection?.kind === 'tactics' ? 0.55 : 0;
   focus.orbit = follow('orbit', focus.orbit ?? 0, orbit, 3.3, dt);
-  const detail = { repair: 0.49, tactics: 0.85, mining: 1.16, damage: 1.16 };
+  const detail = {
+    sound: 0,
+    tremor: 0,
+    cross: 0.12,
+    ridge: 0.12,
+    transfer: 1.05,
+    repair: 0.49,
+    tactics: 0.85,
+    mining: 1.16,
+    damage: 1.16,
+  };
   focus.detail = follow('detail', focus.detail, inspection ? detail[inspection.kind] : +close, 6, dt);
   width = follow('width', width, size, rate, dt);
 }
@@ -210,7 +352,56 @@ function hud() {
     progress.value = now.tick;
     position(now.tick);
   }
-  if (inspection?.kind === 'tactics') {
+  if (inspection?.kind === 'ridge') {
+    const c = inspection.cue;
+    const reason = c.high ? '高地目视 +2.5 格' : '友军提供目视';
+    const shot = c.blocked ? '越岭炮击' : c.indirect ? '曲射' : '开火';
+    $('#subject').textContent =
+      now.tick < c.shot ? '地形助攻 · 开火前' : reason + ' · ' + c.id + ' 号' + unitName(c) + shot;
+  } else if (inspection?.kind === 'cross') {
+    const c = inspection.cue;
+    $('#subject').textContent =
+      now.tick < c.shot
+        ? '观察点正在校准'
+        : '交叉观测 · ' +
+          c.id +
+          ' 号' +
+          unitName(c) +
+          (c.extended ? '　' + c.distance + ' 格 / 常规 ' + c.range + ' 格' : '加速射击');
+  } else if (inspection?.kind === 'transfer') {
+    const c = inspection.cue;
+    const hull = now.units.find((u) => u.id === c.id);
+    const operator = now.units.find((u) => u.boarding === c.id);
+    const state =
+      now.tick < c.exit
+        ? '乘员离壳'
+        : now.tick >= c.end
+          ? c.returned + ' 号完成接管'
+          : operator
+            ? operator.id + ' 号正在接管'
+            : c.pilot + ' 号已离壳';
+    $('#subject').textContent =
+      c.id +
+      ' 号' +
+      (hull ? unitName(hull) : '壳体') +
+      ' · ' +
+      state +
+      (hull ? '　耐久 ' + hull.hp + ' / ' + hull.max : '');
+  } else if (['sound', 'tremor'].includes(inspection?.kind)) {
+    const c = inspection.cue;
+    $('#subject').textContent =
+      (c.team ? '蓝方' : '橙方') +
+      ' · ' +
+      media[inspection.kind] +
+      ' · ' +
+      label(c, true) +
+      '　' +
+      (now.tick < c.tick
+        ? '正在监听'
+        : c.response
+          ? c.response.id + ' 号' + { scan: '主动复扫', move: '前出查证', push: '前往拦截' }[c.response.op]
+          : '只有区域情报');
+  } else if (inspection?.kind === 'tactics') {
     const { team, tick, retreat, helper, before, first } = inspection.cue;
     const u = now.units.find((u) => u.id === retreat.id);
     const phase =
@@ -220,7 +411,7 @@ function hud() {
           ? retreat.id + ' 号后撤　耐久 ' + before + ' → ' + u.hp
           : u && u.hp < before
             ? retreat.id + ' 号受击　' + before + ' → ' + u.hp
-            : retreat.id + ' 号' + (u?.kind === 'tank' ? '直射车' : '警戒班') + '　交火';
+            : retreat.id + ' 号' + unitName(u) + '　交火';
     $('#subject').textContent = (team ? '蓝方' : '橙方') + ' · ' + phase;
   } else if (inspection?.kind === 'mining') {
     const { team, id, end, amount } = inspection.cue;
@@ -236,7 +427,15 @@ function hud() {
             ? '切削'
             : '驶向矿脉';
     const load = now.tick >= end ? '' : '　货舱 ' + Math.round(100 * (truck?.fill ?? 0)) + '%';
-    $('#subject').textContent = (team ? '蓝方' : '橙方') + ' · 采矿车 ' + id + '　' + phase + load;
+    $('#subject').textContent =
+      (team ? '蓝方' : '橙方') +
+      ' · ' +
+      (truck ? unitName(truck) : '运输单位') +
+      ' ' +
+      id +
+      '　' +
+      phase +
+      load;
   } else if (inspection) {
     const { team, id, tick, end } = inspection.cue;
     const phase =
@@ -259,33 +458,13 @@ function hud() {
     const c = intel.contacts[0],
       age = c ? (intel.tick - c.at) / 10 : 0;
     $('#brief').textContent =
+      (inspection && sectorLine(intel, inspection.cue)) ||
       '目视 ' +
-      intel.enemies.length +
-      '　' +
-      (intel.enemies.length && age > 0
-        ? '已识别 · ' +
-          [
-            ...new Set(
-              intel.enemies.map(
-                (e) =>
-                  ({
-                    tank: '直射车',
-                    drone: '侦察机',
-                    guard: '警戒班',
-                    truck: '采矿车',
-                    factory: '车间',
-                    turret: '哨戒炮',
-                    hq: '基地',
-                  })[e.kind],
-              ),
-            ),
-          ].join(' / ')
-        : c
-          ? (c.channel === 'scan' ? '主动扫描' : c.channel === 'ground' ? '地面监听' : '被动截获') +
-            ' · ' +
-            [...new Set(intel.contacts.filter((p) => p.at === c.at).map(label))].join(' / ') +
-            (age ? ' · ' + age + ' 秒前' : '')
-          : '暂无额外信号');
+        intel.enemies.length +
+        '　' +
+        (intel.enemies.length && (!c || age > 0)
+          ? '已识别 · ' + [...new Set(intel.enemies.map(unitName))].join(' / ')
+          : reportLine(intel.contacts, !!setup) + (age ? ' · ' + age + ' 秒前' : ''));
   }
   for (let t = 0; t < 2; t++) {
     const restricted = intel && pov !== t;
@@ -299,11 +478,14 @@ function hud() {
     teams[t].querySelector('i').style.width = (hq ? (100 * hq.hp) / hq.max : 0) + '%';
     teams[t].querySelector('.info').textContent =
       '兵力 ' +
-      army.filter((u) => ['tank', 'guard', 'drone'].includes(u.kind) && !u.down).length +
+      army.filter((u) => mobile(u.kind) && u.kind !== 'truck' && !u.down && !u.vacant).length +
       (intel ? '　材料 ' + intel.materials : '　击毁 ' + now.kills[t]);
   }
   const c = minimap;
   c.clearRect(0, 0, 240, 150);
+  c.fillStyle = '#cfac6840';
+  for (let i = 0; i < W * H; i++)
+    if (game.land[i] === 2) c.fillRect((i % W) * 5, Math.floor(i / W) * 5, 5, 5);
   c.fillStyle = '#ccc2af3a';
   for (let i = 0; i < W * H; i++)
     if (game.land[i] === 1) c.fillRect((i % W) * 5, Math.floor(i / W) * 5, 5, 5);
@@ -333,7 +515,8 @@ function draw() {
   for (const [x, y] of scene.footprint()) c.lineTo((x + 0.5) * 5, (y + 0.5) * 5);
   c.closePath();
   c.stroke();
-  paint(intel, scene.project, (now.tick + acc) / HZ);
+  paint(intel, scene.project, (now.tick + acc) / HZ, intel && inspection?.cue);
+  layers(layer, now, intel, shotMark(inspection?.kind) ? inspection.cue : null, probeTile, sample.value);
   if (!intel && inspection?.kind === 'tactics') markOrders(inspection.cue, now, acc, width);
 }
 function restore(tick) {
@@ -349,6 +532,7 @@ function restore(tick) {
   }
 }
 function resetControls() {
+  probeTile = null;
   tail = acc = 0;
   last = 0;
   dirty = true;
@@ -386,12 +570,24 @@ function endInspection() {
   if (!inspection) return;
   setSpeed(inspection.restore);
   $('#' + inspection.kind).classList.remove('on');
+  const transient = highlights.includes(inspection.kind);
   inspection = null;
+  if (transient) showLayer('plain');
   $('#orders').hidden = true;
   $('#subject').hidden = true;
   $('#close').classList.toggle('on', close);
 }
 function showBookmarks() {
+  for (const k of highlights) {
+    const el = $('#' + k),
+      c = log?.[k];
+    el.hidden = !c || (pov !== -1 && (fullView(k) || pov !== c.team));
+    if (!el.hidden && !el.querySelector('small')) {
+      const stamp = document.createElement('small');
+      stamp.textContent = clock(c.shot ?? c.tick);
+      el.append(stamp);
+    }
+  }
   $('#mining').hidden = !firstHaul || pov !== -1;
   for (const kind of ['damage', 'repair', 'tactics']) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
 }
@@ -449,7 +645,24 @@ function combat() {
 }
 function inspect(kind) {
   const cue = kind === 'mining' ? firstHaul : log?.[kind];
-  if (!cue || pov !== -1) return;
+  if (!cue) return;
+  if (highlights.includes(kind)) {
+    const all = fullView(kind);
+    if (pov !== -1 && (all || pov !== cue.team)) return;
+    sample.value = 'heavy';
+    view(false, false);
+    if (!all) $('#eyes [data-team="' + cue.team + '"]').click();
+    const start = shotMark(kind) ? Math.max(0, cue.shot - 8) : cue.tick;
+    jump(start, false);
+    inspection = { restore: speed, cue: { ...cue }, kind, start };
+    showLayer(kind === 'ridge' ? 'relief' : all ? 'links' : 'reception');
+    setSpeed(kind === 'transfer' ? 1 : 0.5);
+    $('#subject').hidden = false;
+    direct(10);
+    hud();
+    return;
+  }
+  if (pov !== -1) return;
   view(false, true);
   width = 5.25;
   const start = Math.max(0, kind === 'tactics' ? (cue.first?.tick ?? cue.tick) - 12 : cue.tick - 22);
@@ -474,7 +687,15 @@ progress.onchange = () => {
   jump(progress.valueAsNumber, true);
 };
 window.addEventListener('keydown', (event) => {
-  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Escape') menu(false);
+  if (
+    event.target.tagName === 'SELECT' ||
+    event.target.closest('dialog') ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey
+  )
+    return;
   if (event.code === 'Space' && event.target.tagName !== 'BUTTON') {
     event.preventDefault();
     if (!event.repeat) $('#pause').click();
@@ -528,7 +749,7 @@ window.addEventListener('resize', size);
 function frame(ts) {
   const real = last ? Math.min(0.25, (ts - last) / 1000) : 0;
   last = ts;
-  if (paused && !dirty) {
+  if (guideOpen || (paused && !dirty)) {
     requestAnimationFrame(frame);
     return;
   }
@@ -557,12 +778,14 @@ function frame(ts) {
   requestAnimationFrame(frame);
 }
 hud();
-const cue = Number(location.hash.slice(1) || page.dataset.cue);
+showBookmarks();
+const cue = Number(requested || page.dataset.cue);
 if (!log && [80, 90, 110].includes(cue)) seek(cue);
-const incident = location.hash.slice(1) || page.dataset.cue;
+const incident = requested || page.dataset.cue;
 if (incident === 'mining' && firstHaul) inspect('mining');
-else if (['damage', 'repair', 'tactics'].includes(incident) && log?.[incident]) inspect(incident);
-else if (log?.combat && (location.hash === '#combat' || page.dataset.cue === 'combat')) combat();
+else if (['damage', 'repair', 'tactics', ...highlights].includes(incident) && log?.[incident])
+  inspect(incident);
+else if (log?.combat && (incident === 'combat' || (!requested && page.dataset.cue))) combat();
 if (!staged) stage();
 draw();
 $('#loading').hidden = true;

@@ -1,4 +1,7 @@
 import { signals, passive, sweep } from './sensors.js';
+import { acoustics, propagation } from './acoustics.js';
+import { config, kinds, readCatalog, factions } from './roster.js';
+export { kinds };
 // Both spectators and the headless arena use this ABI. Only observe() crosses
 // the boundary to an agent. Positions are measured in tiles, time in ticks.
 export const W = 48,
@@ -6,7 +9,7 @@ export const W = 48,
   HZ = 10,
   LIMIT = 6000,
   INTERVAL = 10;
-export const kinds = ['hq', 'factory', null, 'turret', 'truck', 'guard', 'tank', 'drone'];
+
 export const ops = [
   'idle',
   'move',
@@ -24,6 +27,10 @@ export const ops = [
   'normal',
   'scan',
   'mimic',
+  'refit',
+  'link',
+  'leave',
+  'board',
 ];
 const errors = [
   'ok',
@@ -40,21 +47,58 @@ const errors = [
   'sensor-cooldown',
   'silent-mode',
   'ore-busy',
+  'refitting',
+  'cargo-loaded',
+  'link-full',
+  'shell-claimed',
 ];
-export function engine(bytes) {
+// Evaluate one terrain cell using the same tile centre and f32 distance
+// as Game::see. Used for the spectator probe and shot attribution only.
+export function tileSight(game, u, p) {
+  const ground = game.land[p.x + p.y * W];
+  const high = game.land[Math.round(u.x) + W * Math.round(u.y)] === 2;
+  const flying = u.kind === 'drone';
+  const base = u.build ? 3 : u.sight;
+  const reach = flying
+    ? base
+    : high
+      ? base + (u.build ? 0 : 2.5)
+      : ground === 2
+        ? Math.max(2, base - 1.75)
+        : base;
+  const round = Math.fround,
+    x = round(u.x - p.x),
+    y = round(u.y - p.y);
+  const d = round(Math.sqrt(round(round(x * x) + round(y * y))));
+  const clear = flying || ground === 1 || game.terrain.clear(u, p);
+  const seen = !u.down && !u.vacant && clear && d <= reach;
+  return { seen, clear, reach, d, bonus: reach - base };
+}
+
+export function engine(bytes, options) {
   const w = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
-  w.reset();
+  const setup = config(options),
+    sides = setup?.factions ?? ['human', 'human'];
+  const init = () =>
+    setup ? w.configure(...sides.map((f) => factions.indexOf(f)), setup.map === 'rift') : w.reset();
+  init();
   const grid = (ptr) => new Uint8Array(w.memory.buffer, ptr, W * H).slice();
   const land = grid(w.ground());
   const mining = { cut: w.cut_ticks(), unload: w.unload_ticks(), payload: w.payload() };
-  const costs = Object.fromEntries(
-    kinds.flatMap((k, i) => (k ? [[k, [w.price(i), w.rare(i), w.duration(i)]]] : [])),
+  const catalog = readCatalog(w);
+  const costs = sides.map((f) =>
+    Object.fromEntries(
+      Object.entries(catalog[f])
+        .filter(([k]) => setup || kinds.indexOf(k) <= 7)
+        .map(([k, v]) => [k, [v.price, v.rare, v.time]]),
+    ),
   );
+  const terrain = setup ? { ...propagation(land, W), clear: (a, b) => !!w.clear(a.x, a.y, b.x, b.y) } : null;
   function state() {
     const ptr = w.view(),
       mem = w.memory.buffer;
     const [tick, result, m0, p0, m1, p1, n, s, k0, k1, count] = new Float32Array(mem, ptr, 11);
-    const stride = 33;
+    const stride = 45;
     const a = new Float32Array(mem, ptr, 11 + stride * n + 6 * s + 4 * count);
     const units = [],
       shots = [],
@@ -95,11 +139,31 @@ export function engine(bytes) {
         recovery,
         sight,
         kit,
+        station,
+        still,
+        refit,
+        a1,
+        a2,
+        link,
+        relay1,
+        relay2,
+        crewHP,
+        vacant,
+        boarded,
+        boarding,
       ] = a.subarray(i, i + stride);
       units.push({
         id,
         team,
         kind: kinds[k],
+        faction: sides[team],
+        station: !!station,
+        still,
+        refit,
+        sources: [a1, a2],
+        ...(sides[team] === 'shell' && { crewHP, vacant: !!vacant, boarded, boarding }),
+        ...(a2 && { relays: [relay1, relay2] }),
+        link,
         x,
         y,
         hp,
@@ -157,27 +221,105 @@ export function engine(bytes) {
   }
   let prev = state(),
     intel = [[], []];
+  const impulses = [];
+  // A visible host ID would reveal how many unseen units were manufactured
+  // before it. Assign a stable local identifier on first optical contact.
+  // Advance these books even when replaying orders without calling observe().
+  const firstTrack = 65536;
+  const books = [new Map(), new Map()];
+  const targets = [[], []];
+  function sightings(team, units, fog) {
+    const visible = units.filter((u) => u.team !== team && fog[Math.round(u.x) + W * Math.round(u.y)] === 2);
+    if (setup) {
+      const sign = team ? -1 : 1;
+      visible.sort((a, b) => sign * (a.x - b.x || a.y - b.y) || a.kind.localeCompare(b.kind));
+    }
+    return visible;
+  }
+  function recordSightings(team, units, fog) {
+    const book = books[team];
+    for (const u of sightings(team, units, fog)) {
+      if (book.has(u.id)) continue;
+      book.set(u.id, firstTrack + book.size);
+      targets[team].push(u.id);
+    }
+  }
+  function startBooks() {
+    if (!setup) return;
+    for (const team of [0, 1]) {
+      books[team].clear();
+      targets[team].length = 0;
+      recordSightings(team, prev.units, grid(w.fog(team)));
+    }
+  }
+  startBooks();
   function reset() {
-    w.reset();
+    init();
+    impulses.length = 0;
     prev = state();
+    startBooks();
     intel = [[], []];
   }
   function step() {
     w.step();
-    if (w.clock() % INTERVAL !== 0 || w.clock() === prev.tick) return;
+    const tick = w.clock();
+    if (tick === prev.tick) return;
+    if (terrain) {
+      const ptr = w.impulses();
+      if (ptr) {
+        const [m, n] = new Float32Array(w.memory.buffer, ptr, 2),
+          data = new Float32Array(w.memory.buffer, ptr + 8, m * 5 + n * 4);
+        const receivers = [[], []];
+        for (let i = 0; i < m * 5; i += 5)
+          receivers[data[i + 3]].push({
+            x: data[i],
+            y: data[i + 1],
+            kind: kinds[data[i + 2]],
+            still: data[i + 4],
+          });
+        for (let i = m * 5; i < data.length; i += 4) {
+          const team = data[i + 3],
+            listeners = receivers[1 - team];
+          if (listeners.length)
+            impulses.push({ x: data[i], y: data[i + 1], k: data[i + 2], team, listeners });
+        }
+      }
+    }
+    if (tick % INTERVAL !== 0) return;
     const frame = state();
-    intel = [0, 1].map((team) => signals(team, frame, prev, grid(w.fog(team)), W, intel[team]));
+    intel = [0, 1].map((team) => {
+      const fog = grid(w.fog(team));
+      if (setup) recordSightings(team, frame.units, fog);
+      return signals(team, frame, prev, fog, W, intel[team], terrain, impulses);
+    });
+    impulses.length = 0;
     prev = frame;
   }
   function observe(team, frame, feedback = []) {
     const { tick, units, mats, fine } = frame,
       fog = grid(w.fog(team));
     const own = units.filter((u) => u.team === team);
-    const enemies = units
-      .filter((u) => u.team !== team && fog[Math.round(u.x) + W * Math.round(u.y)] === 2)
-      .map(({ id, kind, x, y, hp, max, down, siege }) => ({ id, kind, x, y, hp, max, down, siege }));
+    // Non-decision inspection (debug frame or final score) must never
+    // allocate a permanent identifier in a later decision snapshot.
+    let preview = firstTrack + books[team].size;
+    const enemies = sightings(team, units, fog).map(
+      ({ id, kind, faction, x, y, hp, max, down, siege, station, vacant }) => ({
+        id: setup ? (books[team].get(id) ?? preview++) : id,
+        kind,
+        faction,
+        x,
+        y,
+        hp,
+        max,
+        down,
+        siege,
+        station,
+        ...(faction === 'shell' && { vacant }),
+      }),
+    );
     return {
       team,
+      faction: sides[team],
       tick,
       deposits: frame.deposits.map(({ x, y, remaining, capacity }) => ({
         x,
@@ -194,6 +336,7 @@ export function engine(bytes) {
       feedback,
       ...(tick === 0
         ? {
+            ...(setup && { setup, roster: catalog }),
             map: {
               width: W,
               height: H,
@@ -203,9 +346,9 @@ export function engine(bytes) {
                 [41, 12],
               ],
             },
-            costs,
+            costs: costs[team],
             mining,
-            sensors: { passive, sweep },
+            sensors: { passive, sweep, ...(setup && { acoustics }) },
             hz: HZ,
             limit: LIMIT,
             interval: INTERVAL,
@@ -231,6 +374,12 @@ export function engine(bytes) {
       y >= H
     )
       return errors[1];
+    if (setup && op === 3) {
+      // Resolve only the caller's track. Rust also rechecks visibility and
+      // target class so a stale sighting cannot be used for blind fire.
+      const unit = targets[team]?.[arg - firstTrack];
+      return unit ? errors[w.order(team, id, op, x, y, unit)] : errors[1];
+    }
     return errors[w.order(team, id, op, x, y, arg)];
   }
   function resolve(frame, commands) {
@@ -247,5 +396,5 @@ export function engine(bytes) {
     }
     return { replies, accepted };
   }
-  return { land, state, observe, resolve, apply, step, reset };
+  return { setup, catalog, terrain, land, state, observe, resolve, apply, step, reset };
 }

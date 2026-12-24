@@ -2,32 +2,14 @@ mod mining;
 pub mod nav;
 use mining::Ore;
 use nav::*;
-pub const HQ: usize = 0;
-pub const FACTORY: usize = 1;
-// Slot 2 is retired. Keep unit and shot IDs stable across the Wasm ABI.
-pub const GUN: usize = 3;
-pub const TRUCK: usize = 4;
-pub const GUARD: usize = 5;
-pub const TANK: usize = 6;
-pub const DRONE: usize = 7;
-pub const PRICE: [i32; 8] = [0, 120, 0, 85, 50, 45, 90, 50];
-pub const RARE: [i32; 8] = [0, 10, 0, 5, 0, 0, 5, 5];
-pub const TIME: [u32; 8] = [0, 120, 0, 70, 55, 45, 90, 55];
-const HP: [i32; 8] = [1150, 540, 0, 260, 90, 84, 210, 70];
-const ARM: [i32; 8] = [3, 2, 0, 2, 1, 0, 3, 0];
-const SPEED: [f32; 8] = [0., 0., 0., 0., 2.45, 2.65, 2.05, 4.4];
-const RANGE: [f32; 8] = [6., 0., 0., 6.6, 0., 4.25, 5.5, 0.];
-pub const SIGHT: [f32; 8] = [8., 5., 0., 7., 4., 7., 6., 8.];
-// Hull footprints exclude gun barrels, antennae and the raised manipulators.
-pub fn radius(kind: usize) -> f32 {
-    match kind {
-        TANK => 0.68,
-        TRUCK => 0.56,
-        GUARD => 0.405,
-        DRONE => 0.68,
-        _ => 0.,
-    }
-}
+mod roster;
+pub use roster::*;
+mod crew;
+mod expedition;
+const LEAVE: u8 = 18;
+const BOARD: u8 = 19;
+const REFIT: u8 = 16;
+const LINK: u8 = 17;
 const IDLE: u8 = 0;
 const MOVE: u8 = 1;
 const PUSH: u8 = 2;
@@ -59,6 +41,7 @@ pub struct Entity {
     pub id: u32,
     pub team: usize,
     pub kind: usize,
+    pub faction: usize,
     pub p: P,
     hp: i32,
     build: u32,
@@ -88,6 +71,14 @@ pub struct Entity {
     pulse: u32,
     mimic: u32,
     recovery: u32,
+    station: bool,
+    refit: u32,
+    still: u32,
+    sources: [u32; 2],
+    relays: [u32; 2],
+    crew_hp: i32,
+    crew_id: u32,
+    boarded: u32,
 }
 impl Entity {
     fn command(&mut self, order: u8, p: P, target: u32) {
@@ -102,7 +93,7 @@ impl Entity {
         self.path.clear();
         self.revision = u32::MAX;
     }
-    fn walk(&mut self, map: &Map, to: P, others: &[Entity]) -> bool {
+    fn walk(&mut self, map: &Map, to: P, others: &[Entity], group: bool) -> bool {
         let air = self.kind == DRONE;
         if self.stalled >= 4 || self.revision != map.revision || dist(to, self.dest) > 0.65 {
             let detour = self.stalled >= 4;
@@ -116,14 +107,23 @@ impl Entity {
                     .iter()
                     .filter(|e| {
                         e.id != self.id
-                            && e.kind >= TRUCK
+                            && mobile(e.kind)
                             && e.kind != DRONE
                             && dist(self.p, e.p) < 5.
                             && (detour || e.order == IDLE || e.down || e.siege)
                     })
                     .map(|e| (e.p, (r + radius(e.kind) + 0.025).min(dist(self.p, e.p))))
                     .collect::<Vec<_>>();
-                let path = map.around(self.p, to, r, &obstacles);
+                let forming = group
+                    && dist(self.p, to) < 10.
+                    && others.iter().any(|v| {
+                        v.id != self.id
+                            && v.team == self.team
+                            && v.kind != DRONE
+                            && mobile(v.kind)
+                            && dist(v.p, to) < 3.
+                    });
+                let path = map.path(self.p, to, r, &obstacles, forming);
                 if path.is_empty() && !obstacles.is_empty() {
                     map.route(self.p, to, r)
                 } else {
@@ -150,7 +150,9 @@ impl Entity {
             return true;
         };
         let d = dist(q, self.p);
-        let step = (SPEED[self.kind] * if self.silent { 0.55 } else { 1. } / HZ as f32).min(d);
+        let step = (profile(self.faction, self.kind).speed * if self.silent { 0.55 } else { 1. }
+            / HZ as f32)
+            .min(d);
         let (x, y) = (self.p.0, self.p.1);
         let v = ((q.0 - x) / d, (q.1 - y) / d);
         let r = radius(self.kind);
@@ -174,7 +176,7 @@ impl Entity {
             }
             let mut rank = c;
             for e in others {
-                if e.id == self.id || e.kind < TRUCK || (e.kind == DRONE) != air {
+                if e.id == self.id || !mobile(e.kind) || (e.kind == DRONE) != air {
                     continue;
                 }
                 let gap = r + radius(e.kind);
@@ -221,6 +223,13 @@ pub struct Shot {
     pub kind: usize,
     pub team: usize,
 }
+#[derive(Clone, Copy)]
+pub struct Pickup {
+    pub p: P,
+    pub team: usize,
+    pub kind: usize,
+    pub still: u32,
+}
 pub struct Game {
     pub map: Map,
     ore: Ore,
@@ -231,8 +240,11 @@ pub struct Game {
     pub fine: [i32; 2],
     pub fog: [[u8; N]; 2],
     pub shots: Vec<Shot>,
+    pub pickups: Vec<Pickup>,
     pub kills: [i32; 2],
-    next: u32,
+    pub factions: [usize; 2],
+    pub expedition: bool,
+    next: [u32; 2],
 }
 impl Default for Game {
     fn default() -> Self {
@@ -241,8 +253,13 @@ impl Default for Game {
 }
 impl Game {
     pub fn new() -> Self {
+        Self::configured([HUMAN; 2], false, false)
+    }
+    pub fn configured(factions: [usize; 2], expedition: bool, rift: bool) -> Self {
         let mut g = Self {
-            map: Map::new(),
+            factions,
+            expedition,
+            map: Map::battlefield(rift),
             ore: Ore::new(),
             units: vec![],
             tick: 0,
@@ -251,8 +268,9 @@ impl Game {
             fine: [30; 2],
             fog: [[0; N]; 2],
             shots: vec![],
+            pickups: vec![],
             kills: [0; 2],
-            next: 1,
+            next: [1, 2],
         };
         for t in 0..2 {
             for (k, p) in [
@@ -271,24 +289,60 @@ impl Game {
                 g.spawn(t, k, if t == 0 { p } else { flip(p) }, false);
             }
         }
+        if expedition {
+            g.equip();
+        }
         g.see();
         g.dispatch();
         g
     }
     fn spawn(&mut self, t: usize, k: usize, p: P, building: bool) {
-        if k < TRUCK {
+        self.insert(t, k, p, building, 0);
+    }
+    fn insert(&mut self, t: usize, k: usize, p: P, building: bool, returning: u32) {
+        if !mobile(k) {
             self.map.mark(p, size(k), true)
         }
         let mut face = if t == 0 { 0. } else { std::f32::consts::PI };
         if k == TRUCK {
             face -= std::f32::consts::FRAC_PI_2;
         }
+        let faction = self.factions[t];
+        let spec = profile(faction, k);
+        // Own serials must not skip a number when the opponent queues or
+        // constructs something in fog. Keep classic recordings on their
+        // original counter and use separate odd/even streams on new maps.
+        let id = if returning != 0 {
+            returning
+        } else {
+            let stream = if self.expedition { t } else { 0 };
+            let id = self.next[stream];
+            self.next[stream] += if self.expedition { 2 } else { 1 };
+            id
+        };
         let mut u = Entity {
-            id: self.next,
+            faction,
+            station: false,
+            refit: 0,
+            still: 0,
+            sources: [0; 2],
+            relays: [0; 2],
+            crew_hp: if faction == SHELL && matches!(k, TRUCK | GUARD | TANK | BULWARK | WARDEN) {
+                profile(SHELL, PILOT).hp
+            } else {
+                0
+            },
+            boarded: 0,
+            crew_id: 0,
+            id,
             team: t,
             kind: k,
             p,
-            hp: if building { HP[k] / 4 } else { HP[k] },
+            hp: if building {
+                spec.hp - spec.hp * 3 / 4
+            } else {
+                spec.hp
+            },
             build: if building { TIME[k] } else { 0 },
             queue: vec![],
             left: 0,
@@ -320,7 +374,6 @@ impl Game {
         if k == TRUCK {
             u.order = HARVEST;
         }
-        self.next += 1;
         self.units.push(u);
     }
     fn see(&mut self) {
@@ -330,13 +383,13 @@ impl Game {
             }
         }
         for u in &self.units {
-            if u.down || u.hp <= 0 {
+            if u.down || u.vacant() || u.hp <= 0 {
                 continue;
             }
             let r = if u.build > 0 {
                 3.
             } else {
-                SIGHT[u.kind]
+                u.sight()
                     + if self.map.ground[cell(u.p)] == 2 && u.kind != DRONE {
                         2.5
                     } else {
@@ -350,7 +403,16 @@ impl Game {
                 for x in (center % W).saturating_sub(n)..=(center % W + n).min(W - 1) {
                     let i = x + y * W;
                     if fog[i] < 2
-                        && dist(pos(i), u.p) <= r
+                        && dist(pos(i), u.p)
+                            <= if self.expedition
+                                && self.map.ground[center] != 2
+                                && u.kind != DRONE
+                                && self.map.ground[i] == 2
+                            {
+                                (r - 1.75).max(2.)
+                            } else {
+                                r
+                            }
                         && (u.kind == DRONE || self.map.ground[i] == 1 || self.map.los(u.p, pos(i)))
                     {
                         fog[i] = 2;
@@ -367,7 +429,11 @@ impl Game {
         self.fine[t] -= RARE[k];
     }
     pub fn place(&self, t: usize, k: usize, p: P) -> i32 {
-        if !matches!(k, FACTORY | GUN) {
+        if t > 1
+            || !constructible(k)
+            || (!self.expedition && k > DRONE)
+            || !allowed(self.factions[t], k)
+        {
             return 1;
         }
         let r = size(k);
@@ -379,6 +445,19 @@ impl Game {
                     || (u.kind == TRUCK && dist(p, u.p) < 5.))
         }) {
             return 4;
+        }
+        // Ask for sight before consulting dynamic occupancy. Even a hull
+        // centred just outside the footprint can overlap it. Reject the
+        // whole request uniformly when a centre could be in fog.
+        if self.expedition {
+            for y in -r - 1..=r + 1 {
+                for x in -r - 1..=r + 1 {
+                    let i = cell((p.0 + x as f32, p.1 + y as f32));
+                    if self.fog[t][i] != 2 && matches!(self.map.ground[i], 0 | 2) {
+                        return 4;
+                    }
+                }
+            }
         }
         for y in -r..=r {
             for x in -r..=r {
@@ -423,26 +502,33 @@ impl Game {
         let Some(i) = self
             .units
             .iter()
-            .position(|u| u.team == t && u.id == id && !u.down && u.build == 0)
+            .position(|u| u.team == t && u.id == id && !u.down && !u.vacant() && u.build == 0)
         else {
             return 1;
         };
         let kind = self.units[i].kind;
+        let faction = self.factions[t];
+        if self.units[i].refit > 0 {
+            return 14;
+        }
+        if matches!(op, LEAVE | BOARD) {
+            return self.transfer_order(i, op, arg);
+        }
+        if self.units[i].order == LEAVE && op != 4 {
+            return 14;
+        }
         if op == 5 {
-            if !((kind == HQ && k == TRUCK) || (kind == FACTORY && (GUARD..=DRONE).contains(&k))) {
+            if (!self.expedition && k > DRONE)
+                || !allowed(faction, k)
+                || !((kind == HQ && matches!(k, TRUCK | PILOT))
+                    || (kind == FACTORY && (GUARD..=LANCE).contains(&k)))
+            {
                 return 1;
             }
             if self.units[i].queue.len() >= 5 {
                 return 6;
             }
-            if self
-                .units
-                .iter()
-                .filter(|u| u.team == t)
-                .map(|u| u.queue.len() + (u.kind >= TRUCK) as usize)
-                .sum::<usize>()
-                >= 55
-            {
+            if self.at_cap(t) {
                 return 7;
             }
             if !self.afford(t, k) {
@@ -472,10 +558,28 @@ impl Game {
             self.units[i].rally = Some(p);
             return 0;
         }
-        if kind < TRUCK {
+        if op == REFIT {
+            return self.convert(i);
+        }
+        if op == LINK {
+            return self.connect(i, arg);
+        }
+        if op == 14
+            && (kind == PRISM
+                || (kind == FAN && self.units[i].station && self.units[i].deploy == 0))
+        {
+            let u = &mut self.units[i];
+            if u.recovery > 0 {
+                return 11;
+            }
+            u.recovery = if kind == PRISM { 90 } else { 110 };
+            u.pulse = 11;
+            return 0;
+        }
+        if !mobile(kind) {
             return 1;
         }
-        if matches!(op, 12 | 13) && matches!(kind, GUARD | TANK) {
+        if matches!(op, 12 | 13) && matches!(kind, GUARD | TANK | LISTENER | AUGUR | LANCE) {
             let u = &mut self.units[i];
             if u.deploy > 0 || u.siege {
                 return 8;
@@ -502,7 +606,19 @@ impl Game {
         if self.units[i].silent && matches!(op, PUSH | FOCUS | 8) {
             return 12;
         }
-        if op == 8 && kind == TANK {
+        if op == 8 && (kind == FAN || (kind == TRUCK && faction == ARRAY)) {
+            let u = &mut self.units[i];
+            if u.deploy > 0 {
+                return 8;
+            }
+            if u.cargo > 0 {
+                return 15;
+            }
+            u.command(IDLE, u.p, 0);
+            u.deploy = if u.station { 10 } else { 40 };
+            return 0;
+        }
+        if op == 8 && kind == TANK && faction != ARRAY {
             let u = &mut self.units[i];
             if u.deploy > 0 {
                 return 8;
@@ -511,14 +627,14 @@ impl Game {
             u.deploy = if u.siege { 12 } else { 35 };
             return 0;
         }
-        if self.units[i].deploy > 0 || self.units[i].siege {
+        if self.units[i].deploy > 0 || self.units[i].siege || self.units[i].station {
             return 8;
         }
         let mut dest = p;
         match op {
             MOVE | PUSH | 4 => {}
             FOCUS => {
-                if RANGE[kind] == 0. {
+                if profile(faction, kind).range == 0. {
                     return 1;
                 }
                 let Some(e) = self
@@ -528,13 +644,13 @@ impl Game {
                 else {
                     return 1;
                 };
-                if kind == TANK && e.kind == DRONE {
+                if !profile(faction, kind).air && e.kind == DRONE {
                     return 9;
                 }
                 dest = e.p;
             }
             HARVEST if kind == TRUCK => return self.assign_seam(i, p, arg != 0),
-            REPAIR if kind == TRUCK => {
+            REPAIR if kind == TRUCK && faction == HUMAN => {
                 if !self
                     .units
                     .iter()
@@ -571,27 +687,48 @@ impl Game {
         self.dispatch();
         let snapshot = self.units.clone();
         let mut dmg = vec![0; snapshot.len()];
+        let mut patch = vec![0; snapshot.len()];
         let mut repairs = vec![];
         let mut births = vec![];
         for u in &mut self.units {
             let t = u.team;
             let k = u.kind;
+            let spec = profile(u.faction, k);
+            u.sources = [0; 2];
+            u.relays = [0; 2];
+            u.boarded = 0;
             if u.build > 0 {
-                let part = |n| HP[k] * 3 * n / (4 * TIME[k] as i32);
+                let part = |n| spec.hp * 3 * n / (4 * TIME[k] as i32);
                 u.hp += part(u.build as i32) - part(u.build as i32 - 1);
                 u.build -= 1;
                 continue;
             }
-            if u.down {
+            if u.down || u.vacant() {
+                continue;
+            }
+            if matches!(u.order, LEAVE | BOARD) {
+                u.transfer_step(&snapshot, &self.map);
                 continue;
             }
             u.recovery = u.recovery.saturating_sub(1);
             u.pulse = u.pulse.saturating_sub(1);
             u.mimic = u.mimic.saturating_sub(1);
+            if u.refit > 0 {
+                u.refit -= 1;
+                if u.refit == 0 {
+                    u.kind = if k == TRUCK { WARDEN } else { TRUCK };
+                    u.command(if u.kind == TRUCK { HARVEST } else { IDLE }, u.p, 0);
+                }
+                continue;
+            }
             if u.deploy > 0 {
                 u.deploy -= 1;
                 if u.deploy == 0 {
-                    u.siege = !u.siege;
+                    if k == TANK {
+                        u.siege = !u.siege;
+                    } else {
+                        u.station = !u.station;
+                    }
                 }
                 continue;
             }
@@ -604,7 +741,16 @@ impl Game {
                 }
             }
             if u.left > 0 {
-                u.left -= 1;
+                let boost = if u.faction == ARRAY && k == FACTORY && self.tick.is_multiple_of(3) {
+                    snapshot
+                        .iter()
+                        .filter(|v| v.connected(u, &self.map))
+                        .count()
+                        .min(2) as u32
+                } else {
+                    0
+                };
+                u.left = u.left.saturating_sub(1 + boost);
                 if u.left == 0 {
                     let p = (u.p.0 + if t == 0 { 2. } else { -2. }, u.p.1);
                     let next = u.queue[0];
@@ -616,7 +762,7 @@ impl Game {
                             if self.map.fits(q, radius(next)) {
                                 let sc = dist(p, q);
                                 if snapshot.iter().any(|e| {
-                                    e.kind >= TRUCK
+                                    mobile(e.kind)
                                         && (next == DRONE) == (e.kind == DRONE)
                                         && dist(e.p, q) < radius(e.kind) + radius(next) + 0.08
                                 }) || births.iter().any(|&(_, k, pt, _)| {
@@ -636,11 +782,39 @@ impl Game {
                         births.push((t, next, q, u.rally));
                         u.queue.remove(0);
                         if !u.queue.is_empty() {
-                            u.left = TIME[u.queue[0]];
+                            u.left = if u.faction == SHELL && k == FACTORY {
+                                // Only a paid order already in the line benefits from overlapping moulds.
+                                (TIME[u.queue[0]] * 3).div_ceil(4)
+                            } else {
+                                TIME[u.queue[0]]
+                            };
                         }
                     } else {
                         u.left = 1;
                     }
+                }
+            }
+            if u.order == LINK {
+                if let Some(factory) = snapshot
+                    .iter()
+                    .find(|v| v.id == u.target && v.kind == FACTORY)
+                {
+                    if !u.connected(factory, &self.map) {
+                        u.walk(&self.map, factory.p, &snapshot, false);
+                    } else {
+                        u.sources[0] = factory.id;
+                    }
+                } else {
+                    u.command(HARVEST, u.p, 0);
+                }
+                continue;
+            }
+            if k == REEF && self.tick.is_multiple_of(10) && self.mats[t] > 0 {
+                if let Some((index, target)) = u.restoration(&snapshot, &self.map) {
+                    self.mats[t] -= 1;
+                    // The bed can reline a shell from both sides while empty.
+                    patch[index] += if snapshot[index].vacant() { 12 } else { 5 };
+                    u.sources[0] = target;
                 }
             }
             if k == TRUCK && u.order == HARVEST {
@@ -658,7 +832,7 @@ impl Game {
                             u.command(HARVEST, home(t), 0);
                         }
                     } else {
-                        u.walk(&self.map, e.p, &snapshot);
+                        u.walk(&self.map, e.p, &snapshot, false);
                     }
                 } else {
                     u.command(HARVEST, home(t), 0);
@@ -668,10 +842,14 @@ impl Game {
             u.cd = u.cd.saturating_sub(1);
             let mut chosen = None;
             let mut min = f32::MAX;
-            let range = if u.siege { 9.5 } else { RANGE[k] };
-            if !u.silent && range > 0. && (u.order != MOVE || k == GUARD) {
+            let range = if u.siege { 9.5 } else { spec.range };
+            let mut lock = None;
+            if !u.silent
+                && range > 0.
+                && (u.order != MOVE || (k == GUARD && u.faction != SHELL) || k == FLAK)
+            {
                 for (i, e) in snapshot.iter().enumerate() {
-                    if e.team == t || (k == TANK && e.kind == DRONE) || self.fog[t][cell(e.p)] < 2 {
+                    if e.team == t || (!spec.air && e.kind == DRONE) || self.fog[t][cell(e.p)] < 2 {
                         continue;
                     }
                     let d = distance(u.p, e.p, e.kind);
@@ -679,7 +857,20 @@ impl Game {
                         u.goal = e.p;
                     }
                     // Indirect fire can use a spotter on the other side of a ridge.
-                    if d > range
+                    let cross =
+                        if (k == LANCE || (k == TANK && u.faction == ARRAY)) && d <= range + 3.0 {
+                            u.crossfix(e, &snapshot, &self.map)
+                        } else {
+                            None
+                        };
+                    let reach = if cross.is_some() {
+                        range + 3.0
+                    } else if k == FLAK && e.kind == DRONE {
+                        8.5
+                    } else {
+                        range
+                    };
+                    if d > reach
                         || u.siege && d < 2.5
                         || !u.siege && e.kind != DRONE && !self.map.los(u.p, e.p)
                     {
@@ -687,8 +878,10 @@ impl Game {
                     }
                     let score = if u.order == FOCUS && e.id == u.target {
                         -100.
+                    } else if k == FLAK && e.kind == DRONE {
+                        -10. + d
                     } else {
-                        d + if e.down {
+                        d + if e.down || e.vacant() {
                             12.
                         } else if e.kind < 3 {
                             5.
@@ -701,6 +894,7 @@ impl Game {
                     if score < min {
                         min = score;
                         chosen = Some(i);
+                        lock = cross;
                     }
                 }
             }
@@ -713,22 +907,39 @@ impl Game {
             }
             if let Some(i) = chosen {
                 let e = &snapshot[i];
+                if let Some(pair) = lock {
+                    u.sources = pair.observers;
+                    u.relays = pair.relays;
+                }
                 let firing = (e.p.1 - u.p.1).atan2(e.p.0 - u.p.0);
                 u.aim = firing;
                 if u.cd == 0 {
-                    let (amount, pen, cool) = match k {
-                        HQ => (10, 0, 10),
-                        GUN => (16, 1, 9),
-                        GUARD => (8, 0, 6),
-                        _ if u.siege => (56, 2, 26),
-                        _ => (34, 2, 16),
+                    let (amount, pen, cool) = if u.siege {
+                        (56, 2, 26)
+                    } else if k == FLAK && e.kind == DRONE {
+                        (22, 1, 5)
+                    } else {
+                        (
+                            spec.damage,
+                            spec.pen,
+                            if lock.is_some() {
+                                spec.cycle.saturating_sub(4)
+                            } else {
+                                spec.cycle
+                            },
+                        )
                     };
-                    let hit = |k: usize, n: i32| (n - (ARM[k] - pen).max(0)).max(1);
-                    dmg[i] += hit(e.kind, amount);
+                    let hit = |v: &Entity, n: i32| {
+                        let f = (u.p.1 - v.p.1).atan2(u.p.0 - v.p.0);
+                        let arm = profile(v.faction, v.kind).armour
+                            + frontline_shield(v.kind, (f - v.aim).cos());
+                        (n - (arm - pen).max(0)).max(1)
+                    };
+                    dmg[i] += hit(e, amount);
                     if u.siege {
                         for (j, v) in snapshot.iter().enumerate() {
                             if j != i && v.kind != DRONE && dist(v.p, e.p) < 1.8 {
-                                dmg[j] += hit(v.kind, 25);
+                                dmg[j] += hit(v, 25);
                             }
                         }
                     }
@@ -744,9 +955,36 @@ impl Game {
                     continue;
                 }
             }
-            if matches!(u.order, MOVE | PUSH | FOCUS) && u.walk(&self.map, u.goal, &snapshot) {
+            if matches!(u.order, MOVE | PUSH | FOCUS)
+                && u.walk(
+                    &self.map,
+                    u.goal,
+                    &snapshot,
+                    self.expedition && u.order == PUSH,
+                )
+            {
                 u.order = IDLE;
             }
+        }
+        // Store acoustics at the instant of firing. A station built later
+        // in this decision interval cannot retrospectively hear a shot.
+        self.pickups.clear();
+        if self.expedition && !self.shots.is_empty() {
+            self.pickups.extend(
+                snapshot
+                    .iter()
+                    .filter(|v| {
+                        matches!(v.kind, LISTENER | MICROPHONE | AUGUR | WELL | PILOT)
+                            && v.build == 0
+                            && !v.down
+                    })
+                    .map(|v| Pickup {
+                        p: v.p,
+                        team: v.team,
+                        kind: v.kind,
+                        still: v.still,
+                    }),
+            );
         }
         // Resolve simultaneous steps in rotating priority order. The
         // accepted centres also reserve every new unit's spawn location.
@@ -757,14 +995,14 @@ impl Game {
             let i = (pass + self.tick as usize) % n;
             let u = &mut self.units[i];
             let prev = snapshot[i].p;
-            if u.kind < TRUCK || prev == u.p {
+            if !mobile(u.kind) || prev == u.p {
                 continue;
             }
             let mut limit = 1f32;
             let v = (u.p.0 - prev.0, u.p.1 - prev.1);
             let vv = v.0 * v.0 + v.1 * v.1;
             for (j, &(k, p)) in occupied.iter().enumerate() {
-                if j == i || k < TRUCK || (k == DRONE) != (u.kind == DRONE) {
+                if j == i || !mobile(k) || (k == DRONE) != (u.kind == DRONE) {
                     continue;
                 }
                 let delta = (p.0 - prev.0, p.1 - prev.1);
@@ -793,20 +1031,25 @@ impl Game {
             }
         }
         let mut dead = [false; 2];
-        for (u, damage) in self.units.iter_mut().zip(dmg) {
-            u.hp -= damage;
+        for (i, (u, damage)) in self.units.iter_mut().zip(dmg).enumerate() {
+            if u.p == snapshot[i].p {
+                u.still = u.still.saturating_add(1);
+            } else {
+                u.still = 0;
+            }
+            u.hp = (u.hp + patch[i]).min(profile(u.faction, u.kind).hp) - damage;
             if u.hp <= 0 {
-                if u.kind == TANK && !u.saved {
+                if u.kind == TANK && u.faction == HUMAN && !u.saved {
                     u.down = true;
                     u.silent = false;
                     u.saved = true;
-                    u.hp = HP[TANK] / 5;
+                    u.hp = profile(HUMAN, TANK).hp / 5;
                     u.siege = false;
                     u.deploy = 0;
                     u.command(IDLE, u.p, 0);
                 } else {
                     self.kills[1 - u.team] += 1;
-                    if u.kind < TRUCK {
+                    if !mobile(u.kind) {
                         self.map.mark(u.p, size(u.kind), false)
                     }
                     if u.kind == HQ {
@@ -815,10 +1058,13 @@ impl Game {
                 }
             } else if u.down && repairs.contains(&u.id) {
                 u.down = false;
-                u.hp = HP[TANK] * 3 / 5;
+                u.hp = profile(HUMAN, TANK).hp * 3 / 5;
             }
         }
         self.units.retain(|u| u.hp > 0);
+        if self.expedition {
+            self.finish_transfers();
+        }
         self.see();
         self.result = match dead {
             [true, true] => 2,
@@ -943,14 +1189,14 @@ mod tests {
         g.see();
         g.step();
         assert_eq!(g.shots[0].kind, 8);
-        assert_eq!(g.units[2].hp, HP[DRONE]);
+        assert_eq!(g.units[2].hp, profile(HUMAN, DRONE).hp);
         g.units[0].cd = 0;
         g.spawn(0, TRUCK, (16., 19.), false);
         g.step();
         let friendly = g.units.last().unwrap();
         assert_eq!(
             (friendly.team, friendly.kind, friendly.hp),
-            (0, TRUCK, HP[TRUCK] - 25)
+            (0, TRUCK, profile(HUMAN, TRUCK).hp - 25)
         );
     }
     #[test]
@@ -966,7 +1212,7 @@ mod tests {
             g.step();
         }
         assert!(!g.units[7].down);
-        assert_eq!(g.units[7].hp, HP[TANK] * 3 / 5);
+        assert_eq!(g.units[7].hp, profile(HUMAN, TANK).hp * 3 / 5);
     }
 
     #[test]

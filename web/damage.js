@@ -13,12 +13,43 @@ const profiles = {
   hq: [1.21, 1.17],
   factory: [1.08, 0.81],
   drone: [0.16, 0],
+  listener: [0.35, 0.41],
+  flak: [0.42, 0.45],
+  augur: [0.29, 0.39],
+  bulwark: [0.43, 0.61],
+  fan: [0.18, 0.79],
+  lance: [0.21, 0.66],
+  warden: [0.29, 0.33],
+  microphone: [0.22, 0.63],
+  well: [0.29, 0.36],
+  reef: [0.31, 0.39],
+  jammer: [0.24, 0.57],
+  beacon: [0.09, 0.44],
+  prism: [0.21, 0.72],
 };
+// Use the same world-space parabola for the 3D afterglow, the incoming
+// direction of the armour strike and the spectator's terrain diagram.
+const rise = (s) => Math.max(2.025, 0.42 * (Math.hypot(s.bx - s.x, s.by - s.y) - 0.68));
+export function barragePath(shot, a, b) {
+  const control = a.clone().lerp(b, 0.5);
+  control.y += 2 * rise(shot);
+  return new T.QuadraticBezierCurve3(a, control, b);
+}
+// The launch tangent intersects the vertical through the impact point at
+// four times the mid-span lift. This also holds on unequal ground heights.
+export function aimPoint(shot, height) {
+  const v = contact(shot, height);
+  if (shot.k === 8) v.y += 4 * rise(shot);
+  return v;
+}
 export function contact(shot, height) {
   const { x, y, bx, by, kind, tick } = shot;
   const [radius, elevation] = profiles[kind] || [0, 0.32];
   const distance = Math.hypot(x - bx, y - by);
-  const inset = Math.min(radius, Math.max(0, distance - (shot.k >= 6 ? 1.12 : 0.44))) / (distance || 1);
+  const inset =
+    shot.k === 8
+      ? 0
+      : Math.min(radius, Math.max(0, distance - (shot.k >= 6 ? 1.12 : 0.44))) / (distance || 1);
   const h = kind === 'drone' ? 1.695 + 0.097 * Math.sin(tick * 0.37) : height(bx, by) + elevation;
   // Different emitters address different plates on the same vehicle.
   // The offset is part of the aim solution as well as the visible strike.
@@ -83,7 +114,7 @@ export function weldSite(body, truck, job, time) {
 export function strike(actor, shot, from, to) {
   const { body, motion } = actor;
   let part = body;
-  if (motion.u.kind === 'tank' || motion.u.kind === 'truck') {
+  if (actor.custom || motion.u.kind === 'tank' || motion.u.kind === 'truck') {
     const hit = surface(body, from, to);
     if (hit) {
       to.copy(hit.point);
@@ -94,7 +125,7 @@ export function strike(actor, shot, from, to) {
   marks.unshift({
     mount: part === body ? '' : part.name,
     local: part.worldToLocal(to.clone()),
-    radius: shot.k === 8 ? 0.39 : shot.k === 6 ? 0.31 : 0.15,
+    radius: shot.k === 8 ? 0.39 : [6, 11, 13].includes(shot.k) ? 0.31 : 0.15,
     tick: shot.tick,
   });
   if (marks.length > 3) marks.pop();

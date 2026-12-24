@@ -1,3 +1,4 @@
+import { apron as paintApron } from './expedition/aprons.js';
 import { rockSurface } from './pbr.js';
 import basalt from './basalt.jpg';
 import * as T from 'three';
@@ -38,7 +39,7 @@ function paving(x, z) {
   }
   return weight;
 }
-function surface(land) {
+function surface(land, sides) {
   const canvas = document.createElement('canvas'),
     s = 42;
   canvas.width = DX * s;
@@ -111,6 +112,12 @@ function surface(land) {
     g.save();
     g.translate(x, z);
     g.rotate(-yaw);
+    const faction = sides?.[x < W / 2 ? 0 : 1];
+    if (faction && faction !== 'human') {
+      paintApron(g, faction, cols);
+      g.restore();
+      continue;
+    }
     const w = cols * 0.67,
       d = rows * 0.67;
     const slab = new Path2D();
@@ -237,7 +244,7 @@ function surface(land) {
   map.anisotropy = 4;
   return map;
 }
-export function terrain(scene, land, material, air) {
+export function terrain(scene, land, material, air, sides) {
   const idx = (x, z) => Math.round(x) + W * Math.round(z);
   function height(x, z) {
     const u = Math.floor(x),
@@ -263,7 +270,7 @@ export function terrain(scene, land, material, air) {
   for (let i = 0; i < pos.count; i++) apron[i] = paving(pos.getX(i), pos.getZ(i));
   ground.setAttribute('apron', new T.BufferAttribute(apron, 1));
   const printMap = new T.WebGLRenderTarget(W * 32, H * 32, { depthBuffer: false });
-  const map = surface(land),
+  const map = surface(land, sides),
     floor = new T.Mesh(ground, new T.MeshStandardMaterial({ map, ...rockSurface(DX / 9, DZ / 9) }));
   const grain = new T.TextureLoader().load(basalt, () => window.dispatchEvent(new Event('resize')));
   grain.wrapS = grain.wrapT = T.MirroredRepeatWrapping;

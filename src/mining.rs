@@ -34,7 +34,7 @@ impl Ore {
         if !docked && !dest.is_some_and(|p| !loaded && dist(u.p, p) < 0.09) {
             u.work = 0;
             if let Some(goal) = dest {
-                if u.walk(map, goal, peers) {
+                if u.walk(map, goal, peers, false) {
                     u.reset_path();
                 }
             }
@@ -64,7 +64,7 @@ impl Ore {
 }
 
 fn parked(v: &Entity, p: P) -> bool {
-    v.kind >= TRUCK
+    mobile(v.kind)
         && v.kind != DRONE
         && (v.order == IDLE || v.down || v.siege)
         && dist(v.p, p) < radius(v.kind) + radius(TRUCK) + 0.04
@@ -303,6 +303,32 @@ impl Entity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_face_is_reachable_from_either_apron_on_both_battlefields() {
+        for rift in [false, true] {
+            let g = Game::configured([SHELL, ARRAY], true, rift);
+            let r = radius(TRUCK);
+            for team in 0..2 {
+                let apron = (HOME.0 - 1.3, HOME.1 - 2.45);
+                let apron = if team == 0 { apron } else { flip(apron) };
+                assert!(g.map.fits(apron, r));
+                for p in SEAMS {
+                    let face = cutting_face(&g.map, p, home(team), |_| true).unwrap();
+                    // An A* fallback may stop on the nearest reachable cell.
+                    // Only a route ending at the cutting or unloading face counts.
+                    for (from, to) in [(apron, face), (face, apron)] {
+                        let mut last = from;
+                        for point in g.map.route(from, to, r).into_iter().rev() {
+                            assert!(g.map.traversable(last, point, r));
+                            last = point;
+                        }
+                        assert_eq!(last, to, "rift={rift} team={team} ore={p:?}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn ore_replaces_pads_and_is_not_buildable() {

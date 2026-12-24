@@ -1,10 +1,11 @@
-import { HZ } from '../engine.js';
+import { special, buildBody, joints } from './expedition/rig.js';
+import { HZ, W, H } from '../engine.js';
 import { crown, ramStroke } from '../art/source/truck.js';
 import { emitter } from './pulse.js';
 import { mechanism } from './motion.js';
 import { advanceMotion, clamp, sampleFormation } from './kinematics.js';
 import { poseActor, muzzle } from './pose.js';
-import { debris, impact, contact, strike, weldSite } from './damage.js';
+import { debris, impact, contact, strike, weldSite, barragePath } from './damage.js';
 import { wreck } from './wreck.js';
 import { weather } from './weather.js';
 import { plumes } from './plumes.js';
@@ -39,7 +40,7 @@ function fadeTexture(dark = false) {
   g.fillRect(0, 0, 128, 128);
   return new T.CanvasTexture(c);
 }
-export function renderer(canvas, land) {
+export function renderer(canvas, land, setup) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = T.PCFShadowMap;
@@ -63,7 +64,7 @@ export function renderer(canvas, land) {
   scene.add(sun, sun.target, sky, rim);
   const air = weather(scene);
   const mat = materials(),
-    { height, ore, printMap } = terrain(scene, land, mat, air);
+    { height, ore, printMap } = terrain(scene, land, mat, air, setup?.factions);
   let birth = 0;
   const particles = plumes(scene, air.field, height, printMap, () => birth);
   const fragments = debris(scene, height, () => birth);
@@ -89,6 +90,7 @@ export function renderer(canvas, land) {
   });
   const cache = new Map(),
     actors = new Map(),
+    barrages = new Map(),
     embers = [];
   const beamMesh = new T.CylinderGeometry(1, 1, 1, 5);
   // Keep the light count fixed during salvos. The strongest nearby flashes
@@ -111,13 +113,25 @@ export function renderer(canvas, land) {
   }
   function actor(u, high) {
     const k = u.kind,
-      key = k + u.team + high;
-    if (!cache.has(key)) cache.set(key, high ? detailed(k, u.team) : model(k, u.team, mat));
-    const body = high && k === 'guard' ? squad(cache.get(key)) : cache.get(key).clone(),
-      pivot = high ? body.getObjectByName('Turret') : body.children[0],
+      custom = special(u),
+      key = u.faction + k + u.team + high;
+    if (!cache.has(key))
+      cache.set(key, custom ? buildBody(u, high) : high ? detailed(k, u.team) : model(k, u.team, mat));
+    const body = !custom && high && k === 'guard' ? squad(cache.get(key)) : cache.get(key).clone(),
+      pivot = custom
+        ? body.getObjectByName('Turret') || body
+        : high
+          ? body.getObjectByName('Turret')
+          : body.children[0],
       root = new T.Group();
     // Arena scale aligns the load-bearing hull with the simulation disk.
-    const scale = { tank: 0.718, truck: 0.77, drone: 0.91, hq: 0.84, factory: 0.86 }[k] ?? 1;
+    const scale = custom
+      ? u.faction === 'shell'
+        ? { tank: 0.918, bulwark: 0.914, guard: 0.936, hq: 0.945, drone: 0.888 }[k] || 1
+        : u.faction === 'human' && k === 'listener'
+          ? 0.834
+          : 1
+      : ({ tank: 0.718, truck: 0.77, drone: 0.91, hq: 0.84, factory: 0.86 }[k] ?? 1);
     body.scale.setScalar(scale);
     root.add(body);
     const footSize = {
@@ -128,10 +142,10 @@ export function renderer(canvas, land) {
       tank: 1.93,
       guard: 0.91,
     }[k];
-    if (footSize) {
+    if (footSize || (custom && k !== 'drone')) {
       const sh = new T.Mesh(foot, shadow);
       sh.position.y = 0.043;
-      sh.scale.setScalar(footSize * scale);
+      sh.scale.setScalar((footSize ?? 1.556) * scale);
       root.add(sh);
     }
     const lights = [];
@@ -141,28 +155,45 @@ export function renderer(canvas, land) {
       body.add(g);
       lights.push(g);
     }
-    if (k === 'hq') {
-      light(0xff7413, high ? 0.92 : 1.61, 0, 1, high ? 1.84 : 1.991);
-      light(0xffc548, 0.46, 0, 0.975, high ? 1.855 : 2.005);
-      for (let s of [-1, 1]) light(0xff9326, 0.43, s * 0.91, 0.441, 1.69);
+    if (custom) {
+      if (k === 'hq' || k === 'factory' || k === 'reef') {
+        const tone = u.faction === 'shell' ? 0xff9842 : 0xff3015;
+        light(
+          tone,
+          k === 'reef' ? 0.56 : 1.07,
+          0,
+          k === 'reef' ? 0.681 : 0.447,
+          k === 'factory' ? 0.637 : 0,
+          0.615,
+        );
+        spill = new T.PointLight(tone, k === 'hq' ? 1.47 : 0.78, 2.17);
+        spill.position.set(0, 0.61, 0.47);
+        body.add(spill);
+      }
+    } else {
+      if (k === 'hq') {
+        light(0xff7413, high ? 0.92 : 1.61, 0, 1, high ? 1.84 : 1.991);
+        light(0xffc548, 0.46, 0, 0.975, high ? 1.855 : 2.005);
+        for (let s of [-1, 1]) light(0xff9326, 0.43, s * 0.91, 0.441, 1.69);
+      }
+      if (k === 'hq' || k === 'factory') {
+        spill = new T.PointLight(0xff9533, k === 'hq' ? 1.9 : 1.25, 2.9);
+        spill.position.set(0, k === 'hq' ? 1.12 : 0.727, k === 'hq' ? 2.26 : 0.44);
+        body.add(spill);
+      }
+      if (k === 'factory') {
+        if (high) {
+          light(0xff8d27, 0.62, 0.117, 0.555, 0.358);
+          light(0xff8d27, 0.58, -0.117, 0.555, 0.074);
+        } else light(0xff831b, 1.63, 0, 0.55, 0.23);
+      }
+      if (k === 'drone') light(0x4cafff, 0.75, 0, 0.002, -0.47);
+      if (k === 'truck' || k === 'tank')
+        for (let s of [-1, 1])
+          if (high && k === 'truck') light(0xffc274, 0.183, s * 0.218, 0.593, 0.531);
+          else if (high) light(0xffb458, 0.14, s * 0.206, 0.162, 0.919);
+          else light(0xffbe70, 0.34, s * 0.211, 0.29, k === 'tank' ? 0.71 : 0.632);
     }
-    if (k === 'hq' || k === 'factory') {
-      spill = new T.PointLight(0xff9533, k === 'hq' ? 1.9 : 1.25, 2.9);
-      spill.position.set(0, k === 'hq' ? 1.12 : 0.727, k === 'hq' ? 2.26 : 0.44);
-      body.add(spill);
-    }
-    if (k === 'factory') {
-      if (high) {
-        light(0xff8d27, 0.62, 0.117, 0.555, 0.358);
-        light(0xff8d27, 0.58, -0.117, 0.555, 0.074);
-      } else light(0xff831b, 1.63, 0, 0.55, 0.23);
-    }
-    if (k === 'drone') light(0x4cafff, 0.75, 0, 0.002, -0.47);
-    if (k === 'truck' || k === 'tank')
-      for (let s of [-1, 1])
-        if (high && k === 'truck') light(0xffc274, 0.183, s * 0.218, 0.593, 0.531);
-        else if (high) light(0xffb458, 0.14, s * 0.206, 0.162, 0.919);
-        else light(0xffbe70, 0.34, s * 0.211, 0.29, k === 'tank' ? 0.71 : 0.632);
     // Centre the rear landing strut between the two receiving grates.
     // The opposing base is a half-turn of the same layout.
     const dir =
@@ -176,8 +207,9 @@ export function renderer(canvas, land) {
       lights,
       spill,
       high,
-      rig: high ? mechanism(body) : null,
-      pulse: k === 'tank' ? emitter(pivot, u.team) : null,
+      custom: custom ? joints(body) : null,
+      rig: !custom && high ? mechanism(body) : null,
+      pulse: !custom && k === 'tank' ? emitter(pivot, u.team) : null,
     };
   }
   function spark(v, size, tint, life, drift, energy = 0) {
@@ -187,19 +219,23 @@ export function renderer(canvas, land) {
   }
   function attack(shot, muzzle, victim) {
     const { x, y, bx, by, k, team } = shot;
-    const big = k >= 6,
+    const big = [6, 8, 11, 13].includes(k),
       a = new V(x, height(x, y) + (k === 0 ? 1.17 : big ? 0.63 : 0.24), y);
     const b = contact(shot, height),
       delta = b.clone().sub(a);
     a.addScaledVector(delta.clone().normalize(), Math.min(delta.length() * 0.31, big ? 0.94 : 0.31));
     if (muzzle) a.copy(muzzle);
-    if (victim) strike(victim, shot, a, b);
+    const path = k === 8 ? barragePath(shot, a, b) : null;
+    if (victim) strike(victim, shot, path?.v1 ?? a, b);
+    // The contact vector is shared with the curve. Keep the exact endpoints
+    // after the trail fades for the frozen firing diagram.
+    if (path) barrages.set(shot.source + '/' + shot.tick, { tick: shot.tick, path });
     delta.subVectors(b, a);
     const tint = team ? 0x86d7ff : 0xffba68;
     spark(a, big ? 1.24 : 0.52, big ? tint : 0xffb14c, 0.19, new V(), big ? 2.1 : 0);
     spark(b, big ? 1.61 : 0.63, 0xff9e48, 0.27, new V(0, 0.24, 0), big ? 3.75 : 0.65);
     const g = new T.Mesh(
-      beamMesh,
+      path ? new T.TubeGeometry(path, 30, 0.027, 6, false) : beamMesh,
       new T.MeshBasicMaterial({
         color: tint,
         transparent: true,
@@ -207,21 +243,22 @@ export function renderer(canvas, land) {
         depthWrite: false,
       }),
     );
-    g.quaternion.setFromUnitVectors(new V(0, 1, 0), delta.clone().normalize());
+    if (!path) g.quaternion.setFromUnitVectors(new V(0, 1, 0), delta.clone().normalize());
     scene.add(g);
     embers.push({
       g,
       beam: true,
+      path,
       a,
       b,
       birth,
       pulse: big,
-      size: k === 8 ? 0.048 : big ? 0.028 : 0.009,
-      life: big ? 0.16 : 0.111,
+      size: big ? 0.028 : 0.009,
+      life: path ? 0.29 : big ? 0.16 : 0.111,
     });
     fragments.burst(b, Math.atan2(x - bx, y - by), big ? 14 : 4, big ? 1.06 : 0.63, big ? 2 : 0);
     if (big) {
-      particles.fire(a, b);
+      particles.fire(a, path?.v1 ?? b);
       particles.hit(b.x, b.z);
     }
   }
@@ -242,12 +279,13 @@ export function renderer(canvas, land) {
   function remove(e) {
     scene.remove(e.g);
     e.g.material.dispose();
+    if (e.path) e.g.geometry.dispose();
   }
   let lastTick = -1,
     lastTime,
     prevWidth = 0;
   function removeActor(a) {
-    scene.remove(a.root);
+    a.root.removeFromParent();
     a.pulse?.dispose();
     a.wear?.dispose();
     for (const light of a.lights) light.material.dispose();
@@ -258,6 +296,7 @@ export function renderer(canvas, land) {
   function reset() {
     for (const a of actors.values()) removeActor(a);
     actors.clear();
+    barrages.clear();
     for (const w of wrecks) removeActor(w.actor);
     wrecks.clear();
     fragments.clear();
@@ -270,8 +309,8 @@ export function renderer(canvas, land) {
   }
   function atDetail(u, width) {
     const old = actors.get(u.id);
-    const high = hasDetail(u.kind) && width < (old?.high ? 31 : 28);
-    if (old?.high === high) return old;
+    const high = (special(u) || hasDetail(u.kind)) && width < (old?.high ? 31 : 28);
+    if (old?.high === high && old.motion.u.kind === u.kind) return old;
     const a = actor(u, high);
     if (old) {
       a.motion = old.motion;
@@ -285,6 +324,7 @@ export function renderer(canvas, land) {
   }
   function present(frame, { cues, paths, repairs }, width, events) {
     const { units, shots, restricted, tick } = frame;
+    for (const [id, mark] of barrages) if (tick - mark.tick > 4 * HZ || restricted) barrages.delete(id);
     eventTime(tick / HZ);
     observer = restricted ? frame.observer : -1;
     const alive = new Set();
@@ -327,7 +367,7 @@ export function renderer(canvas, land) {
     for (const [id, a] of actors) {
       if (alive.has(id)) continue;
       actors.delete(id);
-      if (restricted || !events) {
+      if (restricted || !events || (a.motion.u.kind === 'pilot' && units.some((u) => u.boarded === id))) {
         removeActor(a);
       } else {
         poseActor(a, 0, height);
@@ -412,7 +452,7 @@ export function renderer(canvas, land) {
         }
       }
     }
-    if (k === 'tank' || k === 'truck') {
+    if (u.faction === 'human' && ['tank', 'truck', 'listener', 'flak'].includes(k)) {
       const prev = a.stamp;
       const step = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
       if (!prev || step > 0.12) {
@@ -511,6 +551,7 @@ export function renderer(canvas, land) {
         continue;
       }
       g.material.opacity = (1 - f) * (e.beam ? 0.96 : 0.91);
+      if (e.path) continue;
       if (e.beam) {
         const p = e.pulse ? e.a : e.a.clone().lerp(e.b, f),
           q = e.pulse ? e.b : e.a.clone().lerp(e.b, Math.min(1, f + 0.55));
@@ -561,5 +602,41 @@ export function renderer(canvas, land) {
     return p && project(p.x, p.z, p.y + 0.04);
   }
   const groundPoint = (x, y) => project(x, y, height(x, y) + 0.04);
-  return { present, draw, reset, project, footprint, actorPoint, groundPoint };
+  function pick(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const ndc = new V(
+      (2 * (clientX - rect.left)) / rect.width - 1,
+      1 - (2 * (clientY - rect.top)) / rect.height,
+      0,
+    );
+    const origin = ndc.unproject(cam),
+      dir = cam.getWorldDirection(new V());
+    const p = origin.clone();
+    for (let i = 0; i < 5; i++) {
+      const at = (height(p.x, p.z) - origin.y) / dir.y;
+      p.copy(origin).addScaledVector(dir, at);
+    }
+    const x = Math.round(p.x),
+      y = Math.round(p.z);
+    return x >= 0 && y >= 0 && x < W && y < H ? { x, y } : null;
+  }
+  function specimen(u) {
+    const a = actor(u, hasDetail(u.kind) || special(u));
+    a.root.removeFromParent();
+    const flat = () => 0;
+    const still = advanceMotion(null, u, 0);
+    const pose = (seconds) => {
+      a.motion = { ...still, tick: seconds * HZ };
+      poseActor(a, 0, flat);
+    };
+    pose(0);
+    return { object: a.root, pose, release: () => removeActor(a) };
+  }
+  function trajectory(id, tick) {
+    const mark = barrages.get(id + '/' + tick);
+    if (!mark) return null;
+    const { v0, v1, v2 } = mark.path;
+    return [v0, v1, v2].map((v) => project(v.x, v.z, v.y));
+  }
+  return { present, draw, reset, project, footprint, actorPoint, groundPoint, specimen, pick, trajectory };
 }

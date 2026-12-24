@@ -1,4 +1,6 @@
 import { W, H } from '../engine.js';
+import { evidence } from '../evidence.js';
+import { unitName } from './expedition/lexicon.js';
 const bands = {
   heavy: '重型信号',
   light: '轻型信号',
@@ -7,8 +9,58 @@ const bands = {
   air: '飞行器',
   mixed: '混合回波',
 };
-const tint = (c) => (c.channel === 'emission' ? '#ff9485' : c.channel === 'scan' ? '#80e5ff' : '#ffce80');
-export const label = (c) => bands[c.band] || (c.channel === 'emission' ? '扫描源' : '未知动静');
+export const media = {
+  ground: '移动回波',
+  scan: '主动扫描',
+  sound: '空气声',
+  tremor: '地振',
+  emission: '辐射',
+};
+const tint = (c) =>
+  c.channel === 'sound'
+    ? '#6eead4'
+    : c.channel === 'tremor'
+      ? '#ffb378'
+      : c.channel === 'emission'
+        ? '#ff9485'
+        : c.channel === 'scan'
+          ? '#80e5ff'
+          : '#ffce80';
+export function label(c, expedition = false) {
+  if (c.channel === 'emission') return expedition ? '辐射源' : '扫描源';
+  if (expedition && c.channel === 'scan' && c.quality === 'presence') return '扫描受扰';
+  if (expedition && c.band === 'foot') return '步行单位';
+  if (expedition && c.band === 'vehicle') return '载具';
+  return bands[c.band] || '未知动静';
+}
+// No truth labels or fixed confidence scores. All follow-up text can be
+// reconstructed from the current, once-per-second decision snapshot.
+export function sectorLine(view, mark) {
+  if (!mark || view.team !== mark.team || view.tick < mark.tick) return '';
+  const { seen, classes, channels, possibleFeint } = evidence(view, mark);
+  if (seen.length) return '同区目视　' + [...new Set(seen.map(unitName))].join(' / ');
+  if (classes.length)
+    return (
+      '同区扫描　' +
+      classes.map((band) => label({ band }, true)).join(' / ') +
+      (possibleFeint ? ' · 疑似诱饵' : '')
+    );
+  if (channels.has('scan')) return '同区扫描受扰 · 类别未知';
+  if (possibleFeint) return '空气声与回波可能来自同一诱饵';
+  if (channels.size) return '同区' + [...channels].map((k) => media[k]).join(' + ') + ' · 尚未目视';
+  return '原报告区 · 暂无新线索';
+}
+
+export function reportLine(contacts, expedition) {
+  if (!contacts.length) return '暂无额外信号';
+  const groups = new Map();
+  for (const c of contacts) {
+    if (c.at !== contacts[0].at) continue;
+    if (!groups.has(c.channel)) groups.set(c.channel, new Set());
+    groups.get(c.channel).add(label(c, expedition));
+  }
+  return [...groups].map(([channel, labels]) => media[channel] + ' · ' + [...labels].join(' / ')).join('　');
+}
 
 // Only decision snapshots can supply enemy information. Keep friendly motion
 // smooth, but do not interpolate an enemy toward a position never observed.
@@ -27,14 +79,14 @@ export function perspective(frame, view) {
     observer: team,
   };
 }
-export function overlay(canvas) {
+export function overlay(canvas, expedition = false) {
   const g = canvas.getContext('2d');
   const fog = document.createElement('canvas');
   fog.width = W + 20;
   fog.height = H + 20;
   const f = fog.getContext('2d');
   let cache;
-  return (view, project, clock) => {
+  return (view, project, clock, mark) => {
     if (!view) {
       canvas.hidden = true;
       return;
@@ -74,6 +126,28 @@ export function overlay(canvas) {
     g.imageSmoothingQuality = 'high';
     g.drawImage(fog, -10.5, -10.5);
     g.restore();
+    // Mark the entire original report cell. Keep it fixed during a
+    // follow-up, even if an actual unit in that area moves out of sight.
+    if (mark && mark.team === view.team && view.tick >= mark.tick) {
+      const lo = (n) => Math.floor((n + 0.5) / 4) * 4 - 0.5;
+      const x0 = lo(mark.x),
+        y0 = lo(mark.y);
+      const x1 = Math.min(W - 0.5, x0 + 4),
+        y1 = Math.min(H - 0.5, y0 + 4);
+      g.save();
+      g.strokeStyle = tint(mark);
+      g.globalAlpha = view.tick - mark.tick < 40 ? 0.93 : 0.46;
+      g.lineWidth = 2.2;
+      g.beginPath();
+      for (const i of [x0, x1])
+        for (const j of [y0, y1]) {
+          g.moveTo(...project(i + (i === x0 ? 0.68 : -0.68), j));
+          g.lineTo(...project(i, j));
+          g.lineTo(...project(i, j + (j === y0 ? 0.68 : -0.68)));
+        }
+      g.stroke();
+      g.restore();
+    }
     for (const enemy of view.enemies) {
       const [x, y] = project(enemy.x, enemy.y, enemy.kind === 'drone' ? 2.17 : 1);
       g.fillStyle = view.team ? '#ff7244' : '#74d6ff';
@@ -109,9 +183,19 @@ export function overlay(canvas) {
       g.fillStyle = glow;
       g.fill();
       g.restore();
-      if (labels.some(([i, j]) => Math.abs(x - i) < 93 && Math.abs(y - j) < 26)) continue;
+      if (labels.some(([i, j]) => Math.abs(x - i) < 143 && Math.abs(y - j) < 26)) continue;
       labels.push([x, y]);
-      const text = stale ? label(c) + ' · ' + age + ' 秒前' : label(c);
+      const same = expedition
+        ? view.contacts.filter((p) => p.x === c.x && p.y === c.y && p.at === c.at)
+        : [c];
+      const message =
+        same.length > 1
+          ? same.map((p) => media[p.channel]).join(' + ') +
+            (same.some((p) => p.band === 'heavy') ? ' · 重型' : '')
+          : view.faction && ['sound', 'tremor'].includes(c.channel)
+            ? media[c.channel] + ' · ' + (bands[c.band] || '有动静')
+            : label(c, expedition);
+      const text = stale ? message + ' · ' + age + ' 秒前' : message;
       g.font = '600 12px system-ui';
       g.textAlign = 'center';
       const l = g.measureText(text).width + 18;

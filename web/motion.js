@@ -212,14 +212,14 @@ export function aimTurret(turret, hull, pose, contact) {
   const inverse = hull.quaternion.clone().invert();
   const direction = new T.Vector3(Math.sin(aim), 0, Math.cos(aim)).applyQuaternion(inverse);
   let yaw = Math.atan2(direction.x, direction.z);
-  let pitch = -Math.asin(clamp(direction.y, -1, 1)) * (1 - down);
+  let pitch = -Math.asin(clamp(direction.y, -1, 1)) * (1 - down) - (pose.loft || 0);
   if (contact && weight > 0) {
     const local = hull.worldToLocal(contact.clone()).sub(turret.position);
     direction.set(lock.bx - lock.x, 0, lock.by - lock.y).applyQuaternion(inverse);
     yaw += arc(Math.atan2(local.x, local.z) - Math.atan2(direction.x, direction.z)) * weight;
     const elevation = Math.atan2(local.y, Math.hypot(local.x, local.z));
     const offset = Math.asin(clamp((aperture[1] - pivot[1]) / local.length(), -1, 1));
-    pitch = mix(pitch, clamp(offset - elevation, -0.32, 0.34), weight);
+    pitch = mix(pitch, clamp(offset - elevation, lock.k === 8 ? -1.49 : -0.32, 0.34), weight);
   }
   const sag = down * (1 - weight);
   const side = pose.failure?.jaw ?? 1;

@@ -1,24 +1,67 @@
-// Rates and ranges are gameplay tuning in map tiles. All positions in reports
-// are fixed cell centres. Never send a tracking ID or an independently jittered
-// coordinate: repeated samples of a stationary contact must not defeat masking.
-export const passive = { hq: 13, factory: 0, turret: 10, truck: 0, guard: 10, tank: 8, drone: 0 };
+import { acoustics, channel, reception, signature } from './acoustics.js';
+// Public receiver ranges in map tiles. A ground return is Doppler, not sight.
+export const passive = {
+  hq: 13,
+  factory: 0,
+  turret: 10,
+  truck: 0,
+  guard: 10,
+  tank: 8,
+  drone: 0,
+  flak: 10,
+  bulwark: 7,
+  lance: 9,
+  fan: 8,
+  beacon: 14,
+  prism: 12,
+};
 export const sweep = 14;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const weight = { guard: 1, truck: 2, tank: 3, drone: 1 };
-const signalRange = [0, 0.62, 0.83, 1];
-export function signals(team, frame, previous, fog, width, history) {
+const weight = {
+  guard: 1,
+  truck: 2,
+  tank: 3,
+  drone: 1,
+  flak: 2,
+  listener: 2,
+  bulwark: 3,
+  augur: 1,
+  fan: 2,
+  lance: 3,
+  warden: 2,
+  pilot: 1,
+};
+const movement = [null, signature.foot, signature.light, signature.heavy];
+export function baseline(hits) {
+  for (let i = 0; i < hits.length; i++)
+    for (let j = i + 1; j < hits.length; j++) if (dist(hits[i], hits[j]) >= 3) return [hits[i], hits[j]];
+  return null;
+}
+export const scanRadius = (u) => acoustics.scan[u.kind] || sweep;
+export function radarRadius(u) {
+  return u.station ? (u.kind === 'fan' ? 16 : 13) : passive[u.kind] || 0;
+}
+
+export function signals(team, frame, previous, fog, width, history, terrain = null, impulses = []) {
   const { tick, units } = frame,
     reports = new Map();
-  const own = units.filter((u) => u.team === team && !u.down && !u.build);
-  const listeners = own.filter((u) => passive[u.kind]);
+  const own = units.filter((u) => u.team === team && !u.down && !u.vacant && !u.build && !u.refit);
+  const listeners = own.filter((u) => radarRadius(u) && !(terrain && u.silent));
+  const pickups = terrain ? own.filter((u) => reception(u)) : [];
+  const jammers = terrain ? units.filter((u) => u.team !== team && u.kind === 'jammer' && !u.build) : [];
+  const jammed = (p) => jammers.some((v) => dist(v, p) <= acoustics.jamming);
   const illuminated = (point) => fog[Math.round(point.x) + width * Math.round(point.y)] === 2;
   const prior = new Map(previous.units.map((u) => [u.id, u]));
-  // Packets sharing an area are combined before delivery. A heavy response
-  // might be a convoy. No hidden actor count, order or per-source identifier.
+  // Fixed nested cells prevent averaging repeated observations to recover
+  // coordinates. Coalesce simultaneous returns BEFORE crossing the agent ABI.
   function report(u, channel, quality, band = null) {
     const step = quality === 'class' ? 2 : 4;
-    const x = Math.floor((u.x + 0.5) / step) * step + (step - 1) / 2;
-    const y = Math.floor((u.y + 0.5) / step) * step + (step - 1) / 2;
+    const centre = (v, n) => {
+      const lo = Math.floor((v + 0.5) / step) * step;
+      return (lo + Math.min(n, lo + step) - 1) * 0.5;
+    };
+    const x = centre(u.x, width),
+      y = centre(u.y, fog.length / width);
     const key = channel + ':' + x + ':' + y;
     const old = reports.get(key);
     if (old) {
@@ -31,25 +74,71 @@ export function signals(team, frame, previous, fog, width, history) {
     }
     reports.set(key, { channel, quality, band, x, y, radius: step === 2 ? 1.5 : 3, at: tick });
   }
+  function listen(source, mode, level, heavy, receivers = pickups) {
+    const hits = receivers.filter(
+      (v) => channel(v.kind) === mode && terrain.loss(mode, v, source) <= reception(v) * level,
+    );
+    if (!hits.length) return;
+    const resolved = baseline(hits);
+    report(
+      source,
+      mode === 'air' ? 'sound' : 'tremor',
+      resolved ? 'size' : 'presence',
+      resolved ? (heavy ? 'heavy' : 'light') : null,
+    );
+  }
   for (const u of units) {
-    if (u.team === team || u.down || !weight[u.kind] || illuminated(u)) continue;
-    if (u.pulse && own.some((v) => dist(v, u) <= 20)) report(u, 'emission', 'presence');
-    if (own.some((v) => v.pulse && dist(v, u) <= sweep)) {
-      report(u, 'scan', 'class', u.kind === 'drone' ? 'air' : u.kind === 'guard' ? 'foot' : 'vehicle');
-      continue;
+    if (u.team === team || u.down || u.vacant || illuminated(u)) continue;
+    if ((u.pulse || (u.kind === 'jammer' && !u.build)) && own.some((v) => dist(v, u) <= acoustics.exposure))
+      report(u, 'emission', 'presence');
+    if (!weight[u.kind]) continue;
+    const shielded = jammed(u);
+    const scanned = own.some((v) => v.pulse && dist(v, u) <= scanRadius(v));
+    if (scanned) {
+      if (shielded) report(u, 'scan', 'presence');
+      else report(u, 'scan', 'class', u.kind === 'drone' ? 'air' : weight[u.kind] === 1 ? 'foot' : 'vehicle');
+      if (!terrain) continue;
     }
-    if (tick % 20 !== 0 || u.silent) continue;
+    // The unshelled pilot has no motor or metal chassis. Only active
+    // ranging and direct sight distinguish it from the ground clutter.
+    if (u.kind === 'pilot') continue;
     const before = prior.get(u.id);
     const decoy = u.kind === 'drone' && u.mimic;
-    if (!decoy && (u.kind === 'drone' || !before || dist(u, before) < 0.05)) continue;
+    const moving = before && dist(u, before) >= 0.05;
     const mass = decoy ? 3 : weight[u.kind];
-    const hits = listeners.filter((v) => dist(v, u) <= passive[v.kind] * signalRange[mass]);
+    if (pickups.length && (u.kind !== 'drone' || decoy)) {
+      const cutting = u.kind === 'truck' && u.order === 'mine' && u.work > 0 && u.cargo === 0;
+      const source = decoy
+        ? signature.mimic
+        : cutting
+          ? signature.cutting
+          : !moving
+            ? null
+            : u.silent
+              ? mass === 3
+                ? signature.quiet
+                : null
+              : movement[mass];
+      if (source?.air) listen(u, 'air', source.air, mass === 3);
+      if (source?.seismic) listen(u, 'seismic', source.seismic, mass === 3);
+    }
+    if (scanned || tick % 20 !== 0 || u.silent || (!decoy && (u.kind === 'drone' || !moving))) continue;
+    const hits = listeners.filter(
+      (v) => dist(v, u) <= radarRadius(v) * movement[mass].ground && (!terrain || terrain.clear(v, u)),
+    );
     if (!hits.length) continue;
-    const resolved = hits.some((v) => hits.some((w) => dist(v, w) >= 3));
+    const resolved = !shielded && baseline(hits);
     report(u, 'ground', resolved ? 'size' : 'presence', resolved ? (mass === 3 ? 'heavy' : 'light') : null);
   }
-  // Memory belongs to the recipient. Do not delete stale reports in response
-  // to hidden deaths, stopping or a hidden unit changing its mode.
+  if (terrain)
+    for (const p of impulses) {
+      if (p.team === team || illuminated(p)) continue;
+      const heavy = [6, 8, 13].includes(p.k);
+      const source = p.k === 8 ? signature.siege : heavy ? signature.cannon : signature.gun;
+      listen(p, 'air', source.air, heavy, p.listeners);
+      if (source.seismic) listen(p, 'seismic', source.seismic, true, p.listeners);
+    }
+  // A hidden death or a stop command cannot delete the recipient's memory.
   const result = [...reports.values()];
   const cell = (p) => Math.floor((p.x + 0.5) / 4) + ',' + Math.floor((p.y + 0.5) / 4);
   const fresh = new Set(result.map(cell));

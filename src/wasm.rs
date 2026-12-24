@@ -83,7 +83,7 @@ pub extern "C" fn view() -> *const f32 {
                     u.p.0,
                     u.p.1,
                     u.hp as f32,
-                    HP[u.kind] as f32,
+                    profile(u.faction, u.kind).hp as f32,
                     u.face,
                     u.aim,
                     u.order as f32,
@@ -108,8 +108,24 @@ pub extern "C" fn view() -> *const f32 {
                     u.pulse as f32,
                     u.mimic as f32,
                     u.recovery as f32,
-                    SIGHT[u.kind],
+                    u.sight(),
                     u.kit as u8 as f32,
+                    u.station as u8 as f32,
+                    u.still as f32,
+                    u.refit as f32,
+                    u.sources[0] as f32,
+                    u.sources[1] as f32,
+                    if u.order == LINK { u.target as f32 } else { 0. },
+                    u.relays[0] as f32,
+                    u.relays[1] as f32,
+                    u.crew_hp as f32,
+                    u.vacant() as u8 as f32,
+                    u.boarded as f32,
+                    if u.order == BOARD {
+                        u.target as f32
+                    } else {
+                        0.
+                    },
                 ]);
             }
             for s in &g.shots {
@@ -128,4 +144,67 @@ pub extern "C" fn view() -> *const f32 {
             a.as_ptr()
         })
     })
+}
+
+#[no_mangle]
+pub extern "C" fn configure(a: usize, b: usize, rift: bool) {
+    if a <= ARRAY && b <= ARRAY {
+        GAME.with(|c| *c.borrow_mut() = Game::configured([a, b], true, rift));
+    }
+}
+
+// A lightweight stream for the sensor layer. Keep pulses between decision
+// ticks, even if the source vanishes before the next observation.
+#[no_mangle]
+pub extern "C" fn impulses() -> *const f32 {
+    GAME.with(|c| {
+        let g = c.borrow();
+        if g.shots.is_empty() || g.pickups.is_empty() {
+            return std::ptr::null();
+        }
+        OUT.with(|o| {
+            let mut a = o.borrow_mut();
+            a.clear();
+            a.extend([g.pickups.len() as f32, g.shots.len() as f32]);
+            for v in &g.pickups {
+                a.extend([v.p.0, v.p.1, v.kind as f32, v.team as f32, v.still as f32]);
+            }
+            for s in &g.shots {
+                a.extend([s.src.0, s.src.1, s.kind as f32, s.team as f32]);
+            }
+            a.as_ptr()
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn catalog(f: usize) -> *const f32 {
+    OUT.with(|o| {
+        let mut a = o.borrow_mut();
+        a.clear();
+        for k in 0..COUNT {
+            let d = profile(f, k);
+            a.extend([
+                allowed(f, k) as u8 as f32,
+                d.hp as f32,
+                d.armour as f32,
+                d.speed,
+                d.sight,
+                d.range,
+                d.damage as f32,
+                d.pen as f32,
+                d.cycle as f32,
+                d.air as u8 as f32,
+                radius(k),
+                PRICE[k] as f32,
+                RARE[k] as f32,
+                TIME[k] as f32,
+            ]);
+        }
+        a.as_ptr()
+    })
+}
+#[no_mangle]
+pub extern "C" fn clear(x: f32, y: f32, a: f32, b: f32) -> bool {
+    GAME.with(|c| c.borrow().map.los((x, y), (a, b)))
 }
