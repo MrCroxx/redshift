@@ -1,6 +1,7 @@
 import { gothic } from '../art/source/gothic.js';
 import { aperture, hinge, jaw } from '../art/source/fork.js';
-import { emitter, releasePoint } from '../web/pulse.js';
+import { sprintStride } from '../art/source/pose.js';
+import { emitter, releasePoint, demonstrate } from '../web/pulse.js';
 import { model } from '../web/models.js';
 import { guard } from '../art/source/guard.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
@@ -150,4 +151,51 @@ test('fork emitter stays centred through deployment, discharge and turret yaw at
     assert.equal(source.getObjectByName('jawL').rotation.y, 0);
     device.dispose();
   }
+});
+
+test('a sprinting guard plants each boot at ground speed and clears both feet in flight', () => {
+  const [part] = guard();
+  const soldier = assemble(part, geometry(part), []);
+  const rig = mechanism(soldier);
+  const foot = (s) => rig.soldiers[0]['boot' + s].getWorldPosition(new T.Vector3());
+  const planted = {};
+  let flying = 0;
+  for (let i = 0; i < 100; i++) {
+    const phase = i / 100;
+    soldier.position.z = phase * sprintStride;
+    march(rig, phase, 1, 0, 0, 0, true);
+    soldier.updateMatrixWorld(true);
+    for (const s of [-1, 1]) {
+      const boot = foot(s);
+      assert(boot.y >= 0.04899);
+      if ((phase + (s > 0 ? 0.5 : 0)) % 1 < 0.22) {
+        planted[s] ??= boot.z;
+        assert(Math.abs(boot.z - planted[s]) < 1e-6);
+        assert(Math.abs(boot.y - 0.049) < 1e-6);
+      }
+    }
+    if (foot(-1).y > 0.051 && foot(1).y > 0.051) flying++;
+  }
+  assert(flying > 10);
+});
+
+test('inspection turret stops to discharge and returns exactly to its neutral pose', () => {
+  const body = model('tank', 0, new T.MeshStandardMaterial());
+  const turret = body.getObjectByName('Turret');
+  const device = emitter(turret, 1, true);
+  demonstrate(device, 0);
+  const start = releasePoint(turret);
+  demonstrate(device, 1.25);
+  const ready = releasePoint(turret);
+  const jaw = turret.getObjectByName('jawL');
+  const open = jaw.rotation.y;
+  demonstrate(device, 1.26);
+  assert(ready.distanceTo(start) > 0.3);
+  assert(ready.distanceTo(releasePoint(turret)) < 1e-6);
+  assert(Math.abs(jaw.rotation.y - open) < 0.0001);
+  demonstrate(device, 1.34);
+  assert(turret.rotation.x < -0.012);
+  demonstrate(device, 2.5);
+  assert(releasePoint(turret).distanceTo(start) < 1e-6);
+  device.dispose();
 });

@@ -221,7 +221,7 @@ export function workshop() {
   p.box(0, 0.894, -0.895, 0.929, 0.471, 0.088, black, 0.039);
   for (let j = -3; j <= 3; j++) p.box(0.12 * j, 0.917, -0.838, 0.101, 0.289, 0.044, glass, 0.013);
   for (const s of sides) {
-    gallery(p, s);
+    p.moving('gallery' + s, () => gallery(p, s));
     for (const d of sides)
       p.rod(
         [s * (0.801 + d * 0.046), 0.209, -1.021],

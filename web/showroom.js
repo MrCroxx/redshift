@@ -440,7 +440,8 @@ function view(i) {
   car.position.set(...(i === 2 ? [0, 0, 0] : [0.741, 0, 4.25]));
   car.rotation.y = i === 2 ? 0 : 0.49;
   if (i === 4) car.position.set(1.33, 0, 4.489);
-  car.children[0].rotation.y = 0.103;
+  demonstrate(pulse, 0);
+  if (i !== 2) pulse.turret.rotation.y = 0.103;
   for (const b of document.querySelectorAll('[data-view]'))
     b.setAttribute('aria-pressed', Number(b.dataset.view) === i);
   document.querySelector('#label').textContent = '0' + (i + 1) + ' / ' + label;
@@ -474,7 +475,7 @@ const [mill, arms] = rigs;
 let lastTime = 0;
 function animate(ms) {
   requestAnimationFrame(animate);
-  if (document.hidden || ms - lastTime < 33 || wire.getAttribute('aria-pressed') === 'true') return;
+  if (document.hidden || ms - lastTime < 15.9 || wire.getAttribute('aria-pressed') === 'true') return;
   lastTime = ms;
   const t = ms * 0.001;
   for (const [puff, x] of haze) puff.position.x = x + Math.sin(t * 0.17 + x) * 0.71;
@@ -487,16 +488,13 @@ function animate(ms) {
     bulb.intensity = 0.17 + 1.3 * power;
   }
   if (line.visible) machinery(arms, t);
-  if (car.visible) {
-    demonstrate(pulse, current === 2 ? t % 5 : 0);
-    if (current === 2) car.children[0].rotation.y = 0.15 * Math.sin(t * 1.257);
-  }
+  if (current === 2) demonstrate(pulse, t % 5);
   if (patrol.visible) {
     formation.forEach((r, i) => vehicles(r, t + i));
     sentries.forEach((r, i) => march(r, 0, 0, t + i, 0.22 * Math.sin(0.75 * t + i), 0));
   }
   if (soldier.visible) {
-    const run = Math.min(1, Math.max(0, 3.65 - (t % 7)));
+    const run = Math.min(1, (t % 7) * 2.5, Math.max(0, 3.65 - (t % 7)));
     march(rigs[3], t * 1.87, run, t, 0.18 * Math.sin(t * 1.5), run ? 0 : Math.max(0, 1 - (t % 0.67) * 5));
   }
   if (truck.visible) vehicles(rigs[5], t, { travel: t * 0.71, working: true });

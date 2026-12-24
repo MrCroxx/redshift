@@ -455,7 +455,8 @@ export function lander() {
     p.vertices[i] *= 1 - 0.058 * lift;
     p.vertices[i + 2] *= 1 - 0.058 * lift;
   }
-  for (const a of [-1.16, 1.16, Math.PI]) p.at(0, 0, 0, a, () => strut(p));
+  for (const [i, a] of [-1.16, 1.16, Math.PI].entries())
+    p.moving('strut' + i, () => p.at(0, 0, 0, a, () => strut(p)));
   gantry(p);
   return [p];
 }

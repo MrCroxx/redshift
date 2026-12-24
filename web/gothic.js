@@ -342,7 +342,7 @@ let firing = 0;
 function stop() {
   cancelAnimationFrame(firing);
   firing = 0;
-  for (const p of pulses) p.pose(0, 0, 0);
+  for (const p of pulses) demonstrate(p, 0);
   renderer.shadowMap.needsUpdate = true;
 }
 function fire() {

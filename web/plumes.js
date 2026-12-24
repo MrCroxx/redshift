@@ -68,7 +68,7 @@ function pool(scene, field, max, ground) {
   let next = 0;
   return {
     add(values) {
-      Object.assign(particles[next], values, { age: 0 });
+      Object.assign(particles[next], values, { age: null });
       next = (next + 1) % max;
     },
     clear() {
@@ -79,11 +79,12 @@ function pool(scene, field, max, ground) {
     draw(dt, intensity) {
       let count = 0;
       for (const p of particles) {
-        if (p.age >= p.life || !p.life) continue;
+        if (!p.life) continue;
+        p.age = p.age === null ? 0 : p.age + (ground ? dt : Math.min(0.46, dt));
+        if (p.age >= p.life) continue;
         const t = p.age,
           f = t / p.life,
           k = count++ * 12;
-        p.age += ground ? dt : Math.min(0.46, dt);
         if (ground) {
           data.set(
             [p.x, 0, p.z, p.width, p.scar ? 0 : 1, 0, 0, p.alpha * (1 - f * f), p.angle, p.len, p.seed, 0],
@@ -197,8 +198,70 @@ export function plumes(scene, field, height, printMap) {
         );
       }
     },
-    smoke(x, y, z) {
-      puff(x, y, z, 1.51 + rand() * 0.67, 1.97, char, 0.36, 1.02, rand() * 0.33 - 0.17, rand() * 0.19 - 0.1);
+    smoke(x, y, z, severity = 1) {
+      const k = 0.39 + 0.61 * severity;
+      puff(
+        x,
+        y,
+        z,
+        k * (0.91 + rand() * 0.49),
+        1.4 + k * 0.55,
+        char,
+        0.44 * k,
+        0.82 + k * 0.32,
+        rand() * 0.33 - 0.17,
+        rand() * 0.19 - 0.1,
+      );
+      if (severity > 0.65 && rand() < 0.48)
+        puff(x, y, z, 0.39 + rand() * 0.38, 0.24, [2.73, 0.48, 0.048], 0.73, 1.26, -0.12, 0.04, 1.67);
+    },
+    burst({ x, y, z }, power) {
+      if (power > 0.51) mark(x, z, rand() * 6.28, 2.11 * power, 2.46 * power, true);
+      for (let i = 0; i < 10; i++) {
+        const a = i * 2.4;
+        const dx = Math.sin(a) * power,
+          dz = Math.cos(a) * power;
+        const speed = 1.13 + rand() * 1.56;
+        puff(
+          x,
+          height(x, z) + 0.084,
+          z,
+          power * (1.4 + rand() * 0.91),
+          0.61 + rand() * 0.5,
+          dust,
+          0.49,
+          0.21,
+          dx * speed,
+          dz * speed,
+          0.48,
+        );
+        if (power < 0.4) continue;
+        const h = 1.04 + rand() * 2.21;
+        puff(
+          x,
+          y,
+          z,
+          power * (0.87 + rand()),
+          0.23 + rand() * 0.26,
+          [2.84, 0.51 + 0.38 * rand(), 0.079],
+          0.81,
+          h,
+          dx * speed,
+          dz * speed,
+        );
+        puff(
+          x,
+          y,
+          z,
+          power * (1.19 + rand()),
+          1.37 + rand() * 1.33,
+          char,
+          0.63,
+          0.5 * h,
+          dx * 0.63,
+          dz * 0.63,
+        );
+      }
     },
     fire(a, b) {
       const dir = b.clone().sub(a).normalize();

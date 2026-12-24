@@ -1,5 +1,10 @@
-import { emitter, releasePoint } from './pulse.js';
-import { drive, mechanism, machinery, march, vehicles } from './motion.js';
+import { HZ } from '../engine.js';
+import { emitter } from './pulse.js';
+import { mechanism } from './motion.js';
+import { advanceMotion, clamp } from './kinematics.js';
+import { poseActor, muzzle } from './pose.js';
+import { debris, impact, contact } from './damage.js';
+import { wreck } from './wreck.js';
 import { weather } from './weather.js';
 import { plumes } from './plumes.js';
 import { atmosphere, detailed, hasDetail, squad } from './pbr.js';
@@ -8,8 +13,7 @@ import { materials, rng } from './geometry.js';
 import { model } from './models.js';
 import { terrain } from './terrain.js';
 
-const V = T.Vector3,
-  random = rng(58);
+const V = T.Vector3;
 function fadeTexture(dark = false) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -60,6 +64,9 @@ export function renderer(canvas, land) {
   const mat = materials(),
     { height, markers, printMap } = terrain(scene, land, mat, air);
   const particles = plumes(scene, air.field, height, printMap);
+  const fragments = debris(scene, height);
+  const wrecks = new Set();
+  let random = rng(58);
   const soft = fadeTexture(),
     ao = fadeTexture(true);
   const foot = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -74,6 +81,10 @@ export function renderer(canvas, land) {
     actors = new Map(),
     embers = [];
   const beamMesh = new T.CylinderGeometry(1, 1, 1, 5);
+  // Keep the light count fixed during salvos. The strongest nearby flashes
+  // illuminate the ground, other vehicles and the airborne debris.
+  const bounce = [new T.PointLight(0, 0, 4.8), new T.PointLight(0, 0, 4.8)];
+  scene.add(...bounce);
   function glow(tint, size, x, y, z, opacity = 1) {
     const g = new T.Sprite(
       new T.SpriteMaterial({
@@ -163,32 +174,28 @@ export function renderer(canvas, land) {
       pivot,
       lights,
       spill,
-      dir,
       high,
       rig: high ? mechanism(body) : null,
       pulse: k === 'tank' ? emitter(pivot, u.team) : null,
-      alive: true,
-      recoil: 0,
-      travel: 0,
-      run: 0,
     };
   }
-  function spark(v, size, tint, life, drift) {
+  function spark(v, size, tint, life, drift, energy = 0) {
     const g = glow(tint, size, ...v.toArray());
     scene.add(g);
-    embers.push({ g, life, v: drift, t: 0, size });
+    embers.push({ g, life, v: drift, t: null, size, energy });
   }
-  function attack({ x, y, bx, by, k, team }, muzzle) {
+  function attack(shot, muzzle) {
+    const { x, y, bx, by, k, team } = shot;
     const big = k >= 6,
       a = new V(x, height(x, y) + (k === 0 ? 1.17 : big ? 0.63 : 0.24), y);
-    const b = new V(bx, height(bx, by) + 0.32, by),
+    const b = contact(shot, height),
       delta = b.clone().sub(a);
     a.addScaledVector(delta.clone().normalize(), Math.min(delta.length() * 0.31, big ? 0.94 : 0.31));
     if (muzzle) a.copy(muzzle);
     delta.subVectors(b, a);
     const tint = team ? 0x86d7ff : 0xffba68;
-    spark(a, big ? 1.34 : 0.62, big ? tint : 0xffb14c, 0.19, new V());
-    spark(b, big ? 1.32 : 0.53, 0xff9e48, 0.27, new V(0, 0.24, 0));
+    spark(a, big ? 1.24 : 0.52, big ? tint : 0xffb14c, 0.19, new V(), big ? 2.1 : 0);
+    spark(b, big ? 1.61 : 0.63, 0xff9e48, 0.27, new V(0, 0.24, 0), big ? 3.75 : 0.65);
     const g = new T.Mesh(
       beamMesh,
       new T.MeshBasicMaterial({
@@ -205,33 +212,36 @@ export function renderer(canvas, land) {
       beam: true,
       a,
       b,
-      t: 0,
+      t: null,
       pulse: big,
       size: k === 8 ? 0.048 : big ? 0.028 : 0.009,
       life: big ? 0.16 : 0.111,
     });
-    for (let i = 0; i < (big ? 9 : 3); i++)
-      spark(
-        b,
-        0.123,
-        0xff9a34,
-        0.16 + random() * 0.4,
-        new V(random() * 2 - 1, random() * 2, random() * 2 - 1),
-      );
+    fragments.burst(b, Math.atan2(x - bx, y - by), big ? 14 : 4, big ? 1.06 : 0.63, big ? 2 : 0);
     if (big) {
       particles.fire(a, b);
-      particles.hit(bx, by);
+      particles.hit(b.x, b.z);
     }
+  }
+  function rupture(origin, power) {
+    particles.burst(origin, power);
+    if (power < 0.4) return;
+    spark(origin, power * 3.75, 0xff7818, 0.47, new V(0, 0.53, 0), 18 * power);
+    spark(origin, power * 1.87, 0xffdf91, 0.21, new V(0, 0.78, 0));
+    for (const angle of [0, Math.PI])
+      fragments.burst(origin, angle, Math.round(19 * power), power, Math.round(9 * power));
   }
   function remove(e) {
     scene.remove(e.g);
     e.g.material.dispose();
   }
   let lastTick = -1,
+    lastTime,
     prevWidth = 0;
   function removeActor(a) {
     scene.remove(a.root);
     a.pulse?.dispose();
+    a.wear?.dispose();
     for (const light of a.lights) light.material.dispose();
     a.body.traverse((m) => {
       if (m.isSkinnedMesh) m.skeleton.dispose();
@@ -240,18 +250,85 @@ export function renderer(canvas, land) {
   function reset() {
     for (const a of actors.values()) removeActor(a);
     actors.clear();
+    for (const w of wrecks) removeActor(w.actor);
+    wrecks.clear();
+    fragments.clear();
     particles.clear();
+    random = rng(58);
+    lastTime = undefined;
     embers.forEach(remove);
     embers.length = 0;
     lastTick = -1;
   }
-  function draw(frame, previous, ratio, dt, focus, width) {
-    const { tick, units, shots } = frame,
-      time = (tick + ratio) / 10;
+  function atDetail(u, width) {
+    const old = actors.get(u.id);
+    const high = hasDetail(u.kind) && width < (old?.high ? 31 : 28);
+    if (old?.high === high) return old;
+    const a = actor(u, high);
+    if (old) {
+      a.motion = old.motion;
+      a.stamp = old.stamp;
+      removeActor(old);
+      gl.shadowMap.needsUpdate = true;
+    }
+    actors.set(u.id, a);
+    return a;
+  }
+  function present(frame, cues, width, events) {
+    const { units, shots, restricted, tick } = frame;
+    observer = restricted ? frame.observer : -1;
+    const alive = new Set();
+    for (const u of units) {
+      const a = atDetail(u, width);
+      const hit =
+        !restricted && events
+          ? impact(
+              a.motion?.u,
+              u,
+              shots.find((s) => s.target === u.id),
+              tick,
+              height,
+            )
+          : null;
+      a.motion = advanceMotion(a.motion, u, tick, cues.get(u.id), hit, observer);
+      alive.add(u.id);
+    }
+    // Capture world-space muzzle positions at the shot tick, even if a
+    // frame is skipped or a shooter is destroyed in the same exchange.
+    if (events && !restricted)
+      for (const shot of shots) {
+        const a = actors.get(shot.source);
+        if (a) {
+          if (!alive.has(shot.source)) a.motion = advanceMotion(a.motion, a.motion.u, tick, shot);
+          poseActor(a, 0, height);
+        }
+        attack(shot, a && muzzle(a));
+      }
+    for (const [id, a] of actors) {
+      if (alive.has(id)) continue;
+      actors.delete(id);
+      if (restricted || !events) {
+        removeActor(a);
+      } else {
+        poseActor(a, a.motion.tick === tick ? 0 : 1, height);
+        const w = wreck(a, tick / HZ, height, rupture);
+        w.update(tick / HZ);
+        wrecks.add(w);
+      }
+    }
+    for (const m of markers)
+      m.visible = !units.some((u) => u.kind === 'mine' && u.x === m.position.x && u.y === m.position.z);
+  }
+  let observer = -1;
+  function draw(tick, ratio, tail, focus, width) {
+    const time = (tick + ratio) / HZ + tail;
+    const dt = lastTime === undefined ? 0 : Math.max(0, time - lastTime);
+    lastTime = time;
     const fresh = lastTick !== tick;
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate =
       fresh ||
+      (dt > 0 && (wrecks.size > 0 || width < 28) && !cpu) ||
       Math.abs(sun.target.position.x - focus.x) > 0.005 ||
       Math.abs(sun.target.position.z - focus.y) > 0.005 ||
       Math.abs(width - prevWidth) > 0.01;
@@ -275,7 +352,11 @@ export function renderer(canvas, land) {
     cam.position
       .copy(target)
       .add(
-        new V(0.305 * (1 - far), 0.858 + far * 0.782 + Math.min(0.66, Math.max(0, (time - 8.5) * 0.3)), 1)
+        new V(
+          0.305 * (1 - far),
+          0.858 + far * 0.782 + clamp((time - 8.5) * 0.3, 0, 0.66) * (1 - 0.84 * focus.detail),
+          1,
+        )
           .normalize()
           .multiplyScalar(52),
       );
@@ -290,164 +371,60 @@ export function renderer(canvas, land) {
     sc.left = sc.bottom = -d;
     sc.right = sc.top = d;
     sc.updateProjectionMatrix();
-    for (const a of actors.values()) a.alive = false;
-    const muzzles = new Map();
-    const old = new Map(previous.units.map((u) => [u.id, u]));
-    for (const u of units) {
-      const oldActor = actors.get(u.id);
-      const high = hasDetail(u.kind) && width < (oldActor?.high ? 31 : 28);
-      if (!oldActor || oldActor.high !== high) {
-        const replacement = actor(u, high);
-        if (oldActor) {
-          replacement.body.rotation.copy(oldActor.body.rotation);
-          replacement.recoil = oldActor.recoil;
-          if (oldActor.pivot && replacement.pivot) replacement.pivot.rotation.copy(oldActor.pivot.rotation);
-          removeActor(oldActor);
-          gl.shadowMap.needsUpdate = true;
-        }
-        actors.set(u.id, replacement);
-      }
-      const a = actors.get(u.id),
-        { body, root, pivot, lights } = a,
+    for (const current of actors.values()) {
+      const u = current.motion.u;
+      const a = atDetail(u, width);
+      poseActor(a, ratio, height, tail);
+      if (!fresh) continue;
+      const { body, lights, root } = a,
         k = u.kind;
-      a.alive = true;
-      const before = old.get(u.id) || u,
-        x = before.x + (u.x - before.x) * ratio,
-        z = before.y + (u.y - before.y) * ratio;
-      root.position.set(x, k === 'drone' ? 1.695 + 0.097 * Math.sin(time * 3.7) : height(x, z), z);
-      const rotate = (o, to) => {
-        const dif = to - o.rotation.y;
-        o.rotation.y += Math.atan2(Math.sin(dif), Math.cos(dif)) * (1 - Math.exp(-17 * dt));
-      };
-      const lastAngle = body.rotation.y;
-      const movement = Math.hypot(u.x - before.x, u.y - before.y);
-      const delta = a.prior ? Math.hypot(x - a.prior.x, z - a.prior.z) : 0;
-      a.prior = { x, z };
-      a.travel += delta;
-      a.run += ((movement > 0.005 ? 1 : 0) - a.run) * (1 - Math.exp(-dt * 17));
-      if (a.high && ['drone', 'truck'].includes(k)) {
-        const bank = Math.sin(Math.PI / 2 - u.face - lastAngle) * 0.54;
-        vehicles(a.rig, time, {
-          travel: a.travel / body.scale.x,
-          working: u.work > 0,
-          bank,
-          scan: u.pulse > 0,
-        });
-        if (k === 'drone') {
-          body.rotation.order = 'YXZ';
-          body.rotation.z = bank + 0.055 * Math.sin(3 * time);
-          body.rotation.x = 0.119 * a.run + 0.037 * Math.sin(2 * time);
+      const { x, z } = root.position;
+      if (a.power > 0.8 && !u.build && width < 32) {
+        for (const lamp of lights.slice(0, k === 'hq' ? 1 : 2)) {
+          const v = body.localToWorld(lamp.position.clone());
+          for (let i = 0; i < 3; i++)
+            spark(v, 0.068, 0xffad41, 0.32, new V(random() * 2 - 1, random() * 2 - 0.85, random() * 2 - 1));
         }
       }
-      if (['tank', 'guard', 'truck', 'drone'].includes(k)) rotate(body, Math.PI / 2 - u.face);
-      if (k === 'tank' || k === 'truck') {
-        // Follow the slope underneath the bogies, not the normal of a single pebble.
-        const s = Math.sin(body.rotation.y),
-          c = Math.cos(body.rotation.y);
-        body.rotation.order = 'YXZ';
-        body.rotation.x = Math.atan2(
-          height(x - 0.55 * s, z - 0.55 * c) - height(x + 0.55 * s, z + 0.55 * c),
-          1.1,
+      if (u.hp < u.max * 0.55 && !u.build && k !== 'guard') {
+        const severity = u.down ? 1 : clamp((0.55 - u.hp / u.max) * 2.1);
+        const vent = body.localToWorld(
+          k === 'tank' ? new V(0.22, 0.49, -0.57) : new V(0, k === 'hq' || k === 'factory' ? 1.68 : 0.42, 0),
         );
-        body.rotation.z = Math.atan2(
-          height(x + 0.45 * c, z - 0.45 * s) - height(x - 0.45 * c, z + 0.45 * s),
-          0.9,
-        );
+        particles.smoke(vent.x, vent.y, vent.z, severity);
+        if (u.down && (tick + u.id) % 9 === 0) fragments.burst(vent, body.rotation.y + 2.71, 5, 0.46);
       }
-      if (pivot) rotate(pivot, Math.PI / 2 - u.aim - body.rotation.y);
-      // Offsets for the two tracks are integrated in chassis space.
-      if (k === 'tank') {
-        const shot =
-          fresh &&
-          shots.find((q) => q.team === u.team && q.k >= 6 && Math.hypot(q.x - u.x, q.y - u.y) < 0.18);
-        if (shot) {
-          a.recoil = 1;
-          pivot.rotation.y = Math.atan2(shot.bx - shot.x, shot.by - shot.y) - body.rotation.y;
-          muzzles.set(shot, releasePoint(pivot));
-        } else a.recoil = Math.max(0, a.recoil - dt / 0.32);
-        const deploy = u.siege ? (u.deploy ? u.deploy / 12 : 1) : u.deploy ? 1 - u.deploy / 35 : 0;
-        // Charge only from the visible cooldown. No new aim or hidden targets.
-        const charge =
-          !u.down && !u.silent && !u.deploy && u.cd > 0 ? Math.max(0, 1 - (u.cd - ratio) / 6) : 0;
-        a.pulse.pose(deploy, charge, a.recoil ** 2);
-        if (a.high) {
-          const along =
-            (x - root.userData.x) * Math.sin(body.rotation.y) +
-            (z - root.userData.z) * Math.cos(body.rotation.y);
-          if (Number.isFinite(along)) drive(body, along / body.scale.x, body.rotation.y - lastAngle);
-          root.userData.x = x;
-          root.userData.z = z;
-        }
-      }
-      if (k === 'guard' && a.high) {
-        const shot =
-          fresh &&
-          shots.find((q) => q.team === u.team && q.k === 5 && Math.hypot(q.x - u.x, q.y - u.y) < 0.23);
-        a.recoil = shot ? 1 : Math.max(0, a.recoil - dt / 0.205);
-        const angle = Math.PI / 2 - u.aim - body.rotation.y;
-        march(a.rig, a.travel / 0.322, a.run, time, Math.atan2(Math.sin(angle), Math.cos(angle)), a.recoil);
-        if (shot) {
-          body.updateWorldMatrix(true, true);
-          muzzles.set(shot, a.rig.soldiers[0].rifle.localToWorld(new V(0.007, -0.024, 0.332)));
-        }
-      }
-      if (k === 'hq' || k === 'factory') {
-        // Cosmetic cycle is independent of any hidden production orders.
-        const power = a.high ? machinery(a.rig, time) : 1;
-        if (a.high && k === 'hq') a.spill.intensity = 0.38 + 1.52 * power;
-        if (a.high && k === 'factory') {
-          lights[0].position.z = 0.358 + a.rig.starboard.position.z;
-          lights[1].position.z = 0.074 + a.rig.port.position.z;
-        }
-        for (const l of lights.slice(0, 2))
-          l.material.opacity =
-            (0.12 + 0.88 * power) * (0.69 + 0.22 * Math.sin(18 * time) + 0.09 * Math.cos(33 * time));
-        if (fresh && width < 32 && power > 0.8 && !u.build) {
-          for (const lamp of lights.slice(0, k === 'hq' ? 1 : 2)) {
-            const v = body.localToWorld(lamp.position.clone());
-            for (let i = 0; i < 3; i++)
-              spark(v, 0.068, 0xffad41, 0.32, new V(random() * 2 - 1, random() * 2 - 0.85, random() * 2 - 1));
-          }
-        }
-      }
-      body.scale.y = body.scale.x * (1 - (u.build || 0) / 150);
-      if (u.down) body.scale.y *= 0.59;
-      if (fresh && u.hp < u.max * 0.42) particles.smoke(x, root.position.y + 0.62, z);
       if (k === 'tank' || k === 'truck') {
         const prev = a.stamp;
         const step = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
         if (!prev || step > 0.12) {
-          if (step > 0.12 && step < 3.1 && (!frame.restricted || u.team === frame.observer))
+          if (step > 0.12 && step < 3.1 && (observer === -1 || u.team === observer))
             particles.drive(x, z, Math.atan2(z - prev.z, x - prev.x), k === 'tank', step);
           a.stamp = { x, z };
         }
       }
     }
-    for (const [id, a] of actors)
-      if (!a.alive) {
-        const v = a.root.position;
-        if (!frame.restricted)
-          for (let i = 0; i < 6; i++)
-            spark(
-              v,
-              1.04 + random() * 0.66,
-              0xff6d15,
-              0.31 + random() * 0.39,
-              new V(random() * 2 - 1, random() * 1.6, random() * 2 - 1),
-            );
-        if (!frame.restricted) particles.hit(v.x, v.z, true);
-        removeActor(a);
-        actors.delete(id);
+    for (const w of wrecks) {
+      if (!w.update(time)) {
+        removeActor(w.actor);
+        wrecks.delete(w);
+      } else if (w.vent && time >= w.nextSmoke) {
+        const v = w.vent;
+        particles.smoke(v.x, v.y, v.z, 0.95);
+        spark(v, random() * 0.58 + 0.51, 0xff6b1a, 0.26, new V(0, 0.72, 0), 0.67);
+        w.nextSmoke = time + 0.12 + random() * 0.12;
       }
-    for (const m of markers)
-      m.visible = !units.some((u) => u.kind === 'mine' && u.x === m.position.x && u.y === m.position.z);
-    if (fresh) shots.forEach((q) => attack(q, muzzles.get(q)));
+    }
+    fragments.draw(dt);
     particles.draw(gl, dt, far);
     lastTick = tick;
+    for (const light of bounce) light.intensity = light.userData.score = 0;
     for (let i = embers.length - 1; i >= 0; i--) {
       const e = embers[i],
-        f = e.t / e.life,
         g = e.g;
+      const elapsed = e.t === null ? 0 : dt;
+      e.t += elapsed;
+      const f = e.t / e.life;
       if (f >= 1) {
         remove(e);
         embers.splice(i, 1);
@@ -461,10 +438,21 @@ export function renderer(canvas, land) {
         g.scale.set(e.size, p.distanceTo(q), e.size);
       } else {
         g.scale.setScalar(e.size * (1 - f * 0.37));
-        g.position.addScaledVector(e.v, dt);
-        e.v.y -= dt * 2.7;
+        g.position.addScaledVector(e.v, elapsed);
+        e.v.y -= elapsed * 2.7;
+        if (e.energy > 0) {
+          const light = bounce[0].userData.score < bounce[1].userData.score ? bounce[0] : bounce[1];
+          const intensity = e.energy * (1 - f) ** 2;
+          const score = intensity / (1 + g.position.distanceToSquared(target) / 35);
+          if (score > light.userData.score) {
+            light.userData.score = score;
+            light.color.copy(g.material.color);
+            light.intensity = intensity;
+            light.position.copy(g.position);
+            light.position.y += 0.31;
+          }
+        }
       }
-      e.t += dt;
     }
     gl.render(scene, cam);
   }
@@ -472,5 +460,5 @@ export function renderer(canvas, land) {
     const v = new V(x, h, y).project(cam);
     return [((v.x + 1) * canvas.clientWidth) / 2, ((1 - v.y) * canvas.clientHeight) / 2];
   }
-  return { draw, reset, project };
+  return { present, draw, reset, project };
 }

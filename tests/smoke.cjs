@@ -12,11 +12,17 @@ const path = require('node:path');
   const endTime = [Math.floor(sec / 60), sec % 60].map((n) => String(n).padStart(2, '0')).join(':');
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM,
-    args: ['--enable-unsafe-swiftshader'],
+    args: [
+      '--enable-unsafe-swiftshader',
+      ...(process.env.CHROMIUM_ANGLE ? ['--use-angle=' + process.env.CHROMIUM_ANGLE] : []),
+    ],
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 840, height: 548 } });
+    const page = await browser.newPage({ viewport: { width: 840, height: 548 }, offline: true });
     const errors = [];
+    page.on('request', (r) => {
+      if (/^https?:/.test(r.url())) errors.push('Unexpected remote request ' + r.url().slice(0, 120));
+    });
     page.on('pageerror', (err) => errors.push(err.message));
     page.on('console', (msg) => {
       if (msg.type() === 'error') errors.push(msg.text());
@@ -58,6 +64,8 @@ const path = require('node:path');
       const clock = await page.locator('time').textContent();
       await page.click('#wide');
       assert(await page.locator('#wide.on').count());
+      await page.click('#close');
+      assert(await page.locator('#close.on').count());
       await page.click('#auto');
       assert.equal(await page.locator('time').textContent(), clock);
       await page.click('#speed');

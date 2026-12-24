@@ -32,6 +32,9 @@ button:hover,button.on{background:#ffffff20;color:white}
 #place small{display:block;color:#bac2ca;font:10px monospace;letter-spacing:.15em;margin-bottom:3px}
 #result{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);font-size:20px;font-weight:700;padding:18px 32px;text-align:center}
 #result button{display:block;margin:10px auto 0;background:#ffffff21}
+#loading{position:absolute;inset:0;z-index:2;display:grid;align-content:center;text-align:center;gap:13px;background:radial-gradient(ellipse at center,#222631,#090a0e);padding:24px;line-height:1.6}
+#loading b{letter-spacing:.28em;font-size:24px}
+#loading small{color:#afb6c4}
 [hidden]{display:none!important}
 @media(max-width:760px){.info{font-size:10px}.score{padding:0 8px;height:41px;width:36%}.club{font-size:13px;gap:5px}#clock{height:41px;font-size:16px}#map{width:95px;height:60px}button{padding:7px 8px}footer{left:10px;right:10px}}
 @media(max-width:610px){#place,.info{display:none}.score{justify-content:center}.club{font-size:12px}#map{position:absolute;bottom:49px;left:0}footer{justify-content:center}#clock{width:73px}button{padding:6px 7px}}
@@ -49,6 +52,7 @@ button:hover,button.on{background:#ffffff20;color:white}
 #review button.on{background:#edbc7329;color:white}
 @media(max-width:760px){#review{top:99px}}
 @media(max-width:610px){#full{display:none}#review{top:96px}}
+@media(max-width:350px){nav button{padding:7px 4px;white-space:nowrap}#speed,#pause{min-width:31px}}
 </style>
 <div><main>
 <canvas id="field"></canvas><canvas id="intel" hidden></canvas>
@@ -62,10 +66,11 @@ button:hover,button.on{background:#ffffff20;color:white}
 <div id="brief" hidden></div>
 <footer>
 <div id="place"><small>REDSHIFT　/　06</small>第六泵站</div>
-<nav><button id="pause" title="暂停或继续">Ⅱ</button><button id="speed">1×</button><button id="auto" class="on">自动镜头</button><button id="wide">全图</button><button id="moments">关键帧</button><button id="again">回放</button><button id="full">全屏</button></nav>
+<nav><button id="pause" title="暂停或继续">Ⅱ</button><button id="speed">1×</button><button id="auto" class="on">自动镜头</button><button id="close" title="拉近镜头，跟随当前交火">特写</button><button id="wide">全图</button><button id="moments">关键帧</button><button id="again">回放</button><button id="full">全屏</button></nav>
 <canvas id="map" width="240" height="150"></canvas>
 </footer>
 <div id="result" class="panel" hidden><span></span><button id="restart">重新观看</button></div>
+<aside id="loading"><b>REDSHIFT</b><span>正在载入对局…</span><small>如果预览无法播放，请保存 HTML 文件，用支持 WebGL 2 的桌面浏览器打开。</small></aside>
 </main></div>
 <script type="application/json" id="record">null</script>
 <script type="application/octet-stream" id="core">__WASM__</script>

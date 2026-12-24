@@ -6,6 +6,9 @@ import { engine, INTERVAL } from './engine.js';
 
 const baseline = fileURLToPath(new URL('./agents/baseline.mjs', import.meta.url));
 const template = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+const args = process.argv.slice(2);
+const share = args[0] === '--share';
+if (share) args.shift();
 const game = engine(Buffer.from(template.match(/id="core">([^<]+)/)[1], 'base64'));
 function connect(spec, team) {
   const cmd = spec ? JSON.parse(spec) : [process.execPath, baseline, team ? 'vanguard' : 'foundry'];
@@ -50,7 +53,7 @@ const agents = [],
   orders = [];
 let replies = [[], []];
 try {
-  for (let t = 0; t < 2; t++) agents.push(connect(process.argv[t + 2], t));
+  for (let t = 0; t < 2; t++) agents.push(connect(args[t], t));
   let frame = game.state();
   let firstShot, firstVolley;
   while (frame.result < 0) {
@@ -83,13 +86,11 @@ try {
     tick: frame.tick,
     kills: frame.kills,
   };
-  const output = process.env.REPLAY || 'match.html';
+  const output = process.env.REPLAY || (share ? 'Redshift.html' : 'match.html');
+  const page = share && log.combat ? template.replace('<main>', '<main data-cue="combat">') : template;
   writeFileSync(
     output,
-    template.replace(
-      'id="record">null',
-      () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c'),
-    ),
+    page.replace('id="record">null', () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c')),
   );
   console.log(JSON.stringify({ ...log, orders: orders.length, output }));
 } finally {

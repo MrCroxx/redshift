@@ -1,17 +1,17 @@
 import * as T from 'three';
+import { ease, recoil } from './kinematics.js';
 import { hinge, aperture, pivot } from '../art/source/fork.js';
 
 const origin = new T.Vector3(...pivot);
-const axis = new T.Vector3(0, 1, 0);
 const localTip = new T.Vector3(...aperture).sub(origin);
 const mounts = [-1, 1].map((s) => new T.Vector3(hinge[0] * s, hinge[1], hinge[2]).sub(origin));
 
 // The two jaws are meshes in turret space. Rotate about each trunnion,
 // keeping the open centreline fixed under turret yaw and hull roll.
-export function moveJaws(jaws, deploy, charge, flash) {
+export function moveJaws(jaws, deploy, charge, flash, down = 0) {
   const spread = 0.057 * deploy + 0.118 * charge - 0.041 * flash;
   for (const [i, m] of jaws.entries()) {
-    m.quaternion.setFromAxisAngle(axis, (i ? 1 : -1) * spread);
+    m.rotation.set(down * (i ? 0.073 : 0.015), (i ? 1 : -1) * (spread + down * (i ? 0.05 : 0.133)), 0, 'YXZ');
     m.position.copy(mounts[i]).negate().applyQuaternion(m.quaternion).add(mounts[i]);
   }
 }
@@ -52,8 +52,8 @@ export function emitter(turret, team = 0, demo = false) {
   fx.add(glow, core, corona);
   const beam = demo ? new T.Mesh(ray, new T.MeshBasicMaterial({ ...additive, color: pale })) : null;
   if (beam) fx.add(beam);
-  function pose(deploy, charge, flash) {
-    moveJaws(jaws, deploy, charge, flash);
+  function pose(deploy, charge, flash, stroke = flash, down = 0) {
+    moveJaws(jaws, deploy, charge, stroke, down);
     const power = Math.max(charge, flash);
     fx.visible = power > 0.001;
     if (!fx.visible) return;
@@ -80,16 +80,26 @@ export function emitter(turret, team = 0, demo = false) {
   pose(0, 0, 0);
   return {
     pose,
+    turret,
     dispose() {
       fx.removeFromParent();
       fx.children.forEach((m) => m.material.dispose());
     },
   };
 }
-export function demonstrate(emitter, seconds) {
-  const deploy = Math.max(0, Math.min(1, seconds * 2, (2.5 - seconds) * 2));
-  const charge = Math.min(1, Math.max(0, (seconds - 0.25) / 1.01));
-  const flash = Math.max(0, 1 - (seconds - 1.26) / 0.35);
-  if (seconds < 1.26) emitter.pose(deploy, charge, 0);
-  else emitter.pose(deploy, 0, flash);
+export function demonstrate(device, seconds) {
+  const deploy = ease(Math.min(seconds, 2.5 - seconds) * 2);
+  const charge = ease((seconds - 0.25) / 1.01);
+  const fired = seconds < 1.26 ? Infinity : seconds - 1.26;
+  const turn = ease(seconds / 1.12) - ease((seconds - 1.64) / 0.85);
+  device.turret.rotation.set(-0.034 * recoil(fired), 0.38 * turn, 0, 'YXZ');
+  cycle(device, deploy, seconds < 1.26 ? charge : 0, fired);
+}
+
+// The field collapses faster than the armatures can close. Retain their
+// pre-shot spread at the instant the beam appears, then brake and recover.
+export function cycle(device, deploy, charge, fired, down = 0) {
+  const squeeze = ease(fired / 0.094);
+  const release = 1 - ease((fired - 0.094) / 0.24);
+  device.pose(deploy, Math.max(charge, 1 - squeeze), 1 - ease(fired / 0.237), squeeze * release, down);
 }

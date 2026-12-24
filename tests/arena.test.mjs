@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { engine, INTERVAL, W, H } from '../engine.js';
 import { policy } from '../agents/policy.js';
 
@@ -84,6 +84,15 @@ test('external two-process match replays identically at every simulation tick', 
     const output = join(dir, 'match.html');
     execFileSync(process.execPath, ['arena.mjs'], { env: { ...process.env, REPLAY: output } });
     const replay = JSON.parse(readFileSync(output, 'utf8').match(/id="record">([^<]+)/)[1]);
+    execFileSync(process.execPath, [resolve('arena.mjs'), '--share'], {
+      cwd: dir,
+      env: { ...process.env, REPLAY: '' },
+    });
+    const share = readFileSync(join(dir, 'Redshift.html'), 'utf8');
+    assert(share.includes('<main data-cue="combat">'));
+    assert.deepEqual(JSON.parse(share.match(/id="record">([^<]+)/)[1]), replay);
+    assert.deepEqual(Buffer.from(share.match(/id="core">([^<]+)/)[1], 'base64'), bytes);
+    assert(!/<(?:script|img|link)\b[^>]*\s(?:src|href)=["'](?!data:)/i.test(share));
     const a = engine(bytes),
       b = engine(bytes);
     const entries = new Map(replay.orders);

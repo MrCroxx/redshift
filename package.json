@@ -5,6 +5,7 @@
   "scripts": {
     "build": "node build.mjs",
     "match": "node arena.mjs",
+    "share": "node arena.mjs --share",
     "test": "node --test tests/*.test.mjs",
     "assets": "node art/source/surfaces.mjs && node art/source/bake.mjs"
   },
