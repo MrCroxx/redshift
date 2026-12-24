@@ -15,7 +15,11 @@ test('intermediate formations remain separated and team cameras cannot preview a
     states = new Map();
   const radius = { guard: 0.405, truck: 0.56, tank: 0.68, drone: 0.68 };
   const collapses = new Set();
+  const observed = new Set();
+  let structures = [];
   for (let { frame } = tape.reset(); ; { frame } = tape.advance()) {
+    if (structures.some((id) => !frame.units.some((u) => u.id === id))) observed.add(frame.tick);
+    structures = frame.units.filter((u) => u.kind === 'factory' || u.kind === 'hq').map((u) => u.id);
     assert.equal(tape.collapse(0), undefined);
     assert.equal(tape.collapse(1), undefined);
     const loss = tape.collapse(-1);
@@ -51,9 +55,14 @@ test('intermediate formations remain separated and team cameras cannot preview a
         }
       }
     }
-    if (frame.result >= 0) break;
+    if (frame.result >= 0) {
+      assert(collapses.has(frame.tick));
+      break;
+    }
   }
-  assert.ok(collapses.size >= 2);
+  // A direct HQ kill can leave both factories intact. Every actual collapse
+  // must have a cue, and no cue may predict a loss that never happened.
+  assert.deepEqual(collapses, observed);
 });
 
 test('steering previews reduce sideways travel without drifting off the simulated track', () => {

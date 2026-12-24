@@ -43,6 +43,7 @@ const { readdirSync, readFileSync } = require('node:fs');
       await page.waitForFunction(() => document.querySelector('#subject').textContent.includes('已交付'));
       await page.click('#again');
       if (file === 'index.html') {
+        assert.equal(await page.locator('#tactics').isVisible(), false);
         await page.click('#moments');
         for (const [tick, pattern] of [
           [80, /未知动静/],
@@ -72,14 +73,36 @@ const { readdirSync, readFileSync } = require('node:fs');
         assert.equal(await page.locator('#progress').getAttribute('max'), String(match.tick));
         assert.equal(await page.locator('#repair').isVisible(), !!match.repair);
         assert.equal(await page.locator('#mining').isVisible(), !!match.mining);
+        assert.equal(await page.locator('#tactics').isVisible(), true);
+        await page.click('#tactics');
+        assert.equal(await page.locator('#speed').textContent(), '0.5×');
+        const seek = (tick) =>
+          page.locator('#progress').evaluate((input, t) => {
+            input.value = t;
+            input.dispatchEvent(new Event('input'));
+            input.dispatchEvent(new Event('change'));
+          }, tick);
+        await seek(match.tactics.tick);
+        await page.waitForSelector('#orders:not([hidden])');
+        const { retreat, helper } = match.tactics;
+        const label = await page.locator('#subject').textContent();
+        assert(label.includes(retreat.id + ' 号后撤') && label.includes(helper.id + ' 号让位'));
+        await page.keyboard.press('ArrowLeft');
+        assert.doesNotMatch(await page.locator('#subject').textContent(), /让位/);
+        await page.click('[data-team="1"]');
+        for (const selector of ['#orders', '#tactics', '#subject'])
+          assert.equal(await page.locator(selector).isVisible(), false);
+        assert.equal(await page.locator('#speed').textContent(), '1×');
+        await page.click('[data-team="-1"]');
+        assert.equal(await page.locator('#orders').isVisible(), false);
+        await page.click('#tactics');
+        await seek(match.tactics.end + 10);
+        assert.equal(await page.locator('#orders').isVisible(), false);
+        assert.equal(await page.locator('#speed').textContent(), '1×');
         await page.click('#damage');
         assert.equal(await page.locator('#speed').textContent(), '0.5×');
         await page.click('#pause');
-        await page.locator('#progress').evaluate((input, t) => {
-          input.value = t;
-          input.dispatchEvent(new Event('input'));
-          input.dispatchEvent(new Event('change'));
-        }, match.damage.tick);
+        await seek(match.damage.tick);
         assert.match(await page.locator('#subject').textContent(), /失能/);
         await page.keyboard.press('ArrowLeft');
         assert.match(await page.locator('#subject').textContent(), /交火/);

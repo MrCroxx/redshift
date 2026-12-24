@@ -475,7 +475,7 @@ export function renderer(canvas, land) {
         1,
       )
         .normalize()
-        .applyAxisAngle(new V(0, 1, 0), (focus.mine ?? 0) * 1.44)
+        .applyAxisAngle(new V(0, 1, 0), focus.orbit ?? 0)
         .multiplyScalar(52),
     );
     cam.lookAt(target);
@@ -555,5 +555,11 @@ export function renderer(canvas, land) {
       return [v.x, v.z];
     });
   }
-  return { present, draw, reset, project, footprint };
+  // Use the rendered pose between simulation steps, including local avoidance.
+  function actorPoint(id) {
+    const p = actors.get(id)?.root.position;
+    return p && project(p.x, p.z, p.y + 0.04);
+  }
+  const groundPoint = (x, y) => project(x, y, height(x, y) + 0.04);
+  return { present, draw, reset, project, footprint, actorPoint, groundPoint };
 }

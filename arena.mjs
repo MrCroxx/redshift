@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { engine, HZ, INTERVAL } from './engine.js';
 import { writeTimestampedHtml } from './html-export.mjs';
+import { findCooperation } from './tactics-replay.mjs';
 
 const baseline = fileURLToPath(new URL('./agents/baseline.mjs', import.meta.url));
 const template = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -56,7 +57,8 @@ let replies = [[], []];
 try {
   for (let t = 0; t < 2; t++) agents.push(connect(args[t], t));
   let frame = game.state();
-  let firstShot, firstVolley, damage, repair, mining;
+  let firstShot, firstVolley, damage, repair, mining, tactics;
+  const cooperation = findCooperation();
   const runs = new Map();
   const disabled = new Map(),
     mechanics = new Map();
@@ -67,6 +69,7 @@ try {
     const turn = game.resolve(frame, commands);
     replies = turn.replies;
     if (turn.accepted.length) orders.push([frame.tick, turn.accepted]);
+    tactics ??= cooperation(frame, turn.accepted);
     for (const [, cmd] of turn.accepted) if (cmd.op === 'repair') mechanics.set(cmd.target, cmd.id);
     for (let n = 0; n < INTERVAL && frame.result < 0; n++) {
       const previous = frame;
@@ -133,6 +136,7 @@ try {
     damage,
     repair,
     mining,
+    tactics,
     names: agents.map((a) => a.name),
     orders,
     result: frame.result,
@@ -140,7 +144,8 @@ try {
     kills: frame.kills,
   };
   const cue = process.env.REPLAY_CUE || 'combat';
-  if (!['combat', 'mining', 'repair', 'damage'].includes(cue)) throw Error('Unknown replay cue: ' + cue);
+  if (!['combat', 'mining', 'repair', 'damage', 'tactics'].includes(cue))
+    throw Error('Unknown replay cue: ' + cue);
   const page = share && log[cue] ? template.replace('<main>', '<main data-cue="' + cue + '">') : template;
   const output = writeTimestampedHtml(
     process.env.REPLAY || (share ? 'Redshift' : 'match'),

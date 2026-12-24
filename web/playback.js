@@ -1,5 +1,5 @@
 import { INTERVAL } from '../engine.js';
-import { policy } from '../agents/policy.js';
+import { createPolicy } from '../agents/policy.js';
 
 // Shots use the centres at the start of the tick. Resolve them before anything
 // moves, dies or switches targets. Do not add replay metadata to agent views.
@@ -40,7 +40,7 @@ function waypoints(before, frame, after) {
 // The HUD and both team views stay on the presented tick at the near end.
 export function playback(game, log) {
   const orders = log && new Map(log.orders);
-  const styles = ['foundry', 'vanguard'];
+  let controllers;
   const queue = [],
     past = [];
   function append(previous) {
@@ -52,7 +52,7 @@ export function playback(game, log) {
           ? orders.get(frame.tick) || []
           : game.resolve(
               frame,
-              styles.map((s, t) => policy(views[t], s)),
+              controllers.map((decide, t) => decide(views[t])),
             ).accepted;
         for (const [team, cmd] of commands) {
           if (orders && game.apply(team, cmd) !== 'ok') continue;
@@ -95,6 +95,7 @@ export function playback(game, log) {
   }
   function reset() {
     game.reset();
+    if (!orders) controllers = [createPolicy('foundry'), createPolicy('vanguard')];
     past.length = 0;
     queue.length = 0;
     return advance();

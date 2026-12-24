@@ -1,0 +1,293 @@
+import { bearing, combat, dist, gap, large, radius, range, segmentDistance, step } from './field.js';
+
+const angles = [0, 0.5, -0.5, 1, -1, 1.42, -1.42];
+const ready = (u) => !u.silent && !u.deploy && u.cd <= 10;
+const armor = { hq: 3, factory: 2, turret: 2, tank: 3, truck: 1, guard: 0, drone: 0 };
+const priority = { tank: 11, guard: 8, turret: 9, truck: 5, hq: 4, factory: 2, drone: 2 };
+const expectedHit = (u, e) => (u.kind === 'guard' ? 8 - armor[e.kind] : 34 - Math.max(0, armor[e.kind] - 2));
+const harm = (u) => (u.siege ? 56 : { tank: 33, guard: 7, turret: 16, hq: 10 }[u.kind] || 0);
+
+export function tactics(view, field, states, force, home, order) {
+  const { own, enemies, tick } = view;
+  const guns = enemies.filter((e) => !e.down && range(e));
+  const friendly = own.filter(combat);
+  const active = force.filter((u) => !u.deploy && !u.siege && !u.silent);
+  const available = new Set(active);
+  const mem = (u) => states.get(u.id);
+  const nearest = (u, targets) => targets.reduce((a, b) => (!a || dist(u, b) < dist(u, a) ? b : a), null);
+  const reachable = new Map(active.map((u) => [u, enemies.filter((e) => field.inRange(u, e))]));
+  function move(u, p, intent, assist) {
+    order(u, 'move', { x: p.x, y: p.y, intent, ...(assist && { assist: assist.id }) });
+    field.reserved.set(u.id, p);
+    available.delete(u);
+    mem(u).moving = intent;
+  }
+  const exposure = (p) => guns.reduce((value, e) => value + (field.inRange(e, p, e, 0.4) ? harm(e) : 0), 0);
+  // Shift the blocker sideways to a separate patch of ground. Never ask
+  // both units to dodge each other, or send the screening unit into more fire.
+  function shoulder(blocker, from, to, urgent) {
+    if (!available.has(blocker)) return;
+    const m = mem(blocker);
+    if (m.yieldUntil > tick || m.fallUntil > tick) return;
+    const targets = reachable.get(blocker);
+    const vulnerable = m.loss && blocker.hp < blocker.max * 0.5;
+    const nearShot = targets.length && blocker.kind === 'tank' && blocker.cd < 7;
+    if (!urgent && mem(from).stuck < 3 && (vulnerable || nearShot)) return;
+    const a = bearing(from, to),
+      baseRisk = exposure(blocker);
+    let best,
+      score = Infinity;
+    const offsets = mem(from).stuck >= 3 ? [0, 0.42, -0.42, 0.96, -0.96] : [0, 0.42, -0.42];
+    for (const side of [-1, 1])
+      for (const offset of offsets)
+        for (const d of [0.76, 1.45, 2.05]) {
+          const p = step(blocker, a + (side * Math.PI) / 2 + offset, d);
+          if (segmentDistance(from, to, p) < radius(from) + radius(blocker) + 0.15) continue;
+          if (field.lane(blocker, p)?.length !== 0) continue;
+          const risk = exposure(p);
+          if (risk > baseRisk + 4) continue;
+          const covers = targets.some((e) => field.inRange(blocker, e, p));
+          if (!urgent && targets.length && !covers) continue;
+          const cost = Math.abs(1.32 - d) + (covers ? -1 : 0) + risk * 0.06 + Math.abs(offset);
+          if (cost < score) {
+            score = cost;
+            best = p;
+          }
+        }
+    return best;
+  }
+  function yieldLane(u, p, forUnit) {
+    move(u, p, 'yield', forUnit);
+    mem(u).yieldUntil = tick + 40;
+  }
+
+  function withdraw() {
+    // Withdraw the most endangered units first. A single hit on a healthy
+    // vehicle is rarely worth sacrificing its next volley. A unit exposed to
+    // several weapons needs room *before* its last hit point disappears.
+    const hurt = active
+      .filter((u) => {
+        const m = mem(u);
+        if (m.loss) return true;
+        // A pursuer may have caught up before the next shot. Replan only
+        // when the current position and the previous exit are both lethal.
+        if (m.coverUntil <= tick || u.hp > u.max * 0.27 || exposure(u) < u.hp) return false;
+        return u.order !== 'move' || exposure({ x: u.gx, y: u.gy }) >= u.hp;
+      })
+      .sort((a, b) => a.hp / a.max - b.hp / b.max);
+    for (const u of hurt) {
+      if (!available.has(u)) continue;
+      const m = mem(u),
+        pressure = guns.filter((e) => field.inRange(e, u, e, 0.45));
+      const burst = pressure.reduce((n, e) => n + harm(e), 0);
+      // Leave the line only when a second burst may be lethal or reserves
+      // can take over. Isolated units keep firing through chip damage.
+      const supported = friendly.some(
+        (v) => v !== u && v.hp / v.max > 0.55 && dist(u, v) < 6 && !(mem(v)?.fallUntil > tick),
+      );
+      const urgent = u.hp <= Math.max(burst, m.loss) * 1.12 || u.hp <= u.max * 0.27;
+      if (!urgent && (u.hp > u.max * 0.48 || !supported || m.loss < 0.08 * u.max)) continue;
+      if (!urgent && m.coverUntil > tick) continue;
+      if (m.loss && m.fallUntil > tick && u.order === 'move' && m.moved > 0.65) continue;
+      const finish = reachable.get(u).some((e) => !e.down && range(e) && e.hp <= expectedHit(u, e));
+      if (u.cd === 0 && finish && pressure.length === 1) continue;
+      const threat = nearest(u, pressure.length ? pressure : guns);
+      const dir = threat ? bearing(threat, u) : bearing(u, home);
+      let best,
+        score = -Infinity;
+      const initial = exposure(u);
+      // Against a wall, try a tangent along the tile edge before giving up.
+      // Last resort: a short step into space vacated by a covering ally.
+      for (const mode of ['retreat', 'wall', 'tight']) {
+        if (mode !== 'retreat' && (best || !urgent)) break;
+        const tight = mode === 'tight';
+        const headings = mode === 'wall' ? [0, Math.PI / 2, Math.PI, -Math.PI / 2] : angles;
+        for (const delta of headings)
+          for (const d of tight ? [1.35] : [2.1, 3.2, 4.15]) {
+            const p = step(u, mode === 'wall' ? delta : dir + delta, d);
+            if (mode === 'wall' && threat && dist(threat, p) <= dist(threat, u)) continue;
+            const lane = field.lane(u, p, tight);
+            if (!lane || lane.length > 1) continue;
+            const blocker = lane[0];
+            if (blocker && mem(blocker)?.loss) continue;
+            const room = blocker && shoulder(blocker, u, p, true);
+            if (blocker && !room) continue;
+            const risk = exposure(p);
+            if (risk > initial || (risk === initial && (!m.loss || mode !== 'retreat'))) continue;
+            const allies = friendly.filter((v) => v !== u && dist(field.at(v), p) < 4.8);
+            const safety = threat ? Math.min(3.8, dist(threat, p) - dist(threat, u)) : 0;
+            const value =
+              (initial - risk) * 0.22 +
+              safety +
+              Math.min(2, allies.length) * 0.9 +
+              (dist(u, home) - dist(p, home)) * 0.35 -
+              d * 0.62 -
+              (blocker ? 0.85 : 0);
+            if (value > score) {
+              best = { p, blocker, room };
+              score = value;
+            }
+          }
+      }
+      if (!best) continue;
+      if (best.blocker) yieldLane(best.blocker, best.room, u);
+      move(u, best.p, 'withdraw');
+      m.fallUntil = tick + 20;
+      // A second retreat in quick succession signals an unsafe re-entry.
+      // Hold a little longer but keep firing from the new position.
+      m.coverUntil = tick + (m.coverUntil && tick < m.coverUntil + 20 ? 50 : 30);
+    }
+    for (const u of active) {
+      if (!available.has(u)) continue;
+      const m = mem(u);
+      if ((m.fallUntil > tick || m.yieldUntil >= tick + 30) && u.order === 'move' && m.moved > 0.55) {
+        field.reserved.set(u.id, { x: u.gx, y: u.gy });
+        available.delete(u);
+      }
+    }
+  }
+  function artillery() {
+    // Use a screened tank for indirect fire when its normal weapon cannot
+    // reach. Release it when the spotter loses sight or enemies rush inside.
+    const emplaced = friendly.filter((v) => v.siege || v.deploy);
+    for (const u of force.filter((u) => u.kind === 'tank' && !u.deploy)) {
+      const m = mem(u),
+        targets = enemies.filter((e) => !e.down && e.kind !== 'drone' && gap(u, e) <= 9.5);
+      const close = guns.some((e) => dist(u, e) < 4.6 && field.inRange(e, u, e, 1));
+      const unsafe = targets.some(
+        (e) => gap(u, e) >= 2.5 && own.some((v) => v.id !== u.id && v.kind !== 'drone' && dist(v, e) < 1.85),
+      );
+      if (u.siege) {
+        if (targets.length) m.spotted = tick;
+        if (close || unsafe || tick - m.spotted >= 25) {
+          order(u, 'deploy', { intent: 'pack' });
+          m.packed = tick;
+        }
+        continue;
+      }
+      if (!available.has(u) || m.coverUntil > tick || tick - m.packed < 80 || u.cd > 4) continue;
+      if (m.loss || unsafe || close || reachable.get(u).some((e) => !e.down && range(e))) continue;
+      if (emplaced.some((v) => dist(u, v) < 7)) continue;
+      const siege = targets.some(
+        (e) =>
+          gap(u, e) >= 3.5 &&
+          (large(e) ||
+            (e.kind !== 'truck' &&
+              e.kind !== 'drone' &&
+              friendly.some(
+                (v) =>
+                  v !== u && dist(v, e) < dist(u, e) - 1.2 && dist(u, v) < 6.6 && !(mem(v)?.fallUntil > tick),
+              ))),
+      );
+      if (!siege) continue;
+      m.spotted = tick + 35;
+      order(u, 'deploy', { intent: 'siege' });
+      emplaced.push(u);
+      available.delete(u);
+    }
+  }
+  function clearTraffic() {
+    // Low progress alone is not a traffic jam. Exclude units delivering fire,
+    // reloading on target or about to reach their goal. Prefer a healthy screen
+    // that can keep its firing arc; otherwise route the rear unit around it.
+    for (const u of active) {
+      const m = mem(u);
+      if (!available.has(u) || !m.stuck || reachable.get(u).length || m.yieldUntil > tick) continue;
+      const goal = { x: u.gx, y: u.gy },
+        dir = u.face;
+      const front = step(u, dir, 2.55);
+      const blocked = m.stuck >= 3 && m.moved < 0.2;
+      const blocker = nearest(
+        u,
+        own.filter(
+          (v) =>
+            v !== u &&
+            (combat(v) || (blocked && radius(v))) &&
+            dist(v, u) < radius(u) + radius(v) + 0.9 &&
+            dist(front, v) < (blocked ? 2.76 : 2.43) &&
+            segmentDistance(u, front, v) < radius(u) + radius(v) + 0.23,
+        ),
+      );
+      if (!blocker) continue;
+      const room = shoulder(blocker, u, front, false);
+      if (room) {
+        yieldLane(blocker, room, u);
+        available.delete(u);
+        continue;
+      }
+      let best,
+        score = -Infinity;
+      for (const side of [-1, 1])
+        for (const offset of [0.76, 1.16, 1.58, 1.91, 2.36])
+          for (const d of [2.08, 1.21]) {
+            const p = step(u, dir + side * offset, d);
+            if (field.lane(u, p)?.length !== 0) continue;
+            const value =
+              dist(u, goal) -
+              dist(p, goal) +
+              d * 0.48 -
+              0.12 * exposure(p) +
+              (guns.some((e) => field.inRange(u, e, p)) ? 2 : 0);
+            if (value > score) {
+              best = p;
+              score = value;
+            }
+          }
+      // A unit pinned between an anchored gun and a ridge may have to
+      // back out of a pocket before the normal pathfinder can turn it.
+      if (blocked && !best) {
+        for (let i = 0; i < 24; i++) {
+          const p = step(u, dir + (i * Math.PI) / 12, 1.35);
+          if (field.lane(u, p)?.length !== 0) continue;
+          const value = dist(u, goal) - dist(p, goal) - 0.12 * exposure(p);
+          if (value > score) {
+            best = p;
+            score = value;
+          }
+        }
+      }
+      if (best) {
+        move(u, best, 'bypass');
+        m.yieldUntil = tick + 30;
+      }
+    }
+  }
+  function focusFire() {
+    // Allocate only ready shots. Count expected damage so a whole platoon
+    // doesn't all spend its next round finishing one badly damaged guard.
+    const assigned = new Map();
+    for (const u of [...available].sort((a, b) => a.cd - b.cd || a.id - b.id)) {
+      const m = mem(u);
+      const list = reachable.get(u);
+      if (!list.length) continue;
+      let target,
+        score = -Infinity;
+      for (const e of list) {
+        const remaining = e.hp - (assigned.get(e.id) || 0);
+        const value =
+          (e.down ? -12 : priority[e.kind]) +
+          (remaining <= 0 ? -30 : remaining <= expectedHit(u, e) ? 8 : 5 * (1 - remaining / e.max)) -
+          gap(u, e) * 0.45 +
+          (m.focus === e.id ? 0.5 : 0);
+        if (value > score) {
+          score = value;
+          target = e;
+        }
+      }
+      if (ready(u)) {
+        assigned.set(target.id, (assigned.get(target.id) || 0) + expectedHit(u, target));
+        if (u.order !== 'focus' || m.focus !== target.id) order(u, 'focus', { target: target.id });
+        m.focus = target.id;
+      } else if (u.order === 'move' && m.moving !== 'withdraw') order(u, 'stop');
+      available.delete(u);
+    }
+  }
+
+  // Each phase reserves the units it has ordered. Route decisions cannot
+  // cancel a retreat or a safe shot made earlier in the same decision.
+  withdraw();
+  artillery();
+  clearTraffic();
+  focusFire();
+  return available;
+}

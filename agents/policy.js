@@ -1,66 +1,247 @@
-// Two public baseline policies. No access to the engine or to the other process.
-export function policy({ team, tick, own, enemies, contacts, materials, precision }, style) {
-  const heavy = style === 'foundry',
-    out = [];
-  const send = (u, op, args = {}) => out.push({ id: u.id, op, ...args });
-  const of = (k) => own.filter((u) => u.kind === k);
-  const base = of('hq')[0],
-    trucks = of('truck'),
-    factories = of('factory');
-  const dest = team ? { x: 6, y: 17 } : { x: 41, y: 12 };
-  const force = own.filter((u) => ['tank', 'guard'].includes(u.kind) && !u.down);
-  const push = heavy ? 240 : 110;
-  const danger = enemies.some((e) => Math.hypot(e.x - base.x, e.y - base.y) < 9);
-  if (!base.queue.length && trucks.length < 2) send(base, 'train', { kind: 'truck' });
-  for (const f of factories)
-    if (!f.build && f.queue.length === 0) {
-      const tank =
-        precision >= 5 &&
-        materials >= 90 &&
-        (heavy ? of('tank').length <= of('guard').length : of('guard').length > of('tank').length * 2);
-      if (tank || materials >= 45) send(f, 'train', { kind: tank ? 'tank' : 'guard' });
+import { bearing, combat, dist, field, radius, range, step } from './field.js';
+import { tactics } from './tactics.js';
+
+function remember(force, prior) {
+  const states = new Map();
+  for (const u of force) {
+    const m = prior.get(u.id) || { stuck: 0, fallUntil: 0, coverUntil: 0, yieldUntil: 0, packed: -Infinity };
+    const before = m.previous;
+    m.loss = before ? Math.max(0, before.hp - u.hp) : 0;
+    m.moved = before ? dist(u, before) : 0;
+    const stalled =
+      before &&
+      m.moved < 0.75 &&
+      ['move', 'push', 'focus'].includes(u.order) &&
+      u.cd === 0 &&
+      before.cd <= 10 &&
+      dist(u, { x: u.gx, y: u.gy }) > 1.15;
+    m.stuck = stalled ? m.stuck + 1 : 0;
+    m.previous = u;
+    states.set(u.id, m);
+  }
+
+  return states;
+}
+
+// Each controller belongs to one team in one game. Only the observation
+// stream crosses this boundary, both in the browser and in a JSONL process.
+export function createPolicy(style, { micro = true } = {}) {
+  const heavy = style === 'foundry';
+  let map, costs, states, raiders, attack, evacuating;
+  function support(view, board, threats, mirror, send) {
+    const { own, enemies, tick } = view;
+    const of = (kind) => own.filter((u) => u.kind === kind);
+    const home = of('hq')[0],
+      trucks = of('truck'),
+      factories = of('factory');
+    // Deduct purchases locally before assigning the remaining budget. A truck being sent to a wreck
+    // competes with the production queue for the same stock of materials.
+    let { materials, precision } = view;
+    let capacity =
+      55 - own.reduce((n, u) => n + u.queue.length + Number(!!radius(u) || u.kind === 'drone'), 0);
+    function buy(u, kind) {
+      const [m, p] = costs[kind];
+      if (materials < m || precision < p || capacity <= 0) return false;
+      send(u, 'train', { kind });
+      materials -= m;
+      precision -= p;
+      capacity--;
+      return true;
     }
-  if (!factories.length) send(base, 'build', { kind: 'factory', x: base.x, y: base.y + (team ? -4 : 4) });
-  // Vanguard broadcasts a false heavy contact on the opposite flank.
-  for (const d of of('drone')) {
-    const mirror = (x, y) => (team ? { x: 47 - x, y: 29 - y } : { x, y });
-    if (tick === 0) send(d, 'move', heavy ? mirror(13, 13) : mirror(30, 5));
-    if (!heavy && tick === 70) send(d, 'mimic');
-    const echo = contacts.find(
-      (c) => c.at === tick && c.channel === 'ground' && Math.hypot(c.x - d.x, c.y - d.y) < 14,
+    if (!factories.length && materials >= costs.factory[0] && precision >= costs.factory[1]) {
+      const site = mirror(6, 21);
+      const occupied = [...own, ...enemies].some(
+        (u) => radius(u) && Math.max(Math.abs(site.x - u.x), Math.abs(site.y - u.y)) < 1.5 + radius(u),
+      );
+      if (!occupied && board.clear(site, site, 1.49)) {
+        send(home, 'build', { kind: 'factory', ...site });
+        materials -= costs.factory[0];
+        precision -= costs.factory[1];
+      }
+    }
+    const canMine = view.deposits.some((d) => d.remaining !== 0);
+    if (
+      canMine &&
+      !home.queue.length &&
+      trucks.length < 2 &&
+      (!trucks.length || factories.length || materials >= costs.truck[0] + costs.factory[0])
+    ) {
+      const enqueued = buy(home, 'truck');
+      // Passive income reaches the cost of a guard before it reaches the
+      // cost of a truck. When safe, break that loop after losing all miners.
+      if (!enqueued && !trucks.length && !threats.length) return;
+    }
+    for (const id of evacuating.keys()) if (!trucks.some((u) => u.id === id)) evacuating.delete(id);
+    // An empty truck cannot shoot back. Preserve loaded deliveries and
+    // interrupted repair kits, and resume work only once the raid has passed.
+    for (const u of trucks) {
+      const exposed = threats.some((e) => board.inRange(e, u, e, 1.2));
+      if (exposed && u.order === 'mine' && !u.cargo && dist(home, u) > 3.5) {
+        const p = step(home, bearing(home, u), 3.05);
+        send(u, 'move', { ...p, intent: 'evacuate' });
+        evacuating.set(u.id, tick + 30);
+      } else if (evacuating.has(u.id) && tick >= evacuating.get(u.id)) {
+        if (exposed && tick - evacuating.get(u.id) < 40) continue;
+        send(u, 'mine');
+        evacuating.delete(u.id);
+      }
+    }
+    if (!trucks.some((u) => u.order === 'repair')) {
+      let job,
+        best = Infinity;
+      for (const wreck of of('tank').filter((v) => v.down && dist(home, v) < 13)) {
+        if (enemies.some((e) => !e.down && range(e) && dist(e, wreck) < range(e) - 0.6)) continue;
+        for (const u of trucks) {
+          if (evacuating.has(u.id) || u.order !== 'mine' || (!u.kit && materials < 24)) continue;
+          const value = dist(u, wreck) + (u.cargo ? 1.7 : 0) - (u.kit ? 3 : 0);
+          if (value < best) {
+            job = { u, wreck };
+            best = value;
+          }
+        }
+      }
+      if (job) {
+        send(job.u, 'repair', { target: job.wreck.id });
+        if (!job.u.kit) materials -= 24;
+      }
+    }
+    const tanks = of('tank'),
+      guards = of('guard').length;
+    // After losing the last gun, the cheaper guard can otherwise consume
+    // each new delivery forever. Keep a screen and save for replacement armour.
+    const replaceArmour =
+      guards > 0 &&
+      !threats.length &&
+      precision >= costs.tank[1] &&
+      !tanks.some((u) => !u.down) &&
+      !factories.some((f) => f.queue.includes('tank'));
+    for (const f of factories)
+      if (!f.build && !f.queue.length) {
+        if (replaceArmour) {
+          buy(f, 'tank');
+          break;
+        }
+        const tank = heavy ? tanks.length <= guards : guards > tanks.length * 2;
+        if (!tank || !buy(f, 'tank')) buy(f, 'guard');
+      }
+  }
+
+  function scout({ own, team, tick, contacts, enemies }, board, mirror, send) {
+    const of = (kind) => own.filter((u) => u.kind === kind);
+    // Direct scouts to uncertain contacts. Only a sighting permits focus fire.
+    for (const d of of('drone')) {
+      if (tick === 0) send(d, 'move', heavy ? mirror(13, 13) : mirror(30, 5));
+      if (!heavy && tick === 70) send(d, 'mimic');
+      const echo = contacts.find((c) => c.at === tick && c.channel === 'ground' && dist(c, d) < 14);
+      if (heavy && echo && !d.recovery) send(d, 'scan');
+      const vehicle = contacts.find((c) => c.at === tick && c.channel === 'scan' && c.band === 'vehicle');
+      if (heavy && vehicle) send(d, 'move', { x: vehicle.x, y: vehicle.y });
+    }
+    const flank = own.filter((u) => combat(u) && raiders.has(u.id));
+    const ambush =
+      tick >= 200 ||
+      (tick >= 110 &&
+        flank.some(
+          (u) =>
+            states.get(u.id).loss > 0 ||
+            enemies.some((e) => (e.kind === 'truck' || e.kind === 'factory') && board.inRange(u, e)),
+        ));
+    for (const [i, u] of flank.entries()) {
+      const via = (x, y) => (team ? { x, y } : { x: map.width - 1 - x, y: map.height - 1 - y });
+      if (tick === 0) send(u, 'move', via(25 - 1.85 * i, 4.55 + 0.96 * i));
+      if (tick === 90) {
+        send(u, 'silent');
+        send(u, 'move', via(7, 7 + 1.59 * i));
+      }
+      if (ambush) {
+        if (u.silent) send(u, 'normal');
+        send(u, 'push', via(4, 10));
+        raiders.delete(u.id);
+      }
+    }
+  }
+
+  return function decide(view) {
+    const { team, tick, own, enemies } = view;
+    const of = (kind) => own.filter((u) => u.kind === kind);
+    const home = of('hq')[0];
+    if (!home) return [];
+    if (tick === 0) {
+      map = view.map;
+      costs = view.costs;
+      states = new Map();
+      evacuating = new Map();
+      raiders = new Set(
+        heavy
+          ? []
+          : of('tank')
+              .slice(0, 2)
+              .map((u) => u.id),
+      );
+      attack = false;
+    }
+    const board = field(map, view);
+    const mirror = (x, y) => (team ? { x: map.width - 1 - x, y: map.height - 1 - y } : { x, y });
+    const [x, y] = map.bases[1 - team],
+      enemyHQ = { x, y };
+    const out = [];
+    const send = (u, op, args = {}) => out.push({ id: u.id, op, ...args });
+    const force = own.filter(combat),
+      trucks = of('truck'),
+      factories = of('factory');
+    states = remember(force, states);
+
+    // Limit the response to the nearest defenders needed for this raid.
+    const assets = [...factories, ...trucks].filter((v) => dist(home, v) < 12);
+    const threats = enemies.filter(
+      (e) => combat(e) && (dist(home, e) < 11 || assets.some((v) => dist(v, e) < 7.5)),
     );
-    if (heavy && echo && !d.recovery) send(d, 'scan');
-    const vehicle = contacts.find((c) => c.at === tick && c.channel === 'scan' && c.band === 'vehicle');
-    if (heavy && vehicle) send(d, 'move', { x: vehicle.x, y: vehicle.y });
-  }
-  // Commit two starting vehicles to a back road. No hidden enemy lookups.
-  const flank =
-    !heavy && tick <= 200
-      ? of('tank')
-          .filter((u) => !u.down)
-          .slice(0, 2)
-      : [];
-  for (const [i, u] of flank.entries()) {
-    const via = (x, y) => (team ? { x, y } : { x: 47 - x, y: 29 - y });
-    if (tick === 0) send(u, 'move', via(25 - 1.85 * i, 4.55 + 0.96 * i));
-    if (tick === 90) {
-      send(u, 'silent');
-      send(u, 'move', via(7, 7 + 1.59 * i));
+    const army = force.filter((u) => !raiders.has(u.id));
+    const closest = (u) => Math.min(...threats.map((e) => dist(u, e)));
+    const defense = new Set(
+      threats.length
+        ? army
+            .filter((u) => closest(u) < 14)
+            .sort((a, b) => closest(a) - closest(b))
+            .slice(0, threats.length + 2)
+        : [],
+    );
+    if (!attack && (tick >= (heavy ? 240 : 110) || threats.length)) attack = true;
+
+    support(view, board, threats, mirror, send);
+    scout(view, board, mirror, send);
+
+    // For controlled scrimmages, leave the same opening, production and
+    // front assignment intact while delegating all combat to the engine.
+    const available = micro ? tactics(view, board, states, army, home, send) : army;
+    for (const u of available) {
+      const m = states.get(u.id);
+      if (m.coverUntil > tick) {
+        if (u.order !== 'idle' && u.order !== 'move') send(u, 'stop');
+        continue;
+      }
+      if (!attack) continue;
+      const defend = defense.has(u);
+      const objective = defend ? threats.reduce((a, b) => (dist(u, a) <= dist(u, b) ? a : b)) : enemyHQ;
+      // Attack a frontage instead of assigning every unit to the same
+      // blocked HQ centre. Existing orders survive small shifts of the line.
+      const angle = bearing(objective, home);
+      const offset = ((u.id % 5) - 2) * 0.29;
+      let goal = defend
+        ? { x: objective.x, y: objective.y }
+        : step(objective, angle + offset, u.kind === 'tank' ? 4.9 : 3.6);
+      if (!board.clear(goal, goal, radius(u))) goal = { x: objective.x, y: objective.y };
+      if (
+        u.order === 'push' &&
+        m.defend === defend &&
+        dist(goal, { x: u.gx, y: u.gy }) < (defend ? 2.5 : 0.6)
+      )
+        continue;
+      if (u.order === 'move' && m.moving === 'bypass' && m.moved > 0.8 && m.yieldUntil >= tick + 20) continue;
+      if (u.order === 'idle' && dist(goal, u) < 0.4) continue;
+      send(u, 'push', goal);
+      m.defend = defend;
     }
-    if (tick === 200) {
-      send(u, 'normal');
-      send(u, 'push', via(4, 10));
-    }
-  }
-  const wreck = of('tank').find((u) => u.down && Math.hypot(u.x - base.x, u.y - base.y) < 10);
-  if (wreck && trucks.length && !trucks.some((u) => u.order === 'repair'))
-    send(trucks[0], 'repair', { target: wreck.id });
-  if (tick >= push && !danger) {
-    for (const u of force) if (!flank.includes(u) && u.order === 'idle' && !u.siege) send(u, 'push', dest);
-  }
-  if (danger)
-    for (const u of force)
-      if (!flank.includes(u) && u.order === 'idle')
-        send(u, 'push', { x: base.x + (team ? -4 : 4), y: base.y });
-  return out;
+    return out.slice(0, 64);
+  };
 }

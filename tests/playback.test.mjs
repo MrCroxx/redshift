@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { engine, INTERVAL } from '../engine.js';
-import { policy } from '../agents/policy.js';
+import { createPolicy } from '../agents/policy.js';
 import { advanceMotion, arc, sampleMotion } from '../web/kinematics.js';
 import { playback } from '../web/playback.js';
 import { model } from '../web/models.js';
@@ -27,6 +27,7 @@ function vehicle() {
 test('presentation buffer never advances team intel, end state or orders at the visible tick', () => {
   const game = engine(bytes),
     tape = playback(engine(bytes));
+  const controllers = [createPolicy('foundry'), createPolicy('vanguard')];
   const orders = [];
   let item = tape.reset(),
     count = 0;
@@ -59,7 +60,7 @@ test('presentation buffer never advances team intel, end state or orders at the 
     if (frame.tick % INTERVAL === 0) {
       const { accepted } = game.resolve(
         frame,
-        ['foundry', 'vanguard'].map((style, t) => policy(game.observe(t, frame), style)),
+        controllers.map((decide, t) => decide(game.observe(t, frame))),
       );
       if (accepted.length) orders.push([frame.tick, accepted]);
     }

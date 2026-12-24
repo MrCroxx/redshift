@@ -15,16 +15,18 @@
 | 回放操作 | 效果 |
 | --- | --- |
 | 看交火 / 从头看 | 跳到第一次直射车齐射前一秒，或返回开局。没有齐射时使用第一次开火。 |
+| 看配合 | 半速看一次受击后撤和友军让路。默认对局的橙方 32 号警戒班从 43 耐久降到 11，38 秒开始后撤，39 秒 10 号直射车侧移。虚线箭头指向下令时的目标，圆环跟随实际位置。 |
 | 特写 / 自动镜头 / 全图 | 跟拍交火、自动选取战场焦点或俯瞰全图。自动镜头会跟拍车间和基地的倒塌。 |
 | 采矿 | 全知视角跟拍一辆车出发、切削、转向、卸货。默认对局跟拍橙方 3 号车，在 7.9 秒交付首车材料。 |
-| 看战损 | 全知视角下半速跟拍一次失能和击毁。默认对局中，蓝方 21 号车在 30.6 秒失能，32.2 秒解体。 |
-| 抢修 | 全知视角下跟拍一次成功抢修。默认对局中橙方 9 号车在 62.1 秒恢复。采矿、战损、抢修按钮只在录到对应事件时出现。 |
+| 看战损 | 全知视角下半速跟拍一次失能和击毁。默认对局中，蓝方 19 号车在 50.1 秒失能，52 秒解体。 |
+| 抢修 | 全知视角下跟拍一次成功抢修。默认对局中橙方 29 号车在 96.7 秒恢复。配合、采矿、战损、抢修按钮仅在全知回放录到对应事件时出现。 |
 | 时间轴 / 左右键 | 拖动后暂停。左右键每次移动 0.1 秒，按住 Shift 时每次移动 1 秒。可在特写内逐步查看。 |
 | 播放速度 | 在 0.25×、0.5×、1×、2×、4× 间循环切换。 |
 
-用 `REPLAY_CUE` 选择打开分享文件时的镜头，或给文件地址加 `#mining`、`#repair`、`#damage`、`#combat` 跳到相应片段。下面两条命令分别导出默认对局的采矿开场，以及[延后七秒推进装甲的对手](tests/fixtures/delayed.mjs)参战的抢修开场。
+用 `REPLAY_CUE` 选择打开分享文件时的镜头，或给文件地址加 `#tactics`、`#mining`、`#repair`、`#damage`、`#combat` 跳到相应片段。以下命令分别从配合、采矿和抢修切入。抢修示例使用[延后 1 秒推进装甲的对手](tests/fixtures/delayed.mjs)。
 
 ```sh
+REPLAY_CUE=tactics REPLAY=Redshift-Tactics.html node arena.mjs --share
 REPLAY_CUE=mining REPLAY=Redshift-Mining.html node arena.mjs --share
 REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --share '["node","agents/baseline.mjs","foundry"]' '["node","tests/fixtures/delayed.mjs"]'
 ```
@@ -62,6 +64,16 @@ REPLAY=demo.html node arena.mjs '["node","agents/baseline.mjs","vanguard"]' '["n
 ```
 
 把任意一方替换为例如 `'["python3","-u","my_agent.py"]'` 即可使用 Python。进程直接在本机运行，只执行自己信任的代码。参见 [进程示例](agents/baseline.mjs) 和 [策略](agents/policy.js)。
+
+## 内置 Agent 如何决策
+
+Foundry 和 Vanguard 运行确定性的规则策略。每场比赛、每支队伍各有一个 `createPolicy(style)` 实例。它每秒接收一次本方观察，记住首轮地图和己方上轮状态。两次决策间，模拟器每秒执行 10 步，负责寻路、避障、自动射击和伤害结算。两次观察间被击毁的单位来不及接到撤退指令。
+
+- [全局调度](agents/policy.js) 负责生产、补矿车、抢修和侦察。Foundry 偏重装甲，Vanguard 会派静默装甲绕后。遇袭时抽调附近兵力回防，其余部队分散推进。
+- [战术决策](agents/tactics.js) 结合掉血、可见威胁、武器冷却和友军位置决定反击或后撤。友军侧移让出退路，残血单位复查落点。后排卡住时，优先保留即将开火的炮位，让后排绕行。集火会估算已分配的伤害，架设火炮会考虑友伤范围。
+- [局部路线检查](agents/field.js) 排除会擦墙、撞矿床、穿过残骸或抢占已选落点的短距离移动。战术层只用本方观察，模糊信号可引导侦察，集火需要目视目标。
+
+内置 Agent 在部分命令上附加可选的 `intent`，让位时用 `assist` 标明受益单位。模拟器忽略这两个字段。[回放书签](tactics-replay.mjs) 会核对实际掉血、当时的阻挡、双方获准的移动指令和后续位移，再选取配合片段。自定义 Agent 无需发送这些字段。
 
 ## 标准输入输出协议
 
@@ -118,5 +130,21 @@ node arena.mjs
 `npm run build` 为观战页和两个展台导出同一时间戳的三份 HTML，同时更新固定入口 `index.html`、`showroom.html` 和 `gothic.html`，保证仓库中的链接和可复现构建。
 
 可选浏览器测试需要 Playwright 和 Chromium，生成默认对局后执行 `node tests/smoke.cjs`，它会读取最新的 `match-时间戳.html`。可用 PLAYWRIGHT 和 CHROMIUM 环境变量指定已有的模块和浏览器。
+
+### 策略对照测试
+
+[对照脚本](tests/scrimmage.mjs) 使用同一个 Wasm 内核。第一组只关闭对手的战术决策，保留相同的生产、侦察、分兵和进攻目标选择。第二组载入改动前的策略。只加载可信的本地模块。
+
+```sh
+node tests/scrimmage.mjs --macro-only
+reference_dir=$(mktemp -d)
+git show 789bff1:agents/policy.js > "$reference_dir/previous.mjs"
+node tests/scrimmage.mjs "$reference_dir/previous.mjs"
+```
+
+每组交叉匹配两种风格并换边，在双方各自的常规出击时刻起，同样暂停提交 `push` 指令 0 至 8 秒，共 72 局。第 0 组保留原始开局。所有对局使用同一张地图，结果用于回归检查，不能推算其他地图或对手上的胜率。
+
+- `critical` 每个警戒班或直射车只记首次在决策时受损且剩余耐久不高于三分之一的情况。`survived` 统计 3 秒后仍存活且未失能的单位。缺少完整后续观察的样本不计入。
+- `moving` 按秒统计持有移动、推进或集火命令的作战单位。`stalled` 估算其中前方有近距离友军、距目标超过 1.2 格、移动不足半格且未开火的样本，排除冷却、架设和失能状态。`longest` 是连续符合条件的最长秒数。地形也可能造成这样的停顿。
 
 当前原型只有一张地图和人类镜像战。浏览器默认运行确定性的脚本策略，同一组开局和策略会复现相同战局。外部 Agent 在命令行比赛，结束后可看回放。暂未接入在线直播、第三方模型服务和完整科技树。

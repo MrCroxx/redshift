@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { engine, INTERVAL, W, H } from '../engine.js';
-import { policy } from '../agents/policy.js';
+import { createPolicy } from '../agents/policy.js';
 import { playback } from '../web/playback.js';
 
 const template = readFileSync('index.html', 'utf8');
@@ -103,20 +103,32 @@ test('external two-process match replays identically at every simulation tick', 
     assert(!/<(?:script|img|link)\b[^>]*\s(?:src|href)=["'](?!data:)/i.test(share));
     const a = engine(bytes),
       b = engine(bytes);
+    const controllers = [createPolicy('foundry'), createPolicy('vanguard')];
     const entries = new Map(replay.orders);
     assert(replay.combat.tick > 0 && replay.combat.tick < replay.tick);
     assert(replay.damage.tick < replay.damage.end && replay.damage.end < replay.tick);
     assert(replay.repair.tick < replay.repair.end && replay.repair.end < replay.tick);
     assert(replay.mining.tick < replay.mining.end && replay.mining.end < replay.combat.tick);
+    const cue = replay.tactics;
+    assert(cue.tick < cue.end && cue.end < replay.tick);
+    const at = (frame, mark) => frame.units.find((u) => u.id === mark.id && u.team === cue.team);
+    const checkMove = (frame, mark, intent) => {
+      const u = at(frame, mark);
+      assert.deepEqual([u.x, u.y], [mark.x, mark.y]);
+      const [, cmd] = entries.get(frame.tick).find(([t, c]) => t === cue.team && c.id === mark.id);
+      assert.deepEqual([cmd.op, cmd.intent, cmd.x, cmd.y], ['move', intent, mark.gx, mark.gy]);
+      if (intent === 'yield') assert.equal(cmd.assist, cue.retreat.id);
+    };
     const miner = (frame) => frame.units.find((u) => u.id === replay.mining.id);
     checkFootprints(a.state(), a.land);
     for (let t = 0; t < replay.tick; t++) {
       if (t % INTERVAL === 0) {
         const f = a.state();
-        const { accepted } = a.resolve(
+        const { accepted, replies } = a.resolve(
           f,
-          ['foundry', 'vanguard'].map((s, i) => policy(a.observe(i, f), s)),
+          controllers.map((decide, i) => decide(a.observe(i, f))),
         );
+        assert(replies.flat().every((status) => status === 'ok'));
         assert.deepEqual(accepted, entries.get(t) || []);
         for (const [team, order] of entries.get(t) || []) assert.equal(b.apply(team, order), 'ok');
       }
@@ -124,6 +136,25 @@ test('external two-process match replays identically at every simulation tick', 
       a.step();
       b.step();
       const frame = a.state();
+      if (frame.tick === (cue.first?.tick ?? cue.tick) - INTERVAL) {
+        assert.equal(at(frame, cue.retreat).hp, cue.before);
+      }
+      if (frame.tick === cue.first?.tick) checkMove(frame, cue.first, 'withdraw');
+      if (frame.tick === cue.tick) {
+        assert.equal(at(frame, cue.retreat).hp, cue.hp);
+        assert(cue.hp < cue.before);
+        checkMove(frame, cue.retreat, 'withdraw');
+        checkMove(frame, cue.helper, 'yield');
+      }
+      if (frame.tick === cue.end) {
+        for (const mark of [cue.retreat, cue.helper]) {
+          const u = at(frame, mark);
+          assert(!u.down);
+          assert(
+            Math.hypot(mark.gx - u.x, mark.gy - u.y) < Math.hypot(mark.gx - mark.x, mark.gy - mark.y) - 0.65,
+          );
+        }
+      }
       if (frame.tick === replay.mining.tick) {
         const truck = miner(frame);
         assert.equal(truck.work, 1);
@@ -170,6 +201,19 @@ test('a real rescue is bookmarked only on recovery and the opposing observer nev
     assert.match(output, /rescue-\d{8}-\d{6}-\d{3}\.html$/);
     const log = JSON.parse(readFileSync(output, 'utf8').match(/id="record">([^<]+)/)[1]);
     const tape = playback(engine(bytes), log);
+    // This opening also produces the two-stage factory and HQ collapse.
+    const collapses = new Set();
+    for (let { frame } = tape.reset(); ; { frame } = tape.advance()) {
+      assert.equal(tape.collapse(0), undefined);
+      assert.equal(tape.collapse(1), undefined);
+      const loss = tape.collapse(-1);
+      if (loss) {
+        assert(loss.tick >= frame.tick && loss.tick <= frame.tick + 7);
+        collapses.add(loss.tick);
+      }
+      if (frame.result >= 0) break;
+    }
+    assert(collapses.size >= 2);
     const { id, team, tick, end } = log.repair;
     const target = (t) => tape.seek(t).frame.units.find((u) => u.id === id);
     assert.ok(target(tick - 1).down);

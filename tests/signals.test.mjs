@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { signals } from '../sensors.js';
 import { engine } from '../engine.js';
-import { policy } from '../agents/policy.js';
+import { createPolicy } from '../agents/policy.js';
 import { perspective } from '../web/intel.js';
 
 const bytes = Buffer.from(readFileSync('index.html', 'utf8').match(/id="core">([^<]+)/)[1], 'base64');
@@ -65,6 +65,7 @@ test('scan and mimic share a cooldown, silent troops cannot fire or deploy, rese
 });
 test('spectator and agent agree at the three bookmarked decisions, without hidden shots or units', () => {
   const g = engine(bytes);
+  const controllers = [createPolicy('foundry'), createPolicy('vanguard')];
   for (let i = 0; i <= 110; i++) {
     if (i % 10 === 0) {
       const f = g.state(),
@@ -103,7 +104,7 @@ test('spectator and agent agree at the three bookmarked decisions, without hidde
       }
       g.resolve(
         f,
-        views.map((v, t) => policy(v, t ? 'vanguard' : 'foundry')),
+        views.map((v, t) => controllers[t](v)),
       );
     }
     g.step();
