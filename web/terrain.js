@@ -430,5 +430,5 @@ export function terrain(scene, land, material, air, sides) {
   }
   scene.add(grates.finish(material));
   const ore = minerals(scene, land, height, material, rockMat);
-  return { height, ore, printMap };
+  return { height, ore, printMap, ground };
 }

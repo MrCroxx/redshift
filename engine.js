@@ -63,14 +63,14 @@ export function tileSight(game, u, p) {
     ? base
     : high
       ? base + (u.build ? 0 : 2.5)
-      : ground === 2
+      : ground === 2 && game.setup !== null
         ? Math.max(2, base - 1.75)
         : base;
   const round = Math.fround,
     x = round(u.x - p.x),
     y = round(u.y - p.y);
   const d = round(Math.sqrt(round(round(x * x) + round(y * y))));
-  const clear = flying || ground === 1 || game.terrain.clear(u, p);
+  const clear = flying || ground === 1 || game.clear(u, p);
   const seen = !u.down && !u.vacant && clear && d <= reach;
   return { seen, clear, reach, d, bonus: reach - base };
 }
@@ -93,7 +93,8 @@ export function engine(bytes, options) {
         .map(([k, v]) => [k, [v.price, v.rare, v.time]]),
     ),
   );
-  const terrain = setup ? { ...propagation(land, W), clear: (a, b) => !!w.clear(a.x, a.y, b.x, b.y) } : null;
+  const clear = (a, b) => !!w.clear(a.x, a.y, b.x, b.y);
+  const terrain = setup ? { ...propagation(land, W), clear } : null;
   function state() {
     const ptr = w.view(),
       mem = w.memory.buffer;
@@ -396,5 +397,48 @@ export function engine(bytes, options) {
     }
     return { replies, accepted };
   }
-  return { setup, catalog, terrain, land, state, observe, resolve, apply, step, reset };
+  // Only playback asks for the receipt of a completed tick. The queue
+  // metadata and event log stay out of state(), observe() and both bots.
+  function spectator() {
+    const changes = [
+      'lost',
+      'delivery',
+      'trained',
+      'built',
+      'disabled',
+      'repaired',
+      'converted',
+      'boarded',
+      'exited',
+    ];
+    const ptr = w.spectator();
+    const [n, jobs] = new Float32Array(w.memory.buffer, ptr, 2);
+    const packet = new Float32Array(w.memory.buffer, ptr + 8, n * 7 + jobs * 3);
+    const events = [],
+      lines = new Map();
+    let i = 0;
+    for (let j = 0; j < n; j++, i += 7) {
+      const [tag, team, k, id, x, y, amount] = packet.subarray(i, i + 7);
+      events.push({ type: changes[tag], team, faction: sides[team], kind: kinds[k], id, x, y, amount });
+    }
+    for (let j = 0; j < jobs; j++, i += 3) {
+      lines.set(packet[i], { duration: packet[i + 1], blocked: !!packet[i + 2] });
+    }
+    return { events, lines };
+  }
+  return {
+    setup,
+    catalog,
+    capacity: w.capacity(),
+    clear,
+    terrain,
+    land,
+    state,
+    observe,
+    resolve,
+    apply,
+    step,
+    reset,
+    spectator,
+  };
 }

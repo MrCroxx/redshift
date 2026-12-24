@@ -1,9 +1,11 @@
+import { sightLayer } from './cast/sight.js';
+import { selectionRing } from './cast/ring.js';
 import { special, buildBody, joints } from './expedition/rig.js';
 import { HZ, W, H } from '../engine.js';
 import { crown, ramStroke } from '../art/source/truck.js';
 import { emitter } from './pulse.js';
 import { mechanism } from './motion.js';
-import { advanceMotion, clamp, sampleFormation } from './kinematics.js';
+import { advanceMotion, clamp, sampleFormation, sampleMotion, ease, arc } from './kinematics.js';
 import { poseActor, muzzle } from './pose.js';
 import { debris, impact, contact, strike, weldSite, barragePath } from './damage.js';
 import { wreck } from './wreck.js';
@@ -64,7 +66,9 @@ export function renderer(canvas, land, setup) {
   scene.add(sun, sun.target, sky, rim);
   const air = weather(scene);
   const mat = materials(),
-    { height, ore, printMap } = terrain(scene, land, mat, air, setup?.factions);
+    { height, ore, printMap, ground } = terrain(scene, land, mat, air, setup?.factions);
+  const ring = selectionRing(scene, height);
+  const highlightSight = sightLayer(scene, ground);
   let birth = 0;
   const particles = plumes(scene, air.field, height, printMap, () => birth);
   const fragments = debris(scene, height, () => birth);
@@ -479,7 +483,7 @@ export function renderer(canvas, land, setup) {
     }
   }
   let observer = -1;
-  function draw(tick, ratio, tail, focus, width) {
+  function draw(tick, ratio, tail, focus, width, selected) {
     const time = (tick + ratio) / HZ + tail;
     const dt = lastTime === undefined ? 0 : Math.max(0, time - lastTime);
     lastTime = time;
@@ -508,16 +512,23 @@ export function renderer(canvas, land, setup) {
     cam.bottom = -vertical;
     const target = new V(focus.x, 0.52, focus.y),
       far = Math.min(1, Math.max(0, (width - 16) / 34));
-    cam.position.copy(target).add(
-      new V(
-        0.305 * (1 - far),
-        0.858 + far * 0.782 + clamp((time - 8.5) * 0.3, 0, 0.66) * (1 - 0.84 * focus.detail),
-        1,
-      )
-        .normalize()
-        .applyAxisAngle(new V(0, 1, 0), focus.orbit ?? 0)
-        .multiplyScalar(52),
-    );
+    const direction = focus.free
+      ? new V().setFromSphericalCoords(1, Math.PI / 2 - focus.free.pitch, focus.free.yaw)
+      : new V(
+          0.305 * (1 - far),
+          0.858 + far * 0.782 + clamp((time - 8.5) * 0.3, 0, 0.66) * (1 - 0.84 * focus.detail),
+          1,
+        )
+          .normalize()
+          .applyAxisAngle(new V(0, 1, 0), focus.orbit ?? 0);
+    if (focus.returnFrom) {
+      const { pitch, yaw, elapsed } = focus.returnFrom;
+      const t = ease(elapsed / 0.55);
+      const turn = arc(Math.atan2(direction.x, direction.z) - yaw);
+      const lift = Math.asin(direction.y) - pitch;
+      direction.setFromSphericalCoords(1, Math.PI / 2 - (pitch + t * lift), yaw + t * turn);
+    }
+    cam.position.copy(target).addScaledVector(direction, 52);
     cam.lookAt(target);
     cam.updateProjectionMatrix();
     scene.fog = new T.Fog(0x8594aa, 49 + far * 10, 73 + far * 51);
@@ -535,6 +546,7 @@ export function renderer(canvas, land, setup) {
       const a = atDetail(u, width);
       poseActor(a, ratio, height, samples.get(u.id));
     }
+    ring(actors.get(selected), width / w);
     settle(time);
     fragments.draw(time);
     particles.draw(gl, time, far);
@@ -597,6 +609,12 @@ export function renderer(canvas, land, setup) {
     });
   }
   // Use the rendered pose between simulation steps, including local avoidance.
+  function trackingPoint(id, ratio) {
+    const a = actors.get(id);
+    if (!a) return;
+    const { x, z } = sampleMotion(a.motion, ratio);
+    return { x, y: z };
+  }
   function actorPoint(id) {
     const p = actors.get(id)?.root.position;
     return p && project(p.x, p.z, p.y + 0.04);
@@ -620,6 +638,45 @@ export function renderer(canvas, land, setup) {
       y = Math.round(p.z);
     return x >= 0 && y >= 0 && x < W && y < H ? { x, y } : null;
   }
+  function orientation() {
+    const dir = cam.getWorldDirection(new V());
+    return { yaw: Math.atan2(-dir.x, -dir.z), pitch: Math.asin(-dir.y) };
+  }
+  // Only currently presented actors are eligible. At low zoom give a
+  // tiny silhouette a few extra pixels, but always prefer a real hit.
+  function hit(clientX, clientY) {
+    const box = canvas.getBoundingClientRect();
+    const x = clientX - box.left,
+      y = clientY - box.top;
+    const ray = new T.Raycaster();
+    ray.setFromCamera(new T.Vector2((2 * x) / box.width - 1, 1 - (2 * y) / box.height), cam);
+    const reach = (cam.right - cam.left) / box.width;
+    let picked = null,
+      nearest = Infinity,
+      fallback = null,
+      pad = 10;
+    const hits = [];
+    for (const [id, a] of actors) {
+      const [px, py] = actorPoint(id);
+      const dist = Math.hypot(px - x, py - y);
+      if (dist < pad) {
+        fallback = id;
+        pad = dist;
+      }
+      if (dist * reach > 4.5) continue;
+      a.body.traverseVisible((m) => {
+        if (!m.isMesh) return;
+        hits.length = 0;
+        m.raycast(ray, hits);
+        for (const h of hits)
+          if (h.distance < nearest) {
+            picked = id;
+            nearest = h.distance;
+          }
+      });
+    }
+    return picked ?? fallback;
+  }
   function specimen(u) {
     const a = actor(u, hasDetail(u.kind) || special(u));
     a.root.removeFromParent();
@@ -638,5 +695,20 @@ export function renderer(canvas, land, setup) {
     const { v0, v1, v2 } = mark.path;
     return [v0, v1, v2].map((v) => project(v.x, v.z, v.y));
   }
-  return { present, draw, reset, project, footprint, actorPoint, groundPoint, specimen, pick, trajectory };
+  return {
+    present,
+    draw,
+    reset,
+    project,
+    footprint,
+    actorPoint,
+    groundPoint,
+    specimen,
+    pick,
+    trajectory,
+    orientation,
+    hit,
+    highlightSight,
+    trackingPoint,
+  };
 }

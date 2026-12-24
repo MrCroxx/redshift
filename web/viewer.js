@@ -1,11 +1,17 @@
 import { guide } from './expedition/guide.js';
-import { names as factions, landscapes, fighter, mobile } from '../roster.js';
+import { landscapes, fighter } from '../roster.js';
+import { board } from './cast/board.js';
+import { report } from './cast/report.js';
+import { inspectionCard, pulseTrack } from './cast/inspection.js';
+import { clock, stamp, icon, eventText, faction, updateText } from './cast/common.js';
+import { navigation } from './cast/navigation.js';
 import { chooseMatch } from './expedition/matches.js';
 import { unitName } from './expedition/lexicon.js';
 import { tacticalLayers, legend } from './expedition/layers.js';
 import { sampleNames } from './expedition/probe.js';
-import { overlay, mapIntel, perspective, reportLine, media, sectorLine, label } from './intel.js';
-import { engine, W, H, HZ } from '../engine.js';
+import { minimap } from './cast/minimap.js';
+import { overlay, perspective, reportLine, media, sectorLine, label } from './intel.js';
+import { engine, HZ } from '../engine.js';
 import { playback } from './playback.js';
 import { renderer } from './render.js';
 import { orderOverlay } from './order-overlay.js';
@@ -22,27 +28,14 @@ const game = engine(
 );
 const tape = playback(game, log);
 const names = log?.names || ['Foundry', 'Vanguard'];
-const teams = [$('#left'), $('#right')];
-teams.forEach((el, t) => {
-  const club = el.querySelector('.club');
-  if (!setup) {
-    club.textContent = names[t];
-    return;
-  }
-  club.textContent = factions[setup.factions[t]];
-  const agent = document.createElement('em');
-  agent.textContent = names[t];
-  club.append(agent);
-  club.title = factions[setup.factions[t]] + ' · ' + names[t];
-});
 if (setup) {
   $('#place').lastChild.nodeValue = landscapes[setup.map];
   $('#place small').textContent = 'REDSHIFT　/　' + (setup.map === 'rift' ? '07' : '06');
-  $('#tools').hidden = false;
   if (!log) $('#moments').hidden = true;
 }
-const minimap = $('#map').getContext('2d');
 const scene = renderer($('#field'), game.land, setup);
+const paintMap = minimap($('#map'), game.land, scene);
+let finished = false;
 let paused = false,
   wide = false,
   close = false,
@@ -116,12 +109,13 @@ for (const button of document.querySelectorAll('#layers button'))
     endInspection();
     showLayer(button.id);
   };
-page.addEventListener('click', (event) => {
-  if (!page.classList.contains('inspectable') || ![page, $('#field')].includes(event.target)) return;
+function probe(event) {
+  if (!page.classList.contains('inspectable')) return false;
   const p = scene.pick(event.clientX, event.clientY);
   probeTile = p && probeTile?.x === p.x && probeTile.y === p.y ? null : p;
   dirty = true;
-});
+  return true;
+}
 const paint = overlay($('#intel'), !!setup);
 const markOrders = orderOverlay($('#orders'), scene);
 let pov = -1,
@@ -138,21 +132,109 @@ for (const event of ['resize', 'click', 'load', 'fullscreenchange'])
 new ResizeObserver(() => {
   dirty = true;
 }).observe(page);
-let guideOpen = false;
+let modalOpen = false,
+  messageTimer;
+let observed,
+  farthest = log?.tick || 0,
+  bookmark = null;
+function toast(text) {
+  clearTimeout(messageTimer);
+  const label = $('#toast');
+  label.hidden = false;
+  label.textContent = text;
+  messageTimer = setTimeout(() => {
+    label.hidden = true;
+    label.textContent = '';
+  }, 2250);
+}
+function modal(open) {
+  modalOpen = open;
+  menu(false);
+  $('#help').hidden = true;
+  nav.stop();
+  last = 0;
+  dirty = true;
+}
+const nav = navigation({
+  scene,
+  pose: () => ({ x: focus.x, y: focus.y, width }),
+  units: () => perspective(now, intel).units,
+  deposits: () => intel?.deposits ?? now.deposits,
+  probe,
+  toast,
+  pov: () => pov,
+  begin() {
+    endInspection();
+    $('#review').hidden = true;
+    $('#result').hidden = true;
+    wide = close = false;
+    for (const b of ['auto', 'wide', 'close']) $('#' + b).classList.remove('on');
+    for (const k of Object.keys(velocity)) velocity[k] = 0;
+  },
+  change() {
+    dirty = true;
+  },
+});
+const boards = board({ game, names, tape, locate: nav.locate, revisit, selection: () => nav.chosen });
+const card = inspectionCard({ scene, nav, game, toast });
 if (setup)
   guide(
     game,
     scene,
-    () => {
-      guideOpen = true;
-      menu(false);
-    },
-    () => {
-      guideOpen = false;
-      last = 0;
-      dirty = true;
-    },
+    () => modal(true),
+    () => modal(false),
+    () => observed?.teams.flatMap((s) => s.units).find((u) => u.id === nav.chosen),
   );
+else $('#layers-toggle').hidden = true;
+const ticks = pulseTrack(tape);
+const summary = report({
+  snapshot: () => tape.stats(pov),
+  history: () => tape.history(pov),
+  jump: (t) => {
+    markReturn(t);
+    jump(t, true);
+  },
+  revisit,
+  modal,
+});
+function markReturn(t) {
+  if (now.tick <= t || bookmark !== null) return;
+  bookmark = now.tick;
+  $('#backmark').hidden = false;
+  $('#backmark').textContent = '返回 ' + clock(bookmark);
+}
+function clearReturn() {
+  bookmark = null;
+  $('#backmark').hidden = true;
+}
+$('#backmark').onclick = () => {
+  const tick = bookmark;
+  clearReturn();
+  view(false);
+  jump(tick, true);
+  if (now.result >= 0) finish();
+};
+function revisit(e) {
+  if (pov !== -1) return;
+  const start = Math.max(0, e.tick - (e.type === 'lost' || e.type === 'disabled' ? 15 : 9));
+  markReturn(start);
+  view(false);
+  jump(start, false);
+  nav.incident(e);
+  toast(clock(e.tick) + '　' + faction(e) + ' · ' + unitName(e) + ' ' + eventText[e.type]);
+}
+function cinema() {
+  const clean = page.classList.toggle('clean');
+  $('#show-ui').hidden = !clean;
+  dirty = true;
+}
+$('#cinema').innerHTML = icon('film');
+$('#cinema').onclick = $('#show-ui').onclick = cinema;
+$('#dismiss-result').onclick = () => {
+  $('#result').hidden = true;
+};
+$('#free').insertAdjacentHTML('afterbegin', icon('free'));
+$('#report-open').insertAdjacentHTML('afterbegin', icon('sheet'));
 function stage(events = false) {
   scene.present(
     perspective(now, intel),
@@ -166,10 +248,19 @@ for (const el of document.querySelectorAll('#eyes button')) {
   el.onclick = () => {
     if (pov === Number(el.dataset.team)) return;
     endInspection();
+    nav.clear();
+    clearReturn();
+    $('#toast').hidden = true;
+    $('#toast').textContent = '';
+    $('#end-stats').textContent = '';
     pov = Number(el.dataset.team);
+    nav.switchPins();
+    if (pov !== -1) boards.side(pov);
     showBookmarks();
     for (const b of document.querySelectorAll('#eyes button')) b.classList.toggle('on', b === el);
     restore(now.tick);
+    hud();
+    if (!$('#result').hidden) finish();
     showLayer(layer);
     // Changing perspective while paused keeps the identical framing.
     if (!paused && !wide) direct(4);
@@ -204,8 +295,14 @@ function step() {
   }
 }
 function finish() {
+  finished = true;
   paused = true;
   $('#result').hidden = false;
+  $('#end-stats').textContent = tape
+    .stats(pov)
+    .teams.filter((s) => !s.hidden)
+    .map((s) => faction(s) + '　兵力 ' + s.army + '　战损 ' + s.lost + '　入库 ' + s.ore)
+    .join('\n');
   $('#result span').textContent = now.result === 2 ? '平局' : names[now.result] + ' 获胜';
   $('#pause').textContent = '▶';
 }
@@ -226,6 +323,14 @@ function follow(key, value, target, rate, dt) {
   return target + (error + movement) * f;
 }
 function direct(dt) {
+  if (nav.active) {
+    const p = nav.pose;
+    focus = { x: p.x, y: p.y, detail: 0, orbit: 0, free: p };
+    width = p.width;
+    return;
+  }
+  delete focus.free;
+  if (focus.returnFrom && (focus.returnFrom.elapsed += dt) >= 0.55) delete focus.returnFrom;
   const t = now.tick / 10,
     hot = action && now.tick - action.tick < 55;
   const aspect = page.clientWidth / page.clientHeight;
@@ -334,21 +439,20 @@ function direct(dt) {
   focus.detail = follow('detail', focus.detail, inspection ? detail[inspection.kind] : +close, 6, dt);
   width = follow('width', width, size, rate, dt);
 }
-function clock(tick) {
-  const sec = Math.floor(tick / HZ);
-  return [Math.floor(sec / 60), sec % 60].map((v) => String(v).padStart(2, '0')).join(':');
-}
-function stamp(tick) {
-  return clock(tick) + '.' + Math.floor(tick % HZ);
-}
 function position(tick) {
   $('#stamp').textContent = stamp(tick);
   progress.setAttribute('aria-valuetext', stamp(tick));
-  progress.style.setProperty('--position', (100 * tick) / log.tick + '%');
+  progress.style.setProperty('--position', (100 * tick) / Math.max(farthest, 1) + '%');
 }
 function hud() {
-  $('time').textContent = clock(now.tick);
-  if (log && !dragging) {
+  updateText($('time'), clock(now.tick));
+  if (!log && !dragging) {
+    farthest = Math.max(farthest, now.tick);
+    progress.max = Math.max(1, farthest);
+    updateText($('#duration'), stamp(farthest));
+  }
+  if (bookmark !== null && now.tick >= bookmark) clearReturn();
+  if (!dragging) {
     progress.value = now.tick;
     position(now.tick);
   }
@@ -452,8 +556,8 @@ function hud() {
             : '击毁';
     $('#subject').textContent = (team ? '蓝方' : '橙方') + ' · 直射车 ' + id + '　' + phase;
   }
-  const visible = perspective(now, intel);
   $('#brief').hidden = !intel;
+  if (!intel) updateText($('#brief'), '');
   if (intel) {
     const c = intel.contacts[0],
       age = c ? (intel.tick - c.at) / 10 : 0;
@@ -466,55 +570,20 @@ function hud() {
           ? '已识别 · ' + [...new Set(intel.enemies.map(unitName))].join(' / ')
           : reportLine(intel.contacts, !!setup) + (age ? ' · ' + age + ' 秒前' : ''));
   }
-  for (let t = 0; t < 2; t++) {
-    const restricted = intel && pov !== t;
-    teams[t].querySelector('i').hidden = !!restricted;
-    if (restricted) {
-      teams[t].querySelector('.info').textContent = '目视 ' + intel.enemies.length;
-      continue;
-    }
-    const army = now.units.filter((u) => u.team === t),
-      hq = army.find((u) => u.kind === 'hq');
-    teams[t].querySelector('i').style.width = (hq ? (100 * hq.hp) / hq.max : 0) + '%';
-    teams[t].querySelector('.info').textContent =
-      '兵力 ' +
-      army.filter((u) => mobile(u.kind) && u.kind !== 'truck' && !u.down && !u.vacant).length +
-      (intel ? '　材料 ' + intel.materials : '　击毁 ' + now.kills[t]);
-  }
-  const c = minimap;
-  c.clearRect(0, 0, 240, 150);
-  c.fillStyle = '#cfac6840';
-  for (let i = 0; i < W * H; i++)
-    if (game.land[i] === 2) c.fillRect((i % W) * 5, Math.floor(i / W) * 5, 5, 5);
-  c.fillStyle = '#ccc2af3a';
-  for (let i = 0; i < W * H; i++)
-    if (game.land[i] === 1) c.fillRect((i % W) * 5, Math.floor(i / W) * 5, 5, 5);
-  for (const { x, y, remaining } of visible.deposits) {
-    if (remaining === 0) continue;
-    c.fillStyle = '#78e5bf';
-    c.beginPath();
-    c.moveTo(5 * x + 2.5, 5 * y - 1.4);
-    c.lineTo(5 * x + 6, 5 * y + 2.5);
-    c.lineTo(5 * x + 2.5, 5 * y + 6.4);
-    c.lineTo(5 * x - 1, 5 * y + 2.5);
-    c.fill();
-  }
-  mapIntel(c, intel);
-  for (const u of visible.units) {
-    c.fillStyle = u.team ? '#55bff9' : '#ff7743';
-    const r = u.kind === 'hq' ? 6 : u.kind === 'factory' ? 4 : 2.3;
-    c.fillRect((u.x + 0.5) * 5 - r, (u.y + 0.5) * 5 - r, r * 2, r * 2);
-  }
+  if (!observed || observed.pov !== pov || observed.tick !== (intel?.tick ?? now.tick)) {
+    observed = tape.stats(pov);
+    boards.draw(observed);
+  } else boards.mark();
+  card.update(observed);
+  ticks(now.tick, pov, farthest);
 }
 function draw() {
-  scene.draw(now.tick, acc, Math.max(0, tail - 1 / HZ), focus, width);
-  const c = minimap;
-  c.strokeStyle = '#d6e0f785';
-  c.lineWidth = 2;
-  c.beginPath();
-  for (const [x, y] of scene.footprint()) c.lineTo((x + 0.5) * 5, (y + 0.5) * 5);
-  c.closePath();
-  c.stroke();
+  const selected = page.classList.contains('clean') ? null : nav.chosen;
+  scene.highlightSight(selected == null ? null : card.tiles);
+  scene.draw(now.tick, acc, Math.max(0, tail - 1 / HZ), focus, width, selected);
+  const visible = perspective(now, intel);
+  paintMap(visible, intel, selected, acc);
+  card.paint(visible.units, width, !!inspection || layer !== 'plain');
   paint(intel, scene.project, (now.tick + acc) / HZ, intel && inspection?.cue);
   layers(layer, now, intel, shotMark(inspection?.kind) ? inspection.cue : null, probeTile, sample.value);
   if (!intel && inspection?.kind === 'tactics') markOrders(inspection.cue, now, acc, width);
@@ -534,6 +603,7 @@ function restore(tick) {
 function resetControls() {
   probeTile = null;
   tail = acc = 0;
+  finished = false;
   last = 0;
   dirty = true;
   paused = false;
@@ -543,7 +613,9 @@ function resetControls() {
   $('#result').hidden = true;
 }
 function restart() {
-  endInspection();
+  clearReturn();
+  if (!log) farthest = 0;
+  view(false);
   resetControls();
   focus = opening();
   velocity.x = velocity.y = velocity.detail = velocity.width = velocity.orbit = 0;
@@ -553,7 +625,7 @@ function restart() {
 }
 $('#again').onclick = $('#restart').onclick = restart;
 $('#pause').onclick = () => {
-  if (!$('#result').hidden) return restart();
+  if (finished) return restart();
   paused = !paused;
   if (!paused) $('#review').hidden = true;
   $('#pause').textContent = paused ? '▶' : 'Ⅱ';
@@ -575,6 +647,7 @@ function endInspection() {
   if (transient) showLayer('plain');
   $('#orders').hidden = true;
   $('#subject').hidden = true;
+  $('#subject').textContent = '';
   $('#close').classList.toggle('on', close);
 }
 function showBookmarks() {
@@ -582,12 +655,14 @@ function showBookmarks() {
     const el = $('#' + k),
       c = log?.[k];
     el.hidden = !c || (pov !== -1 && (fullView(k) || pov !== c.team));
+    if (el.hidden) el.querySelector('small')?.remove();
     if (!el.hidden && !el.querySelector('small')) {
       const stamp = document.createElement('small');
       stamp.textContent = clock(c.shot ?? c.tick);
       el.append(stamp);
     }
   }
+  if (log) $('#moments').hidden = !log.combat || pov !== -1;
   $('#mining').hidden = !firstHaul || pov !== -1;
   for (const kind of ['damage', 'repair', 'tactics']) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
 }
@@ -595,6 +670,8 @@ function inspectionEnded(tick) {
   return tick >= inspection.cue.end + (inspection.kind === 'tactics' ? 5 : 2 * HZ);
 }
 function view(v, zoom = false) {
+  if (nav.active && !paused) focus.returnFrom = { ...scene.orientation(), elapsed: 0 };
+  nav.reset();
   endInspection();
   wide = v;
   close = zoom;
@@ -607,7 +684,6 @@ $('#wide').onclick = () => view(true);
 $('#auto').onclick = () => view(false);
 $('#close').onclick = () => view(false, true);
 if (log) {
-  $('#timeline').hidden = false;
   progress.max = log.tick;
   $('#duration').textContent = stamp(log.tick);
   showBookmarks();
@@ -687,23 +763,51 @@ progress.onchange = () => {
   jump(progress.valueAsNumber, true);
 };
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') menu(false);
-  if (
-    event.target.tagName === 'SELECT' ||
-    event.target.closest('dialog') ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey
-  )
+  if (modalOpen || event.target.closest('dialog') || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Escape') {
+    if (!$('#layers').hidden) menu(false);
+    else if (!$('#help').hidden) $('#help').hidden = true;
+    else if (page.classList.contains('clean')) cinema();
+    else if (nav.chosen !== null || nav.deposit) nav.clear();
+    else if (nav.active || inspection || wide || close) view(false);
+    else if (!$('#result').hidden) $('#result').hidden = true;
     return;
-  if (event.code === 'Space' && event.target.tagName !== 'BUTTON') {
-    event.preventDefault();
-    if (!event.repeat) $('#pause').click();
   }
-  if (!log || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  if (event.target.tagName === 'SELECT') return;
+  if (nav.press(event)) return;
+  const shortcuts = {
+    Space: () => $('#pause').click(),
+    KeyB: summary.open,
+    KeyH: cinema,
+    KeyV: () => $('#bars').click(),
+    KeyN: nav.north,
+    KeyF: nav.follow,
+    KeyR: () => {
+      card.toggleSight();
+      dirty = true;
+    },
+    Slash: () => $('#help-open').click(),
+    KeyZ: () => $('#eyes [data-team="0"]').click(),
+    KeyX: () => $('#eyes [data-team="-1"]').click(),
+    KeyC: () => $('#eyes [data-team="1"]').click(),
+  };
+  if (/^Digit[5-7]$/.test(event.code)) {
+    if (!event.repeat) nav.pin(Number(event.code.at(-1)), event.shiftKey);
+    return;
+  }
+  if (/^Digit[1-4]$/.test(event.code)) {
+    if (!event.repeat) boards.toggle(Number(event.code.at(-1)) - 1);
+    return;
+  }
+  if (shortcuts[event.code]) {
+    event.preventDefault();
+    if (!event.repeat) shortcuts[event.code]();
+    return;
+  }
+  if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
   event.preventDefault();
   const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? HZ : 1);
-  const target = Math.max(0, Math.min(log.tick, now.tick + delta));
+  const target = Math.max(0, Math.min(farthest, now.tick + delta));
   if (target !== now.tick) jump(target, true);
 });
 $('#moments').onclick = () => {
@@ -749,7 +853,7 @@ window.addEventListener('resize', size);
 function frame(ts) {
   const real = last ? Math.min(0.25, (ts - last) / 1000) : 0;
   last = ts;
-  if (guideOpen || (paused && !dirty)) {
+  if (modalOpen || (paused && !dirty && !nav.moving)) {
     requestAnimationFrame(frame);
     return;
   }
@@ -772,7 +876,8 @@ function frame(ts) {
     if (intel || tail >= 2.55) finish();
   }
   if (inspection && inspectionEnded(now.tick)) endInspection();
-  if (!paused) direct(real);
+  nav.update(real, acc);
+  if (!paused || nav.active) direct(real);
   hud();
   draw();
   requestAnimationFrame(frame);

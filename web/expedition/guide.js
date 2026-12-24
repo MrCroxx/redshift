@@ -156,7 +156,32 @@ function stats(faction, k, spec) {
   if (k === 'fan' || (k === 'truck' && faction === 'array')) result.push(['展开目视', k === 'fan' ? 10 : 8]);
   return result;
 }
-export function guide(game, renderer, onOpen, onClose) {
+export function displayUnit(team, faction, k, hp = 100) {
+  return {
+    team,
+    faction,
+    kind: k,
+    x: 0,
+    y: 0,
+    aim: Math.PI / 2,
+    face: Math.PI / 2,
+    order: 'idle',
+    id: 1,
+    hp,
+    max: hp,
+    cargo: 0,
+    fill: k === 'truck' ? 0.69 : 0,
+    work: 0,
+    silent: false,
+    still: 10,
+    pulse: 0,
+    station: k === 'fan',
+    deploy: 0,
+    queue: [],
+  };
+}
+
+export function guide(game, renderer, onOpen, onClose, subject) {
   const panel = document.getElementById('guide');
   const el = (id) => document.getElementById(id);
   el('guide-open').hidden = false;
@@ -175,28 +200,7 @@ export function guide(game, renderer, onOpen, onClose) {
     kind = k;
     const spec = game.catalog[faction][kind];
     active?.release();
-    active = renderer.specimen({
-      team,
-      faction,
-      kind: k,
-      x: 0,
-      y: 0,
-      aim: Math.PI / 2,
-      face: Math.PI / 2,
-      order: 'idle',
-      id: 1,
-      hp: spec.hp,
-      max: spec.hp,
-      cargo: 0,
-      fill: k === 'truck' ? 0.69 : 0,
-      work: 0,
-      silent: false,
-      still: 10,
-      pulse: 0,
-      station: k === 'fan',
-      deploy: 0,
-      queue: [],
-    });
+    active = renderer.specimen(displayUnit(team, faction, k, spec.hp));
     display.show(active, k);
     const [title, description] = catalogText[faction][k];
     el('model-title').textContent = title;
@@ -224,9 +228,9 @@ export function guide(game, renderer, onOpen, onClose) {
     for (const button of el('catalog').querySelectorAll('button'))
       button.setAttribute('aria-pressed', String(k === button.dataset.kind));
   }
-  function choose(f) {
+  function choose(f, entry, side) {
     faction = f;
-    team = +(game.setup?.factions[1] === f && game.setup.factions[0] !== f);
+    team = side ?? +(game.setup?.factions[1] === f && game.setup.factions[0] !== f);
     for (const button of el('races').children)
       button.setAttribute('aria-pressed', String(f === button.dataset.race));
     el('catalog').replaceChildren(
@@ -238,7 +242,11 @@ export function guide(game, renderer, onOpen, onClose) {
       }),
     );
     el('catalog').scrollLeft = 0;
-    update(Object.keys(catalogText[faction])[0]);
+    update(entry ?? Object.keys(catalogText[faction])[0]);
+    if (entry)
+      el('catalog')
+        .querySelector('[aria-pressed=true]')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   for (const f of factions) {
     const b = make('button', names[f]);
@@ -261,7 +269,9 @@ export function guide(game, renderer, onOpen, onClose) {
     onOpen();
     panel.showModal();
     display ??= turntable(el('specimen'));
-    if (kind) update(kind);
+    const selected = subject?.();
+    if (selected) choose(selected.faction, selected.kind, selected.team);
+    else if (kind) update(kind);
     else choose(faction);
     function loop(ts) {
       if (!panel.open) return;

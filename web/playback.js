@@ -1,5 +1,6 @@
 import { mobile } from '../roster.js';
 import { INTERVAL } from '../engine.js';
+import { scorebook } from './cast/records.js';
 import { createPolicy } from '../agents/policy.js';
 
 // Shots use the centres at the start of the tick. Resolve them before anything
@@ -44,6 +45,7 @@ function waypoints(before, frame, after) {
 // The HUD and both team views stay on the presented tick at the near end.
 export function playback(game, log) {
   const orders = log && new Map(log.orders);
+  const scores = scorebook(game);
   let controllers;
   const queue = [],
     past = [];
@@ -88,7 +90,9 @@ export function playback(game, log) {
       tick: frame.tick,
       span: 7,
     };
-    queue.push({ frame, views, points: waypoints(null, frame), jobs, collapse });
+    const score = scores.append(frame);
+    const decision = views === previous?.views ? previous.decision : score;
+    queue.push({ frame, views, points: waypoints(null, frame), jobs, collapse, score, decision });
   }
   function advance() {
     if (queue[0]?.frame.result >= 0) return queue[0];
@@ -99,6 +103,7 @@ export function playback(game, log) {
   }
   function reset() {
     game.reset();
+    scores.reset();
     if (!orders) controllers = [createPolicy('foundry'), createPolicy('vanguard')];
     past.length = 0;
     queue.length = 0;
@@ -155,5 +160,13 @@ export function playback(game, log) {
   function collapse(pov) {
     return pov === -1 ? queue.slice(0, 8).find((item) => item.collapse)?.collapse : undefined;
   }
-  return { reset, advance, cues, paths, seek, repairs, collapse };
+  function stats(pov = -1) {
+    const item = queue[0];
+    return scores.read(pov === -1 ? item.score : item.decision, item.views[pov]);
+  }
+  function history(pov = -1) {
+    const item = queue[0];
+    return scores.history(pov === -1 ? item.score : item.decision, pov);
+  }
+  return { reset, advance, cues, paths, seek, repairs, collapse, stats, history };
 }

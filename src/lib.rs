@@ -6,6 +6,8 @@ mod roster;
 pub use roster::*;
 mod crew;
 mod expedition;
+mod spectator;
+use spectator::{Change, Event, Job};
 const LEAVE: u8 = 18;
 const BOARD: u8 = 19;
 const REFIT: u8 = 16;
@@ -46,6 +48,7 @@ pub struct Entity {
     hp: i32,
     build: u32,
     queue: Vec<usize>,
+    job: Job,
     left: u32,
     rally: Option<P>,
     order: u8,
@@ -240,6 +243,7 @@ pub struct Game {
     pub fine: [i32; 2],
     pub fog: [[u8; N]; 2],
     pub shots: Vec<Shot>,
+    pub events: Vec<Event>,
     pub pickups: Vec<Pickup>,
     pub kills: [i32; 2],
     pub factions: [usize; 2],
@@ -268,6 +272,7 @@ impl Game {
             fine: [30; 2],
             fog: [[0; N]; 2],
             shots: vec![],
+            events: vec![],
             pickups: vec![],
             kills: [0; 2],
             next: [1, 2],
@@ -345,6 +350,7 @@ impl Game {
             },
             build: if building { TIME[k] } else { 0 },
             queue: vec![],
+            job: Job::default(),
             left: 0,
             rally: None,
             order: IDLE,
@@ -537,7 +543,7 @@ impl Game {
             self.charge(t, k);
             let u = &mut self.units[i];
             if u.queue.is_empty() {
-                u.left = TIME[k]
+                u.start_job(TIME[k]);
             }
             u.queue.push(k);
             return 0;
@@ -548,7 +554,7 @@ impl Game {
                 self.mats[t] += PRICE[k];
                 self.fine[t] += RARE[k];
                 if u.queue.is_empty() {
-                    u.left = 0;
+                    u.start_job(0);
                 }
                 return 0;
             }
@@ -684,6 +690,7 @@ impl Game {
         }
         self.tick += 1;
         self.shots.clear();
+        self.events.clear();
         self.dispatch();
         let snapshot = self.units.clone();
         let mut dmg = vec![0; snapshot.len()];
@@ -701,6 +708,9 @@ impl Game {
                 let part = |n| spec.hp * 3 * n / (4 * TIME[k] as i32);
                 u.hp += part(u.build as i32) - part(u.build as i32 - 1);
                 u.build -= 1;
+                if u.build == 0 {
+                    self.events.push(Event::new(Change::Built, u, 0));
+                }
                 continue;
             }
             if u.down || u.vacant() {
@@ -717,6 +727,7 @@ impl Game {
                 u.refit -= 1;
                 if u.refit == 0 {
                     u.kind = if k == TRUCK { WARDEN } else { TRUCK };
+                    self.events.push(Event::new(Change::Converted, u, 0));
                     u.command(if u.kind == TRUCK { HARVEST } else { IDLE }, u.p, 0);
                 }
                 continue;
@@ -781,15 +792,17 @@ impl Game {
                     if let Some(q) = best {
                         births.push((t, next, q, u.rally));
                         u.queue.remove(0);
-                        if !u.queue.is_empty() {
-                            u.left = if u.faction == SHELL && k == FACTORY {
-                                // Only a paid order already in the line benefits from overlapping moulds.
-                                (TIME[u.queue[0]] * 3).div_ceil(4)
-                            } else {
-                                TIME[u.queue[0]]
-                            };
-                        }
+                        let next = if u.queue.is_empty() {
+                            0
+                        } else if u.faction == SHELL && k == FACTORY {
+                            // Only a paid order already in the line benefits from overlapping moulds.
+                            (TIME[u.queue[0]] * 3).div_ceil(4)
+                        } else {
+                            TIME[u.queue[0]]
+                        };
+                        u.start_job(next);
                     } else {
+                        u.job.blocked = true;
                         u.left = 1;
                     }
                 }
@@ -818,7 +831,11 @@ impl Game {
                 }
             }
             if k == TRUCK && u.order == HARVEST {
+                let load = u.cargo;
                 self.ore.haul(u, &self.map, &snapshot, &mut self.mats[t]);
+                if load > 0 && u.cargo == 0 {
+                    self.events.push(Event::new(Change::Delivery, u, load));
+                }
                 continue;
             }
             if k == TRUCK && u.order == REPAIR {
@@ -1026,6 +1043,8 @@ impl Game {
         }
         for (t, k, p, rally) in births {
             self.spawn(t, k, p, false);
+            self.events
+                .push(Event::new(Change::Trained, self.units.last().unwrap(), 0));
             if let Some(r) = rally {
                 self.units.last_mut().unwrap().command(PUSH, r, 0);
             }
@@ -1043,12 +1062,14 @@ impl Game {
                     u.down = true;
                     u.silent = false;
                     u.saved = true;
+                    self.events.push(Event::new(Change::Disabled, u, 0));
                     u.hp = profile(HUMAN, TANK).hp / 5;
                     u.siege = false;
                     u.deploy = 0;
                     u.command(IDLE, u.p, 0);
                 } else {
                     self.kills[1 - u.team] += 1;
+                    self.events.push(Event::new(Change::Lost, u, 0));
                     if !mobile(u.kind) {
                         self.map.mark(u.p, size(u.kind), false)
                     }
@@ -1059,6 +1080,7 @@ impl Game {
             } else if u.down && repairs.contains(&u.id) {
                 u.down = false;
                 u.hp = profile(HUMAN, TANK).hp * 3 / 5;
+                self.events.push(Event::new(Change::Repaired, u, 0));
             }
         }
         self.units.retain(|u| u.hp > 0);

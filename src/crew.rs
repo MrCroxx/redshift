@@ -6,6 +6,7 @@ use super::*;
 const OPEN_TICKS: u32 = 3 * HZ;
 const SEAL_TICKS: u32 = 5 * HZ;
 const HATCH: f32 = 1.45;
+pub(super) const CAPACITY: usize = 55;
 
 impl Entity {
     fn wearable(&self) -> bool {
@@ -39,7 +40,7 @@ impl Game {
             .filter(|u| u.team == team)
             .map(|u| u.queue.len() + mobile(u.kind) as usize + (u.order == LEAVE) as usize)
             .sum::<usize>()
-            >= 55
+            >= CAPACITY
     }
 
     pub(super) fn transfer_order(&mut self, i: usize, op: u8, id: u32) -> i32 {
@@ -139,6 +140,11 @@ impl Game {
                 self.insert(team, PILOT, p, false, returning);
                 self.units.last_mut().unwrap().hp = hp;
                 self.units[i].sources[0] = self.units.last().unwrap().id;
+                self.events.push(Event::new(
+                    Change::Exited,
+                    &self.units[i],
+                    self.units[i].sources[0] as i32,
+                ));
             } else if u.order == BOARD {
                 let Some(j) = self
                     .units
@@ -156,6 +162,8 @@ impl Game {
                 self.units[j].crew_hp = hp;
                 self.units[j].crew_id = id;
                 self.units[j].boarded = id;
+                self.events
+                    .push(Event::new(Change::Boarded, &self.units[j], id as i32));
                 self.units[i].hp = 0;
                 merged = true;
             }

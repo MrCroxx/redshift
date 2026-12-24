@@ -208,3 +208,41 @@ pub extern "C" fn catalog(f: usize) -> *const f32 {
 pub extern "C" fn clear(x: f32, y: f32, a: f32, b: f32) -> bool {
     GAME.with(|c| c.borrow().map.los((x, y), (a, b)))
 }
+
+#[no_mangle]
+pub extern "C" fn capacity() -> usize {
+    crew::CAPACITY
+}
+
+// Separate from view() to keep the controller ABI and the observation
+// boundary unchanged. Copy out before the next call using OUT.
+#[no_mangle]
+pub extern "C" fn spectator() -> *const f32 {
+    GAME.with(|cell| {
+        let game = cell.borrow();
+        OUT.with(|out| {
+            let mut buf = out.borrow_mut();
+            buf.clear();
+            buf.extend([game.events.len() as f32, 0.]);
+            for e in &game.events {
+                buf.extend([
+                    e.change as u8 as f32,
+                    e.team as f32,
+                    e.kind as f32,
+                    e.id as f32,
+                    e.pos.0,
+                    e.pos.1,
+                    e.amount as f32,
+                ]);
+            }
+            for u in &game.units {
+                if !u.queue.is_empty() {
+                    let (duration, blocked) = u.production();
+                    buf[1] += 1.;
+                    buf.extend([u.id as f32, duration as f32, blocked as u8 as f32]);
+                }
+            }
+            buf.as_ptr()
+        })
+    })
+}

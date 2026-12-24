@@ -23,6 +23,11 @@ for (const [entry, page] of [
   });
   const license = readFileSync('node_modules/three/LICENSE', 'utf8');
   const html = readFileSync('web/' + page + '.tpl', 'utf8')
+    .replace('__CAST_CSS__', () =>
+      readFileSync('web/cast/spectator.css', 'utf8').replace('__PORTRAITS__', () =>
+        readFileSync('web/cast/portraits.webp').toString('base64'),
+      ),
+    )
     .replace('__WASM__', () => bytes.toString('base64'))
     .replace('__GAME__', () => bundle.outputFiles[0].text);
   const document = html + '\n<!--\n' + license + '-->\n';
