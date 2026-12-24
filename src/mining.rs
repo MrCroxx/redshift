@@ -1,0 +1,493 @@
+use super::*;
+
+pub(super) const CAPACITY: i32 = 144;
+pub(super) const PAYLOAD: i32 = 12;
+pub(super) const CUT: u32 = 30;
+pub(super) const DISCHARGE: u32 = 6;
+const TURN: f32 = 0.32; // radians per tick, independent wheel motors
+
+pub(super) struct Ore {
+    pub remaining: [i32; SEAMS.len()],
+    spent: [[bool; SEAMS.len()]; 2],
+}
+
+impl Ore {
+    pub fn new() -> Self {
+        Self {
+            remaining: [CAPACITY; SEAMS.len()],
+            spent: [[false; SEAMS.len()]; 2],
+        }
+    }
+
+    pub(super) fn haul(
+        &mut self,
+        u: &mut Entity,
+        map: &Map,
+        peers: &[Entity],
+        materials: &mut i32,
+    ) {
+        let loaded = u.loaded();
+        let dest = u.bay;
+        // The apron can receive a load along its whole perimeter. A berth
+        // guides traffic but the truck need not cross another to reach a pin.
+        let docked = loaded && distance(u.p, home(u.team), HQ) < 1.65;
+        if !docked && !dest.is_some_and(|p| !loaded && dist(u.p, p) < 0.09) {
+            u.work = 0;
+            if let Some(goal) = dest {
+                if u.walk(map, goal, peers) {
+                    u.reset_path();
+                }
+            }
+            return;
+        }
+        u.drive_speed = 0.;
+        if !loaded && !u.turn_to(u.goal) {
+            return;
+        }
+        u.work += 1;
+        if loaded && u.work >= DISCHARGE {
+            // A cancelled recovery kit is still worth its original deposit.
+            *materials += u.cargo + if u.kit { KIT_PRICE } else { 0 };
+            u.kit = false;
+            u.cargo = 0;
+        } else if !loaded && u.work >= CUT {
+            let seam = (u.target - 1) as usize;
+            u.cargo = PAYLOAD.min(self.remaining[seam]);
+            self.remaining[seam] -= u.cargo;
+        } else {
+            return;
+        }
+        u.work = 0;
+        u.bay = None;
+        u.reset_path();
+    }
+}
+
+fn parked(v: &Entity, p: P) -> bool {
+    v.kind >= TRUCK
+        && v.kind != DRONE
+        && (v.order == IDLE || v.down || v.siege)
+        && dist(v.p, p) < radius(v.kind) + radius(TRUCK) + 0.04
+}
+
+// Work from the nearest accessible side. An idle vehicle or deployed tank
+// can deny one face without blocking the entire deposit.
+fn cutting_face(map: &Map, p: P, base: P, open: impl Fn(P) -> bool) -> Option<P> {
+    [(0., 1.), (0., -1.), (1., 0.), (-1., 0.)]
+        .into_iter()
+        .map(|(x, y)| (p.0 + 1.2 * x, p.1 + 1.2 * y))
+        .filter(|&q| map.fits(q, radius(TRUCK)) && open(q))
+        .min_by(|&a, &b| dist(a, base).total_cmp(&dist(b, base)))
+}
+
+impl Game {
+    // An explicit order is checked against public terrain and friendly
+    // assignments only. It must not probe hidden depletion or enemy miners.
+    pub(super) fn assign_seam(&mut self, i: usize, p: P, explicit: bool) -> i32 {
+        let u = &self.units[i];
+        let (goal, target) = if explicit {
+            let Some(n) = SEAMS.iter().position(|&q| q == pos(cell(p))) else {
+                return 3;
+            };
+            let target = n as u32 + 1;
+            if self.units.iter().any(|v| {
+                v.team == u.team && v.id != u.id && v.order == HARVEST && v.target == target
+            }) {
+                return 13;
+            }
+            (SEAMS[n], target)
+        } else {
+            (u.p, 0)
+        };
+        if u.order != HARVEST || (explicit && u.target != target) {
+            self.units[i].command(HARVEST, goal, target);
+        }
+        0
+    }
+
+    pub(super) fn dispatch(&mut self) {
+        // Resolve faces before assigning haulers so existing and new jobs
+        // use the same snapshot. Hidden blockers cannot cancel a reservation.
+        let mut faces = [[None; SEAMS.len()]; 2];
+        for (team, slots) in faces.iter_mut().enumerate() {
+            let fog = &self.fog[team];
+            for (i, &p) in SEAMS.iter().enumerate() {
+                let visible = fog[cell(p)] == 2;
+                if visible && self.ore.remaining[i] == 0 {
+                    self.ore.spent[team][i] = true;
+                }
+                if self.ore.spent[team][i] {
+                    continue;
+                }
+                slots[i] = cutting_face(&self.map, p, home(team), |q| {
+                    !visible
+                        || !self
+                            .units
+                            .iter()
+                            .any(|v| (v.team == team || fog[cell(v.p)] == 2) && parked(v, q))
+                })
+                .or_else(|| (!visible).then_some(p));
+            }
+        }
+        let mut claimed = [[false; SEAMS.len()]; 2];
+        for u in &mut self.units {
+            if u.order != HARVEST || u.target == 0 {
+                continue;
+            }
+            let i = (u.target - 1) as usize;
+            if faces[u.team][i].is_none() {
+                u.target = 0;
+                if !u.loaded() {
+                    u.bay = None;
+                    u.reset_path();
+                    u.work = 0;
+                }
+            } else {
+                claimed[u.team][i] = true;
+            }
+        }
+        // Reserve an unloading berth only for the loaded leg. Extra trucks
+        // can work other rocks instead of waiting behind a global lane cap.
+        for i in 0..self.units.len() {
+            let u = &self.units[i];
+            if u.order != HARVEST {
+                continue;
+            }
+            let team = u.team;
+            let base = home(team);
+            if u.loaded() {
+                let open = |p: P| {
+                    self.map.fits(p, radius(TRUCK))
+                        && !self.units.iter().any(|v| {
+                            v.id != u.id
+                                && (v.team == team || self.fog[team][cell(v.p)] == 2)
+                                && ((v.team == team && v.loaded() && v.bay == Some(p))
+                                    || parked(v, p))
+                        })
+                };
+                if u.work > 0 || u.bay.is_some_and(open) {
+                    continue;
+                }
+                let bay = [
+                    (-1.3, -2.45),
+                    (1.3, -2.45),
+                    (-2.45, -0.9),
+                    (-2.45, 1.),
+                    (2.45, -0.9),
+                    (2.45, 1.),
+                    (-1.3, 2.45),
+                    (1.3, 2.45),
+                ]
+                .into_iter()
+                .map(|(x, y)| {
+                    let q = (HOME.0 + x, HOME.1 + y);
+                    if team == 0 {
+                        q
+                    } else {
+                        flip(q)
+                    }
+                })
+                .filter(|&p| open(p))
+                .min_by(|&a, &b| dist(a, u.p).total_cmp(&dist(b, u.p)));
+                if bay != u.bay {
+                    self.units[i].reset_path();
+                    self.units[i].work = 0;
+                    self.units[i].bay = bay;
+                }
+            } else if u.target == 0 {
+                let rank = |p| dist(u.p, p) + 0.7 * dist(base, p);
+                let best = SEAMS
+                    .iter()
+                    .enumerate()
+                    .filter(|&(n, _)| !claimed[team][n] && faces[team][n].is_some())
+                    .min_by(|(_, a), (_, b)| rank(**a).total_cmp(&rank(**b)));
+                if let Some((n, &p)) = best {
+                    claimed[team][n] = true;
+                    self.units[i].command(HARVEST, p, n as u32 + 1);
+                }
+            }
+            let u = &mut self.units[i];
+            if !u.loaded() && u.target > 0 {
+                let face = faces[team][u.target as usize - 1];
+                if u.bay != face {
+                    u.bay = face;
+                    u.work = 0;
+                    u.reset_path();
+                }
+            }
+        }
+    }
+}
+
+impl Entity {
+    // The recovery kit is carried on the service arm. Calling a loaded
+    // hauler away to repair a tank must not discard its finite ore.
+    fn loaded(&self) -> bool {
+        self.cargo > 0 || self.kit
+    }
+
+    // Direct mine runs use opposite sides of a curved haul road. Retain the
+    // A* path for detours and whenever either swept half intersects terrain.
+    pub(super) fn haul_curve(&mut self, map: &Map) {
+        let d = dist(self.p, self.dest);
+        if self.path.len() != 1 || d < 2.45 || self.path[0] != self.dest {
+            return;
+        }
+        let seam = if self.team == 0 {
+            self.goal
+        } else {
+            flip(self.goal)
+        };
+        let offset = if seam.0 < HOME.0 { 0.83 } else { -0.83 } / d;
+        let (x, y) = self.p;
+        let (dx, dy) = (self.dest.0 - x, self.dest.1 - y);
+        let r = radius(TRUCK);
+        for scale in [1., 0.8, 0.55] {
+            let bend = (
+                x + dx * 0.5 - dy * offset * scale,
+                y + dy * 0.5 + dx * offset * scale,
+            );
+            if map.traversable(self.p, bend, r) && map.traversable(bend, self.dest, r) {
+                self.path.push(bend);
+                break;
+            }
+        }
+    }
+
+    pub(super) fn turn_to(&mut self, p: P) -> bool {
+        let delta = (p.1 - self.p.1).atan2(p.0 - self.p.0) - self.face;
+        let angle = delta.sin().atan2(delta.cos());
+        self.face += angle.clamp(-TURN, TURN);
+        self.aim = self.face;
+        angle.abs() <= TURN
+    }
+
+    // A truck may steer at rest. Every nonzero displacement is along its
+    // current forward axis, including when avoiding another moving hull.
+    pub(super) fn drive(&mut self, map: &Map, q: P, best: Option<P>, step: f32) {
+        let Some(p) = best else {
+            self.drive_speed = 0.;
+            self.stalled += 1;
+            return;
+        };
+        let aligned = self.turn_to(p);
+        let (s, c) = self.face.sin_cos();
+        let forward = ((p.0 - self.p.0) * c + (p.1 - self.p.1) * s) / step;
+        let brake = if self.path.len() == 1 {
+            (dist(self.p, q) * 0.10).sqrt()
+        } else {
+            step
+        };
+        let speed = step.min(self.drive_speed + 0.065).min(brake) * forward.clamp(0., 1.).powi(2);
+        let next = (self.p.0 + c * speed, self.p.1 + s * speed);
+        if speed < 0.018
+            || !map.traversable(self.p, next, radius(TRUCK))
+            || (!aligned && !map.traversable(next, q, radius(TRUCK)))
+        {
+            self.drive_speed = 0.;
+            if aligned {
+                self.stalled += 1;
+            }
+            return;
+        }
+        self.drive_speed = speed;
+        if dist(next, q) > dist(self.p, q) - speed * 0.15 {
+            self.stalled += 1;
+        } else {
+            self.stalled = 0;
+        }
+        self.p = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ore_replaces_pads_and_is_not_buildable() {
+        let mut g = Game::new();
+        let start = g.mats;
+        assert_eq!(g.order(0, 0, 6, SEAMS[0], 2), 1);
+        assert_eq!(g.place(0, GUN, SEAMS[0]), 2);
+        assert_eq!(g.mats, start);
+        for p in SEAMS {
+            assert_eq!(g.map.ground[cell(flip(p))], 3);
+            assert!(g.map.block[cell(p)]);
+            assert!(cutting_face(&g.map, p, HOME, |_| true).is_some());
+        }
+    }
+
+    #[test]
+    fn every_displacement_is_forward_and_return_tracks_have_a_separate_bend() {
+        let mut g = Game::new();
+        let mut outbound = [0.; 2];
+        let mut inbound = [0.; 2];
+        let mut turning = 0;
+        for _ in 0..130 {
+            let before = g.units.clone();
+            g.step();
+            for (u, prev) in g.units.iter().zip(before).filter(|(u, _)| u.kind == TRUCK) {
+                let (x, y) = (u.p.0 - prev.p.0, u.p.1 - prev.p.1);
+                let (s, c) = u.face.sin_cos();
+                assert!((u.face - prev.face).abs() <= TURN + 1e-5);
+                assert!(x * c + y * s >= -1e-5 && (x * s - y * c).abs() < 1e-5);
+                assert!(g.map.traversable(prev.p, u.p, radius(TRUCK)));
+                if u.cargo > 0 && (u.face - prev.face).abs() > 0.1 {
+                    turning += 1;
+                }
+                if u.team == 0 && (12.5..12.9).contains(&u.p.1) {
+                    let lane = if u.cargo > 0 {
+                        &mut inbound
+                    } else {
+                        &mut outbound
+                    };
+                    lane[u.id as usize - 3] = u.p.0;
+                }
+            }
+        }
+        for (a, b) in outbound.into_iter().zip(inbound) {
+            assert!(
+                a > 0. && b > 0. && (a - b).abs() > 0.65,
+                "outbound {a} inbound {b}"
+            );
+        }
+        assert!(turning > 12);
+        assert_eq!(g.mats, [215 + 26 + 2 * PAYLOAD; 2]);
+    }
+
+    #[test]
+    fn drill_reserves_once_and_a_partial_last_load_only_pays_at_base() {
+        let mut g = Game::new();
+        let start = g.mats[0];
+        g.ore.remaining[0] = 5;
+        let id = g.units[2].id;
+        let other = g.units[3].id;
+        assert_eq!(g.order(0, other, HARVEST, SEAMS[0], 1), 13);
+        assert_eq!(g.order(0, id, HARVEST, HOME, 1), 3);
+        assert_eq!(g.order(0, other, 4, HOME, 0), 0);
+        let mut loaded = false;
+        for _ in 0..120 {
+            g.step();
+            let truck = &g.units[2];
+            if truck.cargo > 0 {
+                assert_eq!(truck.cargo, 5);
+                assert_eq!(g.ore.remaining[0], 0);
+                loaded = true;
+            }
+            if loaded && truck.cargo == 0 {
+                break;
+            }
+            assert_eq!(g.mats[0], start + (g.tick / 5) as i32);
+        }
+        assert!(loaded);
+        assert_eq!(g.mats[0], start + (g.tick / 5) as i32 + 5);
+        g.step();
+        assert_ne!(g.units[2].goal, SEAMS[0]);
+        assert_eq!(g.order(0, id, HARVEST, SEAMS[3], 1), 0);
+        assert_eq!(g.units[2].goal, SEAMS[3]);
+        for _ in 0..200 {
+            g.step();
+        }
+        assert!(g.ore.remaining[3] < CAPACITY);
+        assert_eq!(g.ore.remaining[0], 0);
+    }
+
+    #[test]
+    fn six_miners_find_distinct_rocks_and_get_past_a_parked_tank() {
+        let mut g = Game::new();
+        let mut delivered = std::collections::BTreeSet::new();
+        for tick in 0..900 {
+            if tick < 280 && tick % 70 == 0 {
+                assert_eq!(g.order(0, 1, 5, HOME, TRUCK as u32), 0);
+            }
+            let before = g.units.clone();
+            g.step();
+            let mut claims = std::collections::BTreeSet::new();
+            for (u, v) in g
+                .units
+                .iter()
+                .zip(before)
+                .filter(|(u, _)| u.team == 0 && u.kind == TRUCK)
+            {
+                if u.target > 0 {
+                    assert!(claims.insert(u.target));
+                }
+                if v.cargo > 0 && u.cargo == 0 {
+                    delivered.insert(u.id);
+                }
+            }
+        }
+        assert_eq!(delivered.len(), 6);
+    }
+
+    #[test]
+    fn parked_truck_blocks_one_face_but_not_the_entire_rock() {
+        let mut g = Game::new();
+        let seam = SEAMS[0];
+        let initial = g.units[2].bay.unwrap();
+        g.order(0, 4, 4, HOME, 0);
+        g.units[3].p = initial;
+        g.step();
+        assert_ne!(g.units[2].bay, Some(initial));
+        let mut cut = false;
+        for _ in 0..180 {
+            g.step();
+            if g.units[2].cargo > 0 {
+                assert_eq!(g.units[2].goal, seam);
+                cut = true;
+            } else if cut {
+                break;
+            }
+        }
+        assert!(cut && !g.units[2].loaded());
+        assert_eq!(g.mats[0], 215 + PAYLOAD + (g.tick / 5) as i32);
+    }
+
+    #[test]
+    fn diverting_a_full_hauler_keeps_ore_and_refunds_only_unused_kits() {
+        for cancel in [false, true] {
+            let mut g = Game::new();
+            g.order(0, 4, 4, HOME, 0);
+            for _ in 0..50 {
+                g.step();
+            }
+            assert_eq!(g.units[2].cargo, PAYLOAD);
+            g.units[7].down = true;
+            g.units[7].saved = true;
+            let id = g.units[7].id;
+            assert_eq!(g.order(0, 3, REPAIR, HOME, id), 0);
+            assert!(g.units[2].kit);
+            assert_eq!(g.units[2].cargo, PAYLOAD);
+            if cancel {
+                assert_eq!(g.order(0, 3, HARVEST, HOME, 0), 0);
+            }
+            for _ in 0..300 {
+                g.step();
+                if g.units[2].cargo == 0 {
+                    break;
+                }
+            }
+            assert_eq!(g.units[2].cargo, 0);
+            assert!(!g.units[2].kit);
+            assert_eq!(g.units[7].down, cancel);
+            assert_eq!(
+                g.mats[0],
+                215 + (g.tick / 5) as i32 + PAYLOAD - if cancel { 0 } else { KIT_PRICE }
+            );
+        }
+    }
+
+    #[test]
+    fn dispatch_cannot_reveal_exhaustion_on_the_far_side_of_the_map() {
+        let mut g = Game::new();
+        let n = SEAMS.len() - 1;
+        let p = SEAMS[n];
+        g.ore.remaining[n] = 0;
+        assert_eq!(g.fog[0][cell(p)], 0);
+        assert_eq!(g.order(0, 3, HARVEST, p, 1), 0);
+        g.step();
+        assert_eq!(g.units[2].goal, p);
+        assert!(!g.ore.spent[0][n]);
+    }
+}

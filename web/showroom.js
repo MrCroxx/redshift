@@ -411,7 +411,7 @@ const views = [
   [[-4.34, 14.81, 9.28], [0, 0.645, 1.18], '战术俯视'],
   [[-1.072, 0.571, 1.344], [0, 0.31, 0.059], '警戒兵'],
   [[-1.58, 1.976, 2.225], [0, 0.082, 0], '侦察机'],
-  [[-2.329, 1.477, 2.127], [0, 0.343, 0.127], '工程车'],
+  [[-2.329, 1.477, 2.127], [0, 0.408, 0.087], '采矿工程车'],
 ];
 let current = 0;
 function draw() {
@@ -497,7 +497,12 @@ function animate(ms) {
     const run = Math.min(1, (t % 7) * 2.5, Math.max(0, 3.65 - (t % 7)));
     march(rigs[3], t * 1.87, run, t, 0.18 * Math.sin(t * 1.5), run ? 0 : Math.max(0, 1 - (t % 0.67) * 5));
   }
-  if (truck.visible) vehicles(rigs[5], t, { travel: t * 0.71, working: true });
+  if (truck.visible) {
+    const phase = t % 5;
+    const working = Math.min(1, phase * 4, Math.max(0, 3.25 - phase) * 4);
+    const fill = Math.min(1, phase / 3, Math.max(0, 4.6 - phase) * 1.67);
+    vehicles(rigs[5], t, { working, fill, cutter: 8.5 * (Math.floor(t / 5) * 3.25 + Math.min(phase, 3.25)) });
+  }
   if (skimmer.visible) {
     skimmer.position.y = 0.225 + 0.036 * Math.sin(t * 2.8);
     skimmer.rotation.z = 0.106 * Math.sin(t * 1.95);

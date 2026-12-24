@@ -224,19 +224,37 @@ test('debris is pooled, paused poses are stable, and flight is independent of re
   low.forEach((v, i) => near(v, high[i]));
 });
 
-test('loaded trucks reverse out of the bay and the cutter spins down continuously', () => {
-  const mining = { ...base, kind: 'truck', order: 'mine', work: 12 };
-  let m = advanceMotion(null, mining, 0);
-  const loaded = { ...mining, cargo: 12, work: 0, face: Math.PI, aim: Math.PI };
-  for (let i = 1; i <= 8; i++) {
-    const last = sampleMotion(m, 1);
-    m = advanceMotion(m, { ...loaded, x: mining.x - i * 0.24 }, i);
-    const start = sampleMotion(m, 0),
-      end = sampleMotion(m, 1);
-    near(start.cutter, last.cutter);
-    near(start.work, last.work);
-    assert(end.stride < start.stride);
-    near(end.hull, Math.PI / 2);
+test('trucks pivot first, drive forward on both legs and stop the cutters before unloading', () => {
+  const tape = playback(engine(bytes));
+  for (const pov of [-1, 0]) {
+    let m,
+      travel = 0,
+      turning = 0,
+      full = 0,
+      empty = 0;
+    for (let { frame } = tape.reset(); frame.tick < 100; { frame } = tape.advance()) {
+      const u = frame.units.find((u) => u.id === 3);
+      const prev = m;
+      m = advanceMotion(m, u, frame.tick, null, null, pov, tape.paths(pov)?.get(u.id));
+      if (!prev) continue;
+      const start = sampleMotion(m, 0);
+      const last = sampleMotion(prev, 1);
+      for (const key of ['cutter', 'work', 'fill', 'hull', 'stride']) near(start[key], last[key]);
+      if (m.travel > 0.01) {
+        assert.ok(m.along > m.travel * 0.93, 'truck slid at tick ' + frame.tick);
+        if (u.cargo) full += m.along;
+        else empty += m.along;
+        travel += m.travel;
+      }
+      const end = sampleMotion(m, 1);
+      if (u.cargo && m.travel === 0) turning += Math.abs(arc(end.hull - start.hull));
+      if (u.work && u.cargo) {
+        near(start.cutter, end.cutter);
+        near(end.work, 0);
+        assert(end.fill < start.fill || u.work === 1);
+      }
+      if (u.work > 7 && !u.cargo) assert(end.work > 0.99 && end.cutter > start.cutter);
+    }
+    assert(travel > 7 && full > 3 && empty > 3 && turning > 1.4);
   }
-  near(sampleMotion(m, 1).work, 0);
 });

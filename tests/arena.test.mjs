@@ -106,7 +106,9 @@ test('external two-process match replays identically at every simulation tick', 
     const entries = new Map(replay.orders);
     assert(replay.combat.tick > 0 && replay.combat.tick < replay.tick);
     assert(replay.damage.tick < replay.damage.end && replay.damage.end < replay.tick);
-    assert.equal(replay.repair, undefined);
+    assert(replay.repair.tick < replay.repair.end && replay.repair.end < replay.tick);
+    assert(replay.mining.tick < replay.mining.end && replay.mining.end < replay.combat.tick);
+    const miner = (frame) => frame.units.find((u) => u.id === replay.mining.id);
     checkFootprints(a.state(), a.land);
     for (let t = 0; t < replay.tick; t++) {
       if (t % INTERVAL === 0) {
@@ -118,9 +120,16 @@ test('external two-process match replays identically at every simulation tick', 
         assert.deepEqual(accepted, entries.get(t) || []);
         for (const [team, order] of entries.get(t) || []) assert.equal(b.apply(team, order), 'ok');
       }
+      if (t === replay.mining.end - 1) assert.equal(miner(a.state()).cargo, replay.mining.amount);
       a.step();
       b.step();
       const frame = a.state();
+      if (frame.tick === replay.mining.tick) {
+        const truck = miner(frame);
+        assert.equal(truck.work, 1);
+        assert.deepEqual([truck.gx, truck.gy], [replay.mining.x, replay.mining.y]);
+      }
+      if (frame.tick === replay.mining.end) assert.equal(miner(frame).cargo, 0);
       if (frame.tick === replay.damage.tick) {
         const u = frame.units.find((u) => u.id === replay.damage.id);
         assert.ok(u.down);

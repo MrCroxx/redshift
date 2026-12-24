@@ -1,5 +1,5 @@
 import { pose, skeleton } from '../art/source/pose.js';
-import { axles, shoulder, elbow, torch } from '../art/source/truck.js';
+import { axles, shoulder, elbow, torch, crown, ramStroke } from '../art/source/truck.js';
 import { arc, clamp, mix } from './kinematics.js';
 import { pivot, aperture } from '../art/source/fork.js';
 import * as T from 'three';
@@ -90,6 +90,7 @@ export function mechanism(body) {
       part('mast') &&
       [-1, 1].flatMap((s) => axles.map((z, i) => ({ wheel: part('wheel' + s + '_' + i), x: s * 0.374, z }))),
     cutters: part('mast') && [part('cutterL'), part('cutterR')],
+    bins: part('mast') && [part('loadL'), part('loadR')],
     mast: part('mast'),
     boom: part('boom'),
     wand: part('wand'),
@@ -157,16 +158,20 @@ export function weld(rig, body, point, amount) {
 export function vehicles(
   r,
   t,
-  { travel = 0, working = 0, cutter, bank = 0, deploy = 0, scan = 0, yaw = 0, steer = 0 } = {},
+  { travel = 0, working = 0, fill = 0, cutter, bank = 0, deploy = 0, scan = 0, yaw = 0, steer = 0 } = {},
 ) {
   if (r.wheels) {
     for (const { wheel, x, z } of r.wheels) {
-      const toe = clamp((z - axles[1]) * steer * 2.1, -0.31, 0.31);
+      const toe = clamp((z - axles[1]) * steer * 3.7, -0.68, 0.68);
       rotateAt(wheel, x, 0.185, z, (travel - yaw * x) / 0.185, toe, 0, 'YXZ');
     }
-    for (const [i, m] of r.cutters.entries())
-      rotateAt(m, i ? 0.232 : -0.232, 0.202, 0.815, cutter ?? (working ? t * 11 : travel * 1.2), 0, 0);
-    r.mast.position.y = working * (0.06 + 0.024 * Math.sin(9 * t));
+    for (const [i, m] of r.cutters.entries()) {
+      const s = i ? 1 : -1;
+      rotateAt(m, s * crown[0], crown[1], crown[2], 0, 0, s * (cutter ?? t * 8.5 * working));
+      m.position.z += working * (ramStroke + 0.009 * Math.sin(18 * t + s));
+      r.bins[i].position.y = 0.213 * fill - 0.014;
+    }
+    r.mast.position.y = working * 0.081;
   }
   if (r.rotors) {
     for (const [i, m] of r.rotors.entries()) {

@@ -50,173 +50,318 @@ function serviceArm(p) {
     p.rod([0.155, 0.874, 0.373], torch, 0.023, steel, 10);
   });
 }
-export function truck() {
-  const p = new Tooling('Extractor');
-  p.box(0, 0.229, -0.039, 0.74, 0.227, 1.361, frame, 0.091, 0.888);
-  for (const s of sides) {
-    for (const [i, z] of axles.entries()) {
-      const x = s * 0.374;
-      p.rod([0, 0.185, z], [x, 0.185, z], 0.061, steel);
-      p.moving('wheel' + s + '_' + i, () => {
-        p.rod([x - s * 0.118, 0.185, z], [x + s * 0.106, 0.185, z], 0.163, black, 24);
-        p.at(x, 0.185, z, (s * Math.PI) / 2, () => {
-          p.ring(0, 0, 0.108, 0.079, 0.137, 0.037, frame, 20);
-          p.ring(0, 0, 0.127, 0.069, 0.107, 0.024, plate, 16);
-          p.rod([0, 0, 0.088], [0, 0, 0.153], 0.059, steel, 10);
-          p.studs(0, 0, 0.143, 0.088, 10, 0.009, chrome);
-          for (let j = 0; j < 20; j++) {
-            const a = (j * TAU) / 20;
-            p.at(
-              0.17 * Math.cos(a),
-              0.17 * Math.sin(a),
-              0,
-              0,
-              () => {
-                p.box(0, 0, 0, 0.031, 0.044, 0.234, black);
-                p.box(0.014, 0, 0, 0.009, 0.029, 0.166, frame);
-              },
-              0,
-              a,
-            );
-          }
-        });
-      });
-      p.box(x, 0.391, z, 0.249, 0.067, 0.398, skin, 0.029, 0.86);
-      p.at(x, 0.428, z, 0, () => {
-        p.box(0, 0, 0, 0.241, 0.039, 0.386, i === 0 ? plate : skin, 0.031, 0.63, -0.036);
-        if (i === 0) p.box(0, 0.018, 0, 0.164, 0.014, 0.078, paint, 0.007);
-        for (const d of sides) p.cyl(0.076 * d, 0.022, 0.081, 0.008, 0.01, steel, 6);
-      });
-    }
-    p.box(s * 0.305, 0.483, -0.318, 0.106, 0.246, 0.782, frame, 0.029, 0.861);
-    for (let j = 0; j < 6; j++) p.box(s * 0.356, 0.534, -0.615 + j * 0.112, 0.034, 0.123, 0.029, steel);
-    p.box(s * 0.191, 0.399, 0.572, 0.081, 0.016, 0.031, warm, 0.008);
-    p.at(s * 0.324, 0.331, 0.591, -s * 0.24, () => {
-      p.box(0, 0, 0, 0.126, 0.171, 0.334, frame, 0.026, 0.92);
-      p.box(0, 0.091, 0, 0.093, 0.044, 0.213, skin, 0.014);
-      p.box(0, 0.011, 0.17, 0.062, 0.013, 0.016, cold);
-    });
-    // Saw heads are open between the teeth, with recessed spindle hubs.
-    p.rod([s * 0.334, 0.355, 0.584], [s * 0.271, 0.233, 0.809], 0.063, steel, 12);
-    p.moving(s < 0 ? 'cutterL' : 'cutterR', () => {
-      p.at(s * 0.232, 0.202, 0.815, (s * Math.PI) / 2, () => {
-        p.ring(0, 0, 0, 0.077, 0.159, 0.143, shadow, 24);
-        p.ring(0, 0, 0.078, 0.071, 0.149, 0.019, steel, 24);
-        p.ring(0, 0, 0.089, 0.064, 0.118, 0.019, skin, 20);
-        p.rod([0, 0, -0.083], [0, 0, 0.116], 0.065, frame, 14);
-        p.studs(0, 0, 0.102, 0.088, 8, 0.009, chrome);
-        for (let j = 0; j < 12; j++) {
-          const a = (j * TAU) / 12;
+
+// The two inductor crowns share their optical axes with the cutting effects.
+// Local +Z is forward. All pivots are in the same space as the service arm.
+export const crown = [0.265, 0.302, 0.798];
+export const ramStroke = 0.116;
+const enamel = 0xa6a596,
+  tungsten = 0x1666b71,
+  oxide = 0x1415358;
+
+// Sweep a chamfered transverse section along the vehicle. Raising the outer
+// corners gives the top plates a ridge instead of a rectangular silhouette.
+function casting(p, sections, finish) {
+  const loops = sections.map(([z, x, y, w, h]) => [
+    [x - w * 0.64, y - h, z],
+    [x - w, y - h * 0.44, z],
+    [x - w * 0.9, y + h * 0.4, z],
+    [x - w * 0.51, y + h * 0.85, z],
+    [x, y + h, z],
+    [x + w * 0.51, y + h * 0.85, z],
+    [x + w * 0.9, y + h * 0.4, z],
+    [x + w, y - h * 0.44, z],
+    [x + w * 0.64, y - h, z],
+  ]);
+  p.layers(loops, finish, true);
+}
+
+function runningGear(p, s) {
+  for (const [i, z] of axles.entries()) {
+    const x = s * 0.374;
+    p.rod([0, 0.201, z], [x, 0.185, z], 0.057, tungsten);
+    p.moving('wheel' + s + '_' + i, () => {
+      p.at(x, 0.185, z, (s * Math.PI) / 2, () => {
+        // Hollow wheel motors with split chevrons and a bronze retaining lip.
+        p.ring(0, 0, 0, 0.101, 0.169, 0.19, black, 24);
+        p.ring(0, 0, 0.075, 0.073, 0.142, 0.049, frame, 20);
+        p.ring(0, 0, 0.103, 0.09, 0.12, 0.019, tungsten, 20);
+        p.ring(0, 0, 0.112, 0.073, 0.084, 0.01, i === 1 ? paint : enamel, 18);
+        p.rod([0, 0, -0.095], [0, 0, 0.08], 0.073, shadow, 14);
+        p.rod([0, 0, 0.08], [0, 0, 0.092], 0.04, steel, 8);
+        p.studs(0, 0, 0.114, 0.104, 8, 0.009);
+        for (let j = 0; j < 20; j++) {
+          const a = (j * TAU) / 20;
           p.at(
-            0.169 * Math.cos(a),
-            0.169 * Math.sin(a),
+            0.171 * Math.cos(a),
+            0.171 * Math.sin(a),
             0,
             0,
             () => {
-              p.box(0, 0, 0, 0.055, 0.051, 0.162, steel, 0.009);
-              p.box(0.026, 0, 0, 0.022, 0.021, 0.15, white, 0.006);
+              p.box(0, 0, 0, 0.028, 0.04, 0.201, black);
+              p.box(0.011, 0.004, j % 2 ? -0.038 : 0.038, 0.012, 0.027, 0.129, frame);
             },
             0,
-            a + 0.28,
+            a,
           );
         }
       });
     });
   }
-  // Uncrewed wedge nose. Recess the stereo pair under the upper lip.
-  const nose = (y, w, f, rear) => [
-    [-w, y, rear],
-    [w, y, rear],
-    [w, y, f - 0.14],
-    [w * 0.62, y, f],
-    [-w * 0.62, y, f],
-    [-w, y, f - 0.14],
-  ];
-  p.layers(
+  casting(
+    p,
     [
-      nose(0.286, 0.328, 0.656, -0.051),
-      nose(0.369, 0.314, 0.631, -0.052),
-      nose(0.504, 0.259, 0.364, -0.03),
-      nose(0.535, 0.224, 0.298, 0.004),
+      [-0.817, s * 0.366, 0.445, 0.044, 0.027],
+      [-0.668, s * 0.373, 0.453, 0.143, 0.081],
+      [0.401, s * 0.38, 0.439, 0.139, 0.067],
+      [0.632, s * 0.381, 0.373, 0.107, 0.059],
     ],
-    skin,
-    true,
+    frame,
+  );
+  for (const [i, z] of axles.entries()) {
+    p.at(
+      0.399 * s,
+      0.434,
+      z,
+      0,
+      () => {
+        p.box(0, 0.022, 0, 0.246, 0.088, 0.374, i === 2 ? enamel : skin, 0.044, 0.81, -0.035);
+        p.box(0.113 * s, 0.026, 0, 0.026, 0.055, 0.224, i === 0 ? paint : plate, 0.009);
+        for (const d of [-1, 1])
+          p.rod([0.122 * s, 0.028, d * 0.117], [0.136 * s, 0.028, d * 0.117], 0.012, steel, 6);
+        if (i === 2) {
+          p.box(0.055 * s, 0.064, -0.075, 0.099, 0.009, 0.058, paint, 0.009);
+          p.box(0.056 * s, 0.064, -0.014, 0.098, 0.009, 0.015, shadow);
+        }
+      },
+      0,
+      -s * 0.17,
+    );
+  }
+}
+
+function cuttingHead(p, s) {
+  const [offset, y, z] = crown;
+  const x = s * offset;
+  // A load-bearing arch, linear slide and two flexible coolant lines. The
+  // barrel of the slide stays inboard as the open rotor feeds into the face.
+  casting(
+    p,
+    [
+      [0.004, s * 0.237, 0.402, 0.124, 0.164],
+      [0.396, s * 0.303, 0.385, 0.159, 0.159],
+      [0.632, x, 0.336, 0.159, 0.122],
+      [0.678, x, 0.326, 0.133, 0.091],
+    ],
+    shadow,
+  );
+  p.rod([x, y, 0.421], [x, y, 0.763], 0.132, tungsten, 18);
+  p.ring(x, y, 0.646, 0.116, 0.206, 0.147, frame, 24);
+  p.ring(x, y, 0.712, 0.136, 0.174, 0.017, steel, 24);
+  p.ring(x, y, 0.736, 0.124, 0.148, 0.027, cold, 24);
+  p.rod([x, y, 0.58], [x, y, 0.789], 0.102, black, 18);
+  p.ring(x, y, 0.787, 0.058, 0.092, 0.028, chrome, 16);
+  p.rod([x, y, 0.787], [x, y, 0.811], 0.055, glass, 18);
+  p.rod([x, y, 0.811], [x, y, 0.816], 0.023, cold, 14);
+  // Only the moving teeth travel forward. Bright radial windows leave an
+  // open dark throat visible even down the axis of a tool.
+  p.moving(s < 0 ? 'cutterL' : 'cutterR', () => {
+    p.ring(x, y, z - 0.063, 0.103, 0.135, 0.174, steel, 20);
+    p.ring(x, y, z, 0.098, 0.187, 0.109, shadow, 28);
+    p.ring(x, y, z + 0.051, 0.093, 0.158, 0.024, tungsten, 28);
+    p.ring(x, y, z + 0.065, 0.102, 0.112, 0.01, cold, 24);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8;
+      p.ring(x, y, z + 0.026, 0.145, 0.209, 0.138, i % 2 ? frame : plate, 4, 0.666, a);
+      p.ring(x, y, z + 0.099, 0.144, 0.197, 0.019, i % 2 ? steel : enamel, 4, 0.49, a + 0.098);
+      p.at(
+        x + 0.17 * Math.cos(a + 0.36),
+        y + 0.17 * Math.sin(a + 0.36),
+        z + 0.106,
+        0,
+        () => {
+          p.box(0, 0, 0, 0.039, 0.074, 0.072, chrome, 0.009, 0.65, 0.008);
+        },
+        0,
+        a + 0.64,
+      );
+    }
+  });
+  p.at(x, y, 0, 0, () => {
+    p.ring(0, 0, 0.633, 0.205, 0.236, 0.241, enamel, 18, 2.24, 0.46);
+    p.ring(0, 0, 0.687, 0.236, 0.241, 0.046, paint, 18, 2.24, 0.46);
+    p.ring(0, 0, 0.751, 0.21, 0.244, 0.027, frame, 18, 2.24, 0.46);
+    p.ring(0, 0, 0.761, 0.228, 0.239, 0.013, steel, 16, 2.24, 0.46);
+  });
+  p.hose(
+    [
+      [s * 0.44, 0.463, 0.13],
+      [s * 0.489, 0.523, 0.337],
+      [s * 0.431, 0.528, 0.51],
+      [s * 0.413, 0.45, 0.605],
+    ],
+    0.018,
+    black,
+  );
+  p.rod([s * 0.458, 0.355, 0.37], [s * 0.476, 0.334, 0.637], 0.018, chrome);
+  p.rod([s * 0.458, 0.355, 0.37], [s * 0.466, 0.346, 0.503], 0.029, frame);
+}
+
+function oreBins(p, s) {
+  const x = s * 0.324;
+  // Raked twin bunkers. A low black plenum separates the freestanding
+  // armour ribs from the open bins so the flank reads at RTS scale.
+  casting(
+    p,
+    [
+      [-0.838, x, 0.579, 0.105, 0.078],
+      [-0.735, x, 0.572, 0.182, 0.146],
+      [-0.202, x, 0.562, 0.183, 0.111],
+      [0.124, s * 0.28, 0.495, 0.145, 0.081],
+    ],
+    shadow,
+  );
+  for (const d of sides) {
+    const edge = x + d * 0.12;
+    p.rod([edge, 0.707, -0.733], [edge, 0.636, 0.025], 0.025, steel);
+    p.rod([edge, 0.67, -0.733], [edge, 0.595, 0.025], 0.039, frame);
+  }
+  p.moving(s < 0 ? 'loadL' : 'loadR', () => {
+    p.box(x, 0.507, -0.356, 0.216, 0.164, 0.704, oxide, 0.039, 0.86);
+    for (let i = 0; i < 5; i++) {
+      const z = -0.625 + i * 0.132;
+      p.at(
+        x,
+        0.578,
+        z,
+        0,
+        () => {
+          p.box(0, 0, 0, 0.187, 0.09, 0.122, i % 2 ? 0x148908c : 0x156ae9e, 0.029, 0.76);
+          p.box(0, 0.044, 0, 0.105, 0.007, 0.011, cold);
+        },
+        0.12,
+        -s * 0.05,
+      );
+    }
+  });
+  p.at(x, 0.626, -0.761, Math.PI, () => {
+    p.box(0, 0, 0, 0.3, 0.279, 0.098, frame, 0.032, 0.87);
+    for (let i = 0; i < 5; i++)
+      p.box(0, 0.086 - 0.043 * i, 0.057, 0.202, 0.024, 0.04, i === 1 ? warm : tungsten, 0.009);
+    p.box(0, -0.132, 0.064, 0.206, 0.032, 0.018, paint);
+  });
+  // The armour follows a broken pointed vault. Taper each fan towards the
+  // shoulders, keeping the moving service boom and ore feed clear.
+  for (let i = 0; i < 4; i++) {
+    const z = -0.615 + i * 0.194,
+      h = 0.944 - 0.061 * i;
+    const rib = (x0, y0, span, d, off) => [
+      [x0 - span, y0, z + off - d],
+      [x0 + span, y0, z + off - d],
+      [x0 + span, y0, z + off + d],
+      [x0 - span, y0, z + off + d],
+    ];
+    p.layers(
+      [
+        rib(s * 0.468, 0.448, 0.046, 0.091, 0.015),
+        rib(s * 0.502, 0.596, 0.058, 0.078, 0),
+        rib(s * 0.456, h - 0.138, 0.04, 0.064, -0.046),
+        rib(s * 0.348, h - 0.018, 0.026, 0.046, -0.123),
+        rib(s * 0.312, h, 0.009, 0.027, -0.142),
+      ],
+      i === 0 ? enamel : i === 2 ? paint : skin,
+      true,
+    );
+    p.rod([s * 0.533, 0.576, z - 0.054], [s * 0.484, h - 0.115, z - 0.103], 0.016, tungsten);
+    p.rod([s * 0.481, h - 0.115, z - 0.103], [s * 0.352, h - 0.012, z - 0.172], 0.012, steel);
+    p.rod([s * 0.544, 0.562, z], [s * 0.565, 0.562, z], 0.024, steel, 8);
+    p.rod([s * 0.561, 0.562, z], [s * 0.57, 0.562, z], 0.012, shadow, 6);
+  }
+  p.hose(
+    [
+      [s * 0.455, 0.493, 0.166],
+      [s * 0.515, 0.591, 0.118],
+      [s * 0.491, 0.654, 0.003],
+      [s * 0.403, 0.653, -0.085],
+    ],
+    0.023,
+    tungsten,
+  );
+}
+export function truck() {
+  const p = new Tooling('Extractor');
+  casting(
+    p,
+    [
+      [-0.803, 0, 0.24, 0.168, 0.071],
+      [-0.679, 0, 0.253, 0.347, 0.148],
+      [0.333, 0, 0.24, 0.376, 0.153],
+      [0.767, 0, 0.212, 0.086, 0.107],
+    ],
+    frame,
   );
   for (const s of sides) {
-    p.at(
-      0.142 * s,
-      0.453,
-      0.473,
-      0,
-      () => {
-        p.box(0, 0, 0, 0.181, 0.027, 0.294, s < 0 ? plate : skin, 0.019, 0.93, -0.018);
-        p.box(0, 0.015, -0.073, 0.13, 0.012, 0.088, shadow, 0.008);
-        for (let j = 0; j < 4; j++) p.box(0, 0.022, -0.101 + j * 0.018, 0.124, 0.009, 0.007, steel);
-        p.box(0, 0.017, 0.086, 0.148, 0.011, 0.029, s < 0 ? paint : white, 0.006);
-      },
-      0.463,
-    );
-    p.hose(
-      [
-        [s * 0.28, 0.38, 0.312],
-        [s * 0.285, 0.46, 0.42],
-        [s * 0.318, 0.44, 0.585],
-        [s * 0.293, 0.331, 0.71],
-      ],
-      0.014,
-      black,
-    );
-    p.rod([s * 0.259, 0.397, 0.407], [s * 0.232, 0.245, 0.781], 0.024, chrome);
-    p.rod([s * 0.259, 0.397, 0.407], [s * 0.249, 0.343, 0.568], 0.038, frame);
+    runningGear(p, s);
+    oreBins(p, s);
+    cuttingHead(p, s);
   }
-  p.box(0, 0.444, 0.511, 0.115, 0.074, 0.075, shadow, 0.012);
+  // A long armoured sensor hood and recessed aperture above the intake.
+  casting(
+    p,
+    [
+      [-0.784, 0, 0.471, 0.105, 0.163],
+      [-0.605, 0, 0.518, 0.183, 0.196],
+      [-0.024, 0, 0.533, 0.228, 0.193],
+      [0.237, 0, 0.516, 0.292, 0.207],
+      [0.565, 0, 0.472, 0.189, 0.15],
+      [0.737, 0, 0.372, 0.078, 0.078],
+    ],
+    skin,
+  );
+  casting(
+    p,
+    [
+      [-0.101, 0, 0.639, 0.163, 0.103],
+      [0.224, 0, 0.631, 0.306, 0.126],
+      [0.505, 0, 0.579, 0.227, 0.094],
+      [0.672, 0, 0.48, 0.091, 0.046],
+    ],
+    enamel,
+  );
+  casting(
+    p,
+    [
+      [0.218, 0, 0.748, 0.073, 0.018],
+      [0.473, 0, 0.675, 0.048, 0.018],
+      [0.637, 0, 0.539, 0.018, 0.012],
+    ],
+    paint,
+  );
   for (const s of sides) {
-    p.ring(s * 0.027, 0.455, 0.553, 0.014, 0.023, 0.023, steel, 14);
-    p.rod([s * 0.027, 0.455, 0.547], [s * 0.027, 0.455, 0.565], 0.014, glass, 12);
-  }
-  p.box(0, 0.431, -0.316, 0.549, 0.239, 0.735, black, 0.038);
-  // Curved paired ore cassettes, steel bands and a recessed service spine.
-  for (const s of sides) {
-    const x = s * 0.148;
-    p.rod([x, 0.541, -0.715], [x, 0.541, 0.075], 0.141, plate, 16);
-    p.rod([x, 0.541, -0.611], [x, 0.541, -0.516], 0.143, paint, 16);
-    for (const z of [-0.682, -0.494, -0.15, 0.005]) {
-      p.ring(x, 0.541, z, 0.136, 0.151, 0.031, frame, 16);
-      p.box(x, 0.691, z, 0.084, 0.018, 0.038, steel, 0.007);
-    }
-    p.at(x, 0.548, -0.718, Math.PI, () => {
-      p.ring(0, 0, 0, 0.048, 0.099, 0.041, frame, 18);
-      p.studs(0, 0, 0.022, 0.073, 8, 0.008);
-    });
-    p.hose(
-      [
-        [x, 0.666, -0.668],
-        [x, 0.705, -0.615],
-        [x, 0.686, -0.107],
-        [x, 0.603, 0.102],
-      ],
-      0.012,
-      shadow,
-    );
+    p.rod([0.223 * s, 0.687, 0.148], [0.123 * s, 0.588, 0.574], 0.012, tungsten);
     p.at(
-      s * 0.284,
-      0.555,
-      -0.293,
-      0,
+      0.192 * s,
+      0.604,
+      0.465,
+      0.39 * s,
       () => {
-        p.box(0, 0, 0, 0.117, 0.113, 0.745, skin, 0.023, 0.761);
-        for (let i = 0; i < 8; i++) p.box(0.036 * s, 0.048, -0.096 + i * 0.039, 0.046, 0.019, 0.017, frame);
+        p.box(0, 0, 0, 0.161, 0.097, 0.086, frame, 0.019, 0.897);
+        p.box(0, 0, 0.046, 0.139, 0.065, 0.032, glass, 0.01);
+        p.box(0, 0, 0.063, 0.108, 0.017, 0.01, warm);
       },
-      0,
-      -s * 0.586,
+      0.16,
     );
+    for (let i = 0; i < 6; i++)
+      p.box(0.083 * s, 0.718, -0.512 + i * 0.066, 0.12, 0.041, 0.032, frame, 0.009, 0.732);
+    p.rod([0.079 * s, 0.463, 0.658], [0.072 * s, 0.449, 0.729], 0.033, black, 12);
+    p.rod([0.072 * s, 0.449, 0.726], [0.072 * s, 0.449, 0.739], 0.019, cold, 12);
   }
-  p.box(0, 0.624, -0.34, 0.081, 0.062, 0.767, frame, 0.014);
   p.moving('mast', () => {
-    p.cyl(0, 0.661, -0.587, 0.033, 0.173, steel, 12);
-    p.box(0, 0.747, -0.587, 0.133, 0.069, 0.091, frame, 0.017, 0.92);
-    p.box(0, 0.751, -0.539, 0.096, 0.009, 0.014, warm);
-    p.rod([0.037, 0.77, -0.581], [0.04, 0.866, -0.599], 0.004, shadow);
+    p.cyl(-0.091, 0.734, -0.577, 0.052, 0.182, steel, 12);
+    p.box(-0.091, 0.829, -0.58, 0.211, 0.092, 0.134, shadow, 0.028, 0.85);
+    p.box(-0.091, 0.879, -0.58, 0.202, 0.024, 0.146, plate, 0.024);
+    p.box(-0.091, 0.834, -0.511, 0.144, 0.014, 0.012, cold);
+    p.rod([-0.148, 0.852, -0.608], [-0.15, 1.063, -0.677], 0.006, tungsten);
   });
   serviceArm(p);
   return [p];

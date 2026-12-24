@@ -13,20 +13,36 @@ pub fn pos(i: usize) -> P {
 pub fn cell(p: P) -> usize {
     (p.0.round() as usize).min(W - 1) + (p.1.round() as usize).min(H - 1) * W
 }
-pub fn flip(p: P) -> P {
+pub const fn flip(p: P) -> P {
     (W as f32 - 1. - p.0, H as f32 - 1. - p.1)
 }
 pub const HOME: P = (6., 17.);
-pub const SITES: [P; 6] = [
-    (4., 10.),
-    (14., 6.),
-    (17., 24.),
-    (43., 19.),
-    (33., 23.),
-    (30., 5.),
+// Independent ore faces in three irregular belts. Their bedrock remains
+// impassable after exhaustion. Keep the other half of the map rotationally fair.
+const BELTS: [P; 10] = [
+    (3., 10.),
+    (7., 10.),
+    (5., 8.),
+    (2., 7.),
+    (14., 5.),
+    (12., 3.),
+    (15., 2.),
+    (17., 25.),
+    (16., 27.),
+    (20., 26.),
 ];
+pub const SEAMS: [P; BELTS.len() * 2] = {
+    let mut a = [(0., 0.); BELTS.len() * 2];
+    let mut i = 0;
+    while i < BELTS.len() {
+        a[i] = BELTS[i];
+        a[i + BELTS.len()] = flip(BELTS[i]);
+        i += 1;
+    }
+    a
+};
 pub struct Map {
-    // 0 basin, 1 rock, 2 ridge, 3 ore, 4 expansion pad
+    // 0 basin, 1 rock, 2 ridge, 3 ore-bearing rock
     pub ground: [u8; N],
     pub block: [bool; N],
     pub revision: u32,
@@ -71,16 +87,9 @@ impl Map {
                 m.block[j] = h == 1;
             }
         }
-        for (n, s) in SITES.iter().enumerate() {
-            let home = n % 3 == 0;
-            for i in 0..N {
-                if dist(pos(i), *s) < 2.2 {
-                    m.ground[i] = 0;
-                    m.block[i] = false;
-                }
-            }
-            m.ground[cell(*s)] = if home { 3 } else { 4 };
-            m.block[cell(*s)] = home;
+        for p in SEAMS {
+            m.ground[cell(p)] = 3;
+            m.block[cell(p)] = true;
         }
         m
     }

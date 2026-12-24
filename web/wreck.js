@@ -79,7 +79,7 @@ export function wreck(actor, now, height, burst, land) {
   const tank = kind === 'tank',
     drone = kind === 'drone',
     squad = kind === 'guard';
-  const building = ['hq', 'factory', 'mine'].includes(kind);
+  const building = ['hq', 'factory'].includes(kind);
   const incoming = motion.hit?.angle ?? body.rotation.y;
   const side = Math.sin(incoming - body.rotation.y) > 0 ? -1 : 1;
   const base = root.position.clone(),

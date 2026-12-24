@@ -1,7 +1,7 @@
 // Rates and ranges are gameplay tuning in map tiles. All positions in reports
 // are fixed cell centres. Never send a tracking ID or an independently jittered
 // coordinate: repeated samples of a stationary contact must not defeat masking.
-export const passive = { hq: 13, factory: 0, mine: 9, turret: 10, truck: 0, guard: 10, tank: 8, drone: 0 };
+export const passive = { hq: 13, factory: 0, turret: 10, truck: 0, guard: 10, tank: 8, drone: 0 };
 export const sweep = 14;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const weight = { guard: 1, truck: 2, tank: 3, drone: 1 };

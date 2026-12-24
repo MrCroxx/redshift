@@ -17,6 +17,7 @@ export function perspective(frame, view) {
   const { team, enemies } = view;
   return {
     ...frame,
+    deposits: view.deposits,
     units: [
       ...frame.units.filter((u) => u.team === team),
       ...enemies.map((u) => ({ ...u, team: 1 - team, face: team ? 0 : Math.PI, aim: team ? 0 : Math.PI })),

@@ -1,21 +1,23 @@
+mod mining;
 pub mod nav;
+use mining::Ore;
 use nav::*;
 pub const HQ: usize = 0;
 pub const FACTORY: usize = 1;
-pub const MINE: usize = 2;
+// Slot 2 is retired. Keep unit and shot IDs stable across the Wasm ABI.
 pub const GUN: usize = 3;
 pub const TRUCK: usize = 4;
 pub const GUARD: usize = 5;
 pub const TANK: usize = 6;
 pub const DRONE: usize = 7;
-pub const PRICE: [i32; 8] = [0, 120, 145, 85, 50, 45, 90, 50];
-pub const RARE: [i32; 8] = [0, 10, 15, 5, 0, 0, 5, 5];
-pub const TIME: [u32; 8] = [0, 120, 110, 70, 55, 45, 90, 55];
-const HP: [i32; 8] = [1150, 540, 440, 260, 90, 84, 210, 70];
-const ARM: [i32; 8] = [3, 2, 2, 2, 1, 0, 3, 0];
+pub const PRICE: [i32; 8] = [0, 120, 0, 85, 50, 45, 90, 50];
+pub const RARE: [i32; 8] = [0, 10, 0, 5, 0, 0, 5, 5];
+pub const TIME: [u32; 8] = [0, 120, 0, 70, 55, 45, 90, 55];
+const HP: [i32; 8] = [1150, 540, 0, 260, 90, 84, 210, 70];
+const ARM: [i32; 8] = [3, 2, 0, 2, 1, 0, 3, 0];
 const SPEED: [f32; 8] = [0., 0., 0., 0., 2.45, 2.65, 2.05, 4.4];
 const RANGE: [f32; 8] = [6., 0., 0., 6.6, 0., 4.25, 5.5, 0.];
-pub const SIGHT: [f32; 8] = [8., 5., 5., 7., 4., 7., 6., 8.];
+pub const SIGHT: [f32; 8] = [8., 5., 0., 7., 4., 7., 6., 8.];
 // Hull footprints exclude gun barrels, antennae and the raised manipulators.
 pub fn radius(kind: usize) -> f32 {
     match kind {
@@ -32,6 +34,7 @@ const PUSH: u8 = 2;
 const FOCUS: u8 = 3;
 const HARVEST: u8 = 7;
 const REPAIR: u8 = 9;
+const KIT_PRICE: i32 = 24;
 pub const HZ: u32 = 10;
 pub fn home(t: usize) -> P {
     if t == 0 {
@@ -41,7 +44,7 @@ pub fn home(t: usize) -> P {
     }
 }
 fn size(k: usize) -> i32 {
-    if k <= MINE {
+    if k <= FACTORY {
         1
     } else {
         0
@@ -74,6 +77,9 @@ pub struct Entity {
     aim: f32,
     work: u32,
     cargo: i32,
+    kit: bool,
+    drive_speed: f32,
+    bay: Option<P>,
     down: bool,
     saved: bool,
     siege: bool,
@@ -87,6 +93,7 @@ impl Entity {
     fn command(&mut self, order: u8, p: P, target: u32) {
         self.order = order;
         self.goal = p;
+        self.bay = None;
         self.target = target;
         self.reset_path();
         self.work = 0;
@@ -123,7 +130,18 @@ impl Entity {
                     path
                 }
             };
+            if self.kind == TRUCK && self.order == HARVEST && !detour {
+                self.haul_curve(map);
+            }
             self.revision = map.revision;
+        }
+        // Roll through a bend once there is room to steer into the next leg.
+        if self.kind == TRUCK
+            && self.path.len() > 1
+            && dist(*self.path.last().unwrap(), self.p) < 0.52
+            && map.traversable(self.p, self.path[self.path.len() - 2], radius(TRUCK))
+        {
+            self.path.pop();
         }
         while self.path.last().is_some_and(|&p| dist(p, self.p) < 0.06) {
             self.path.pop();
@@ -179,6 +197,10 @@ impl Entity {
                 break;
             }
         }
+        if self.kind == TRUCK {
+            self.drive(map, q, best, step);
+            return false;
+        }
         if let Some(p) = best {
             self.p = p;
         }
@@ -201,6 +223,7 @@ pub struct Shot {
 }
 pub struct Game {
     pub map: Map,
+    ore: Ore,
     pub units: Vec<Entity>,
     pub tick: u32,
     pub result: i32,
@@ -220,6 +243,7 @@ impl Game {
     pub fn new() -> Self {
         let mut g = Self {
             map: Map::new(),
+            ore: Ore::new(),
             units: vec![],
             tick: 0,
             result: -1,
@@ -248,13 +272,17 @@ impl Game {
             }
         }
         g.see();
+        g.dispatch();
         g
     }
     fn spawn(&mut self, t: usize, k: usize, p: P, building: bool) {
         if k < TRUCK {
             self.map.mark(p, size(k), true)
         }
-        let face = if t == 0 { 0. } else { std::f32::consts::PI };
+        let mut face = if t == 0 { 0. } else { std::f32::consts::PI };
+        if k == TRUCK {
+            face -= std::f32::consts::FRAC_PI_2;
+        }
         let mut u = Entity {
             id: self.next,
             team: t,
@@ -277,6 +305,9 @@ impl Game {
             aim: face,
             work: 0,
             cargo: 0,
+            kit: false,
+            drive_speed: 0.,
+            bay: None,
             down: false,
             saved: false,
             siege: false,
@@ -336,19 +367,15 @@ impl Game {
         self.fine[t] -= RARE[k];
     }
     pub fn place(&self, t: usize, k: usize, p: P) -> i32 {
-        if !(FACTORY..=GUN).contains(&k) {
+        if !matches!(k, FACTORY | GUN) {
             return 1;
         }
         let r = size(k);
-        let pad = self.map.ground[cell(p)] == 4;
-        if k == MINE && !pad {
-            return 3;
-        }
         if !self.units.iter().any(|u| {
             u.team == t
                 && !u.down
                 && u.build == 0
-                && ((u.kind <= MINE && dist(p, u.p) <= 9.5)
+                && ((u.kind <= FACTORY && dist(p, u.p) <= 9.5)
                     || (u.kind == TRUCK && dist(p, u.p) < 5.))
         }) {
             return 4;
@@ -357,7 +384,7 @@ impl Game {
             for x in -r..=r {
                 let pt = (p.0 + x as f32, p.1 + y as f32);
                 let i = cell(pt);
-                if pt != pos(i) || self.map.block[i] || self.map.ground[i] == 4 && k != MINE {
+                if pt != pos(i) || self.map.block[i] {
                     return 2;
                 }
                 if self.fog[t][i] != 2 {
@@ -506,7 +533,7 @@ impl Game {
                 }
                 dest = e.p;
             }
-            HARVEST if kind == TRUCK => {}
+            HARVEST if kind == TRUCK => return self.assign_seam(i, p, arg != 0),
             REPAIR if kind == TRUCK => {
                 if !self
                     .units
@@ -522,12 +549,12 @@ impl Game {
                 {
                     return 10;
                 }
-                if self.units[i].cargo >= 0 {
-                    if self.mats[t] < 24 {
+                if !self.units[i].kit {
+                    if self.mats[t] < KIT_PRICE {
                         return 5;
                     }
-                    self.mats[t] -= 24;
-                    self.units[i].cargo = -1;
+                    self.mats[t] -= KIT_PRICE;
+                    self.units[i].kit = true;
                 }
             }
             _ => return 1,
@@ -541,6 +568,7 @@ impl Game {
         }
         self.tick += 1;
         self.shots.clear();
+        self.dispatch();
         let snapshot = self.units.clone();
         let mut dmg = vec![0; snapshot.len()];
         let mut repairs = vec![];
@@ -567,7 +595,7 @@ impl Game {
                 }
                 continue;
             }
-            if k == HQ || k == MINE {
+            if k == HQ {
                 if self.tick.is_multiple_of(5) {
                     self.mats[t] += 1
                 }
@@ -616,55 +644,17 @@ impl Game {
                 }
             }
             if k == TRUCK && u.order == HARVEST {
-                // Give the miners distinct approach lanes. If a building blocks
-                // the dock, route to the nearest accessible edge of the site.
-                let loaded = u.cargo != 0;
-                let site = if loaded { home(t) } else { SITES[t * 3] };
-                let lane = snapshot
-                    .iter()
-                    .filter(|v| v.team == t && v.order == HARVEST && v.id < u.id)
-                    .count();
-                if lane >= 2 && !loaded {
-                    u.work = 0;
-                    continue;
-                }
-                let lane = lane.min(1) as f32 * 2. - 1.;
-                let dock = if loaded {
-                    (HOME.0 + lane, HOME.1 - 2.25)
-                } else {
-                    (SITES[0].0 + lane, SITES[0].1 + 1.2)
-                };
-                let dock = if t == 0 { dock } else { flip(dock) };
-                let to = if self.map.fits(dock, radius(k)) {
-                    dock
-                } else {
-                    site
-                };
-                let range = if loaded { 2.85 } else { 1.48 };
-                if dist(u.p, dock) < 0.18 || (to == site && dist(u.p, site) <= range) {
-                    u.work += 1;
-                    if u.work >= if u.cargo == 0 { 37 } else { 6 } {
-                        if u.cargo == 0 {
-                            u.cargo = 12
-                        } else {
-                            self.mats[t] += if u.cargo < 0 { 24 } else { u.cargo };
-                            u.cargo = 0;
-                        }
-                        u.work = 0;
-                        u.reset_path();
-                    }
-                } else {
-                    u.walk(&self.map, to, &snapshot);
-                }
+                self.ore.haul(u, &self.map, &snapshot, &mut self.mats[t]);
                 continue;
             }
             if k == TRUCK && u.order == REPAIR {
                 if let Some(e) = snapshot.iter().find(|e| e.id == u.target && e.down) {
                     if dist(u.p, e.p) < 1.5 && self.map.los(u.p, e.p) {
+                        u.turn_to(e.p);
                         u.work += 1;
                         if u.work == 80 {
                             repairs.push(e.id);
-                            u.cargo = 0;
+                            u.kit = false;
                             u.command(HARVEST, home(t), 0);
                         }
                     } else {
@@ -791,6 +781,7 @@ impl Game {
             }
             u.p = (prev.0 + v.0 * limit, prev.1 + v.1 * limit);
             if limit < 0.1 {
+                u.drive_speed = 0.;
                 u.stalled = 4;
             }
             occupied[i].1 = u.p;
@@ -936,20 +927,6 @@ mod tests {
         assert_eq!(p, b);
     }
     #[test]
-    fn mineral_income_capped_at_two_lanes() {
-        let mut g = Game::new();
-        let start = g.mats[0];
-        g.spawn(0, TRUCK, (8., 20.), false);
-        for _ in 0..40 {
-            g.step();
-        }
-        assert!(dist(g.units[2].p, g.units[3].p) > 1.);
-        for _ in 40..100 {
-            g.step();
-        }
-        assert_eq!(g.mats[0], start + 20 + 24);
-    }
-    #[test]
     fn indirect_fire_needs_sight_and_hits_nearby_friend() {
         let mut g = Game::new();
         g.units.clear();
@@ -992,26 +969,6 @@ mod tests {
         assert_eq!(g.units[7].hp, HP[TANK] * 3 / 5);
     }
 
-    #[test]
-    fn expansion_needs_a_pad_and_visibility_then_pays_out() {
-        let mut g = Game::new();
-        let pad = SITES[1];
-        assert_eq!(g.place(0, MINE, (7., 21.)), 3);
-        assert_eq!(g.place(0, MINE, pad), 4);
-        assert_eq!(g.order(0, 3, MOVE, (11.75, 7.), 0), 0);
-        for _ in 0..60 {
-            g.step();
-        }
-        assert_eq!(g.order(0, 0, 6, pad, MINE as u32), 0);
-        for _ in 0..TIME[MINE] {
-            g.step();
-        }
-        let start = g.fine[0];
-        for _ in 0..50 {
-            g.step();
-        }
-        assert_eq!(g.fine[0], start + 2);
-    }
     #[test]
     fn production_refund_preserves_first_order_and_rally() {
         let mut g = Game::new();

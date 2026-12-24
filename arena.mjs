@@ -56,7 +56,8 @@ let replies = [[], []];
 try {
   for (let t = 0; t < 2; t++) agents.push(connect(args[t], t));
   let frame = game.state();
-  let firstShot, firstVolley, damage, repair;
+  let firstShot, firstVolley, damage, repair, mining;
+  const runs = new Map();
   const disabled = new Map(),
     mechanics = new Map();
   while (frame.result < 0) {
@@ -72,6 +73,25 @@ try {
       game.step();
       frame = game.state();
       const { tick, shots, units } = frame;
+      // Bookmark an uninterrupted trip only after ore reaches the apron.
+      if (!mining || tick < mining.end + 2 * HZ) {
+        for (const u of units) {
+          if (u.kind !== 'truck' || (mining && u.id >= mining.id)) continue;
+          if (u.order !== 'mine') {
+            runs.delete(u.id);
+            continue;
+          }
+          if (!u.cargo && !u.kit && u.work === 1) {
+            runs.set(u.id, { id: u.id, team: u.team, tick, x: u.gx, y: u.gy });
+          }
+          const from = previous.units.find((v) => v.id === u.id);
+          const run = runs.get(u.id);
+          if (run && from?.cargo > 0 && !u.cargo) {
+            mining = { ...run, end: tick, amount: from.cargo };
+            break;
+          }
+        }
+      }
       if (!firstVolley) {
         const tanks = shots.filter((s) => s.k === 6 || s.k === 8);
         const hit = tanks[0] ?? shots[0];
@@ -112,13 +132,16 @@ try {
     combat: firstVolley ?? firstShot,
     damage,
     repair,
+    mining,
     names: agents.map((a) => a.name),
     orders,
     result: frame.result,
     tick: frame.tick,
     kills: frame.kills,
   };
-  const page = share && log.combat ? template.replace('<main>', '<main data-cue="combat">') : template;
+  const cue = process.env.REPLAY_CUE || 'combat';
+  if (!['combat', 'mining', 'repair', 'damage'].includes(cue)) throw Error('Unknown replay cue: ' + cue);
+  const page = share && log[cue] ? template.replace('<main>', '<main data-cue="' + cue + '">') : template;
   const output = writeTimestampedHtml(
     process.env.REPLAY || (share ? 'Redshift' : 'match'),
     page.replace('id="record">null', () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c')),

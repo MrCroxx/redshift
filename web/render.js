@@ -1,4 +1,5 @@
 import { HZ } from '../engine.js';
+import { crown, ramStroke } from '../art/source/truck.js';
 import { emitter } from './pulse.js';
 import { mechanism } from './motion.js';
 import { advanceMotion, clamp, sampleFormation } from './kinematics.js';
@@ -62,7 +63,7 @@ export function renderer(canvas, land) {
   scene.add(sun, sun.target, sky, rim);
   const air = weather(scene);
   const mat = materials(),
-    { height, markers, printMap } = terrain(scene, land, mat, air);
+    { height, ore, printMap } = terrain(scene, land, mat, air);
   let birth = 0;
   const particles = plumes(scene, air.field, height, printMap, () => birth);
   const fragments = debris(scene, height, () => birth);
@@ -125,7 +126,6 @@ export function renderer(canvas, land) {
       turret: 1.51,
       truck: 1.55,
       tank: 1.93,
-      mine: 3.65,
       guard: 0.91,
     }[k];
     if (footSize) {
@@ -160,21 +160,13 @@ export function renderer(canvas, land) {
     if (k === 'drone') light(0x4cafff, 0.75, 0, 0.002, -0.47);
     if (k === 'truck' || k === 'tank')
       for (let s of [-1, 1])
-        if (high && k === 'truck') light(0xffcf91, 0.103, s * 0.191, 0.399, 0.593);
+        if (high && k === 'truck') light(0xffc274, 0.183, s * 0.218, 0.593, 0.531);
         else if (high) light(0xffb458, 0.14, s * 0.206, 0.162, 0.919);
         else light(0xffbe70, 0.34, s * 0.211, 0.29, k === 'tank' ? 0.71 : 0.632);
+    // Centre the rear landing strut between the two receiving grates.
+    // The opposing base is a half-turn of the same layout.
     const dir =
-      k === 'hq'
-        ? u.team
-          ? -0.49
-          : 0.56
-        : k === 'factory'
-          ? u.team
-            ? -0.45
-            : 0.4
-          : k === 'mine'
-            ? 0
-            : Math.PI / 2 - u.face;
+      k === 'hq' ? u.team * Math.PI : k === 'factory' ? (u.team ? -0.45 : 0.4) : Math.PI / 2 - u.face;
     body.rotation.y = dir;
     scene.add(root);
     return {
@@ -348,8 +340,7 @@ export function renderer(canvas, land) {
       for (const a of actors.values()) emit(a, tick, width, repairs);
       settle(tick / HZ);
     }
-    for (const m of markers)
-      m.visible = !units.some((u) => u.kind === 'mine' && u.x === m.position.x && u.y === m.position.z);
+    ore(frame.deposits);
   }
   // Emitter sockets are sampled at tick boundaries, even when a fast
   // replay advances over several exchanges in one animation frame.
@@ -365,6 +356,29 @@ export function renderer(canvas, land) {
     const { body, lights, root } = a,
       k = u.kind;
     const { x, z } = root.position;
+    // Extraction and discharge are different operations. Emit only from
+    // a visible working tool, never from an unobserved enemy order.
+    if (k === 'truck' && u.order === 'mine' && u.work > 0 && width < 30) {
+      if (!u.cargo && !u.kit && u.work >= 3) {
+        for (const side of [-1, 1]) {
+          const point = body.localToWorld(new V(side * crown[0], crown[1], crown[2] + ramStroke + 0.13));
+          const dir = body.rotation.y + side * (1.6 + random() * 0.65);
+          // Eject slag from the exposed rim, above the rock/tool contact.
+          point.x += side * 0.113 * Math.cos(body.rotation.y);
+          point.z -= side * 0.113 * Math.sin(body.rotation.y);
+          point.y += 0.094 + random() * 0.044;
+          spark(point, 0.74 + random() * 0.23, 0x51dcca, 0.175, new V(), 0.5);
+          spark(point, 0.29, 0xf1ffec, 0.14, new V(0, 0.14, 0));
+          if ((tick + side) % 3 !== 0) {
+            fragments.burst(point, dir, 5, 0.52);
+            particles.cut(point, dir);
+          }
+        }
+      } else if (u.cargo > 0) {
+        const point = body.localToWorld(new V(0, 0.12, -0.42));
+        spark(point, 1.11, 0x68e3ce, 0.16, new V(), 0.67);
+      }
+    }
     if (a.weld) {
       const point = a.weld;
       spark(point, 0.64 + random() * 0.29, 0x5de7ff, 0.17, new V(0, 0.17, 0), 1.06);
@@ -454,17 +468,16 @@ export function renderer(canvas, land) {
     cam.bottom = -vertical;
     const target = new V(focus.x, 0.52, focus.y),
       far = Math.min(1, Math.max(0, (width - 16) / 34));
-    cam.position
-      .copy(target)
-      .add(
-        new V(
-          0.305 * (1 - far),
-          0.858 + far * 0.782 + clamp((time - 8.5) * 0.3, 0, 0.66) * (1 - 0.84 * focus.detail),
-          1,
-        )
-          .normalize()
-          .multiplyScalar(52),
-      );
+    cam.position.copy(target).add(
+      new V(
+        0.305 * (1 - far),
+        0.858 + far * 0.782 + clamp((time - 8.5) * 0.3, 0, 0.66) * (1 - 0.84 * focus.detail),
+        1,
+      )
+        .normalize()
+        .applyAxisAngle(new V(0, 1, 0), (focus.mine ?? 0) * 1.44)
+        .multiplyScalar(52),
+    );
     cam.lookAt(target);
     cam.updateProjectionMatrix();
     scene.fog = new T.Fog(0x8594aa, 49 + far * 10, 73 + far * 51);
@@ -527,5 +540,20 @@ export function renderer(canvas, land) {
     const v = new V(x, h, y).project(cam);
     return [((v.x + 1) * canvas.clientWidth) / 2, ((1 - v.y) * canvas.clientHeight) / 2];
   }
-  return { present, draw, reset, project };
+  // Orthographic rays are parallel. Intersect the four image corners with
+  // the ground plane so that the map follows the camera during a haul.
+  function footprint() {
+    const dir = cam.getWorldDirection(new V());
+    return [
+      [-1, 1],
+      [1, 1],
+      [1, -1],
+      [-1, -1],
+    ].map(([x, y]) => {
+      const v = new V(x, y, 0).unproject(cam);
+      v.addScaledVector(dir, -v.y / dir.y);
+      return [v.x, v.z];
+    });
+  }
+  return { present, draw, reset, project, footprint };
 }

@@ -6,7 +6,7 @@ export const W = 48,
   HZ = 10,
   LIMIT = 6000,
   INTERVAL = 10;
-export const kinds = ['hq', 'factory', 'mine', 'turret', 'truck', 'guard', 'tank', 'drone'];
+export const kinds = ['hq', 'factory', null, 'turret', 'truck', 'guard', 'tank', 'drone'];
 export const ops = [
   'idle',
   'move',
@@ -29,7 +29,7 @@ const errors = [
   'ok',
   'invalid',
   'blocked',
-  'needs-pad',
+  'not-ore',
   'out-of-reach',
   'insufficient',
   'queue-full',
@@ -39,26 +39,28 @@ const errors = [
   'already-repairing',
   'sensor-cooldown',
   'silent-mode',
+  'ore-busy',
 ];
 export function engine(bytes) {
   const w = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
   w.reset();
   const grid = (ptr) => new Uint8Array(w.memory.buffer, ptr, W * H).slice();
   const land = grid(w.ground());
-  const costs = Object.fromEntries(kinds.map((k, i) => [k, [w.price(i), w.rare(i), w.duration(i)]]));
+  const mining = { cut: w.cut_ticks(), unload: w.unload_ticks(), payload: w.payload() };
+  const costs = Object.fromEntries(
+    kinds.flatMap((k, i) => (k ? [[k, [w.price(i), w.rare(i), w.duration(i)]]] : [])),
+  );
   function state() {
     const ptr = w.view(),
       mem = w.memory.buffer;
-    const a = new Float32Array(
-      mem,
-      ptr,
-      10 + 32 * new Float32Array(mem, ptr, 10)[6] + 6 * new Float32Array(mem, ptr, 10)[7],
-    );
-    const [tick, result, m0, p0, m1, p1, n, s, k0, k1] = a,
-      units = [],
-      shots = [];
-    let i = 10;
-    for (let j = 0; j < n; j++, i += 32) {
+    const [tick, result, m0, p0, m1, p1, n, s, k0, k1, count] = new Float32Array(mem, ptr, 11);
+    const stride = 33;
+    const a = new Float32Array(mem, ptr, 11 + stride * n + 6 * s + 4 * count);
+    const units = [],
+      shots = [],
+      deposits = [];
+    let i = 11;
+    for (let j = 0; j < n; j++, i += stride) {
       const [
         id,
         team,
@@ -92,7 +94,8 @@ export function engine(bytes) {
         mimic,
         recovery,
         sight,
-      ] = a.subarray(i, i + 32);
+        kit,
+      ] = a.subarray(i, i + stride);
       units.push({
         id,
         team,
@@ -104,6 +107,15 @@ export function engine(bytes) {
         face,
         aim,
         order: ops[order],
+        ...(kinds[k] === 'truck' && {
+          kit: !!kit,
+          fill:
+            cargo > 0
+              ? (cargo / mining.payload) * (ops[order] === 'mine' ? 1 - work / mining.unload : 1)
+              : ops[order] === 'mine' && !kit
+                ? work / mining.cut
+                : 0,
+        }),
         gx,
         gy,
         cd,
@@ -128,8 +140,13 @@ export function engine(bytes) {
       const [x, y, bx, by, k, team] = a.subarray(i, i + 6);
       shots.push({ x, y, bx, by, k, team });
     }
+    for (let j = 0; j < count; j++, i += 4) {
+      const [x, y, remaining, capacity] = a.subarray(i, i + 4);
+      deposits.push({ x, y, remaining, capacity });
+    }
     return {
       tick,
+      deposits,
       result: result === -1 && tick >= LIMIT ? 2 : result,
       units,
       shots,
@@ -162,6 +179,12 @@ export function engine(bytes) {
     return {
       team,
       tick,
+      deposits: frame.deposits.map(({ x, y, remaining, capacity }) => ({
+        x,
+        y,
+        capacity,
+        remaining: fog[x + W * y] === 2 ? remaining : null,
+      })),
       materials: mats[team],
       precision: fine[team],
       own,
@@ -181,6 +204,7 @@ export function engine(bytes) {
               ],
             },
             costs,
+            mining,
             sensors: { passive, sweep },
             hz: HZ,
             limit: LIMIT,
@@ -193,7 +217,9 @@ export function engine(bytes) {
     if (!a || typeof a !== 'object') return errors[1];
     const { id = 0, x = 0, y = 0, target = 0 } = a,
       op = ops.indexOf(a.op);
-    const arg = op === 5 || op === 6 ? kinds.indexOf(a.kind) : target;
+    const designated = op === 7 && ('x' in a || 'y' in a);
+    if (designated && (a.x == null || a.y == null)) return errors[1];
+    const arg = op === 5 || op === 6 ? kinds.indexOf(a.kind) : op === 7 ? +designated : target;
     if (
       op < 1 ||
       ![id, arg].every((v) => Number.isSafeInteger(v) && v >= 0 && v < 2 ** 32) ||

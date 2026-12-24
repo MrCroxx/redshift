@@ -23,7 +23,11 @@ let inspection = null,
   dragging = false;
 const progress = $('#progress');
 let { frame: now, views } = tape.reset();
-const opening = () => ({ x: 8.15, y: 16.1, detail: 0 });
+const miner = now.units.find((u) => u.team === 0 && u.kind === 'truck');
+const firstHaul = log
+  ? log.mining
+  : { id: miner.id, team: miner.team, tick: 0, end: Infinity, amount: views[0].mining.payload };
+const opening = () => ({ x: 8.15, y: 16.1, detail: 0, mine: 0 });
 let focus = opening(),
   width = 16,
   action = null,
@@ -57,6 +61,7 @@ for (const el of document.querySelectorAll('#eyes button')) {
     if (pov === Number(el.dataset.team)) return;
     endInspection();
     pov = Number(el.dataset.team);
+    $('#mining').hidden = !firstHaul || pov !== -1;
     $('#damage').hidden = !log?.damage || pov !== -1;
     $('#repair').hidden = !log?.repair || pov !== -1;
     for (const b of document.querySelectorAll('#eyes button')) b.classList.toggle('on', b === el);
@@ -66,7 +71,14 @@ for (const el of document.querySelectorAll('#eyes button')) {
   };
 }
 function step() {
+  const before = now;
   ({ frame: now, views } = tape.advance());
+  if (inspection?.mining && !log) {
+    const { id } = inspection.cue;
+    const truck = now.units.find((u) => u.id === id);
+    if (!truck || truck.order !== 'mine') endInspection();
+    else if (!truck.cargo && before.units.find((u) => u.id === id)?.cargo > 0) inspection.cue.end = now.tick;
+  }
   intel = views[pov] || null;
   const collapse = tape.collapse(pov);
   if (collapse) action = { ...collapse, holdUntil: collapse.tick + 2 * HZ };
@@ -133,7 +145,15 @@ function direct(dt) {
     dest = { x: 16, y: 21 };
     size = 21;
   }
-  if (inspection) {
+  if (inspection?.mining) {
+    const truck = now.units.find((u) => u.id === inspection.cue.id);
+    if (truck) {
+      const cutting = truck.work > 0 && !truck.cargo && !truck.kit;
+      const lead = cutting ? 0.47 : 0.07;
+      dest = { x: truck.x + lead * Math.cos(truck.face), y: truck.y + lead * Math.sin(truck.face) };
+      size = Math.max(cutting ? 3.67 : 4.65, (cutting ? 2.65 : 3.14) * aspect);
+    }
+  } else if (inspection) {
     const { x, y, id } = inspection.cue;
     dest = inspection.repair ? { x, y } : now.units.find((u) => u.id === id) || { x, y };
     size = Math.max(5.25, 3.17 * aspect);
@@ -144,15 +164,18 @@ function direct(dt) {
     const framing = hot && !intel ? Math.max(8.9, (action.span ?? 6.5) + 3.5) : size * 0.63;
     size = Math.min(28, Math.max(framing, (framing * aspect) / 1.78));
   } else size = Math.min(38, Math.max(10.8, (size * aspect) / 1.78));
-  const rate = wide
-    ? 8.7
-    : action?.holdUntil > now.tick
-      ? 6.5 * Math.max(1, Math.min(speed, 2.5))
-      : hot
-        ? 4.43
-        : 2.74;
+  const rate = inspection?.mining
+    ? 10.5
+    : wide
+      ? 8.7
+      : action?.holdUntil > now.tick
+        ? 6.5 * Math.max(1, Math.min(speed, 2.5))
+        : hot
+          ? 4.43
+          : 2.74;
   focus.x = follow('x', focus.x, dest.x, rate, dt);
   focus.y = follow('y', focus.y, dest.y, rate, dt);
+  focus.mine = follow('mine', focus.mine ?? 0, Number(!!inspection?.mining), 3.3, dt);
   focus.detail = follow(
     'detail',
     focus.detail,
@@ -180,7 +203,22 @@ function hud() {
     progress.value = now.tick;
     position(now.tick);
   }
-  if (inspection) {
+  if (inspection?.mining) {
+    const { team, id, end, amount } = inspection.cue;
+    const truck = now.units.find((u) => u.id === id);
+    const phase =
+      now.tick >= end
+        ? '已交付　+' + amount
+        : truck?.cargo
+          ? truck.work
+            ? '卸货'
+            : '满载返程'
+          : truck?.work
+            ? '切削'
+            : '驶向矿脉';
+    const load = now.tick >= end ? '' : '　货舱 ' + Math.round(100 * (truck?.fill ?? 0)) + '%';
+    $('#subject').textContent = (team ? '蓝方' : '橙方') + ' · 采矿车 ' + id + '　' + phase + load;
+  } else if (inspection) {
     const { team, id, tick, end } = inspection.cue;
     const phase = inspection.repair
       ? now.tick < tick
@@ -214,8 +252,7 @@ function hud() {
                     tank: '直射车',
                     drone: '侦察机',
                     guard: '警戒班',
-                    truck: '工程车',
-                    mine: '矿站',
+                    truck: '采矿车',
                     factory: '车间',
                     turret: '哨戒炮',
                     hq: '基地',
@@ -250,17 +287,33 @@ function hud() {
   c.fillStyle = '#ccc2af3a';
   for (let i = 0; i < W * H; i++)
     if (game.land[i] === 1) c.fillRect((i % W) * 5, Math.floor(i / W) * 5, 5, 5);
+  for (const { x, y, remaining } of visible.deposits) {
+    if (remaining === 0) continue;
+    c.fillStyle = '#78e5bf';
+    c.beginPath();
+    c.moveTo(5 * x + 2.5, 5 * y - 1.4);
+    c.lineTo(5 * x + 6, 5 * y + 2.5);
+    c.lineTo(5 * x + 2.5, 5 * y + 6.4);
+    c.lineTo(5 * x - 1, 5 * y + 2.5);
+    c.fill();
+  }
   mapIntel(c, intel);
   for (const u of visible.units) {
     c.fillStyle = u.team ? '#55bff9' : '#ff7743';
     const r = u.kind === 'hq' ? 6 : u.kind === 'factory' ? 4 : 2.3;
     c.fillRect((u.x + 0.5) * 5 - r, (u.y + 0.5) * 5 - r, r * 2, r * 2);
   }
-  const w = width * 5,
-    h = ((w * page.clientHeight) / page.clientWidth) * 1.43;
+}
+function draw() {
+  scene.draw(now.tick, acc, Math.max(0, tail - 1 / HZ), focus, width);
+  const c = minimap;
   c.strokeStyle = '#d6e0f785';
   c.lineWidth = 2;
-  c.strokeRect((focus.x + 0.5) * 5 - w / 2, (focus.y + 0.5) * 5 - h / 2, w, h);
+  c.beginPath();
+  for (const [x, y] of scene.footprint()) c.lineTo((x + 0.5) * 5, (y + 0.5) * 5);
+  c.closePath();
+  c.stroke();
+  paint(intel, scene.project, (now.tick + acc) / HZ);
 }
 function restore(tick) {
   scene.reset();
@@ -288,7 +341,7 @@ function restart() {
   endInspection();
   resetControls();
   focus = opening();
-  velocity.x = velocity.y = velocity.detail = velocity.width = 0;
+  velocity.x = velocity.y = velocity.detail = velocity.width = velocity.mine = 0;
   width = 16;
   restore(0);
   hud();
@@ -313,6 +366,7 @@ function endInspection() {
   setSpeed(inspection.restore);
   inspection = null;
   $('#subject').hidden = true;
+  $('#mining').classList.remove('on');
   $('#damage').classList.remove('on');
   $('#repair').classList.remove('on');
   $('#close').classList.toggle('on', close);
@@ -333,6 +387,7 @@ if (log) {
   $('#timeline').hidden = false;
   progress.max = log.tick;
   $('#duration').textContent = stamp(log.tick);
+  $('#mining').hidden = !firstHaul;
   $('#damage').hidden = !log.damage;
   $('#repair').hidden = !log.repair;
   $('#moments').hidden = !log.combat;
@@ -368,19 +423,20 @@ function combat() {
   hud();
 }
 function inspect(kind) {
-  const cue = log?.[kind];
+  const cue = kind === 'mining' ? firstHaul : log?.[kind];
   if (!cue || pov !== -1) return;
   view(false, true);
   width = 5.25;
   jump(Math.max(0, cue.tick - 22), false);
-  inspection = { restore: speed, cue, repair: kind === 'repair' };
-  setSpeed(inspection.repair ? 1 : 0.5);
+  inspection = { restore: speed, cue: { ...cue }, repair: kind === 'repair', mining: kind === 'mining' };
+  setSpeed(kind === 'damage' ? 0.5 : 1);
   $('#subject').hidden = false;
   $('#' + kind).classList.add('on');
   $('#close').classList.remove('on');
   direct(10);
   hud();
 }
+$('#mining').onclick = () => inspect('mining');
 $('#damage').onclick = () => inspect('damage');
 $('#repair').onclick = () => inspect('repair');
 progress.oninput = () => {
@@ -473,18 +529,17 @@ function frame(ts) {
   if (inspection && now.tick >= inspection.cue.end + 2 * HZ) endInspection();
   if (!paused) direct(real);
   hud();
-  scene.draw(now.tick, acc, Math.max(0, tail - 1 / HZ), focus, width);
-  paint(intel, scene.project, (now.tick + acc) / HZ);
+  draw();
   requestAnimationFrame(frame);
 }
 hud();
 const cue = Number(location.hash.slice(1) || page.dataset.cue);
 if (!log && [80, 90, 110].includes(cue)) seek(cue);
 const incident = location.hash.slice(1) || page.dataset.cue;
-if ((incident === 'damage' || incident === 'repair') && log?.[incident]) inspect(incident);
+if (incident === 'mining' && firstHaul) inspect('mining');
+else if ((incident === 'damage' || incident === 'repair') && log?.[incident]) inspect(incident);
 else if (log?.combat && (location.hash === '#combat' || page.dataset.cue === 'combat')) combat();
 if (!staged) stage();
-scene.draw(now.tick, 0, 0, focus, width);
+draw();
 $('#loading').hidden = true;
-paint(intel, scene.project, now.tick / 10);
 requestAnimationFrame(frame);

@@ -12,7 +12,6 @@ const profiles = {
   turret: [0.28, 0.69],
   hq: [1.21, 1.17],
   factory: [1.08, 0.81],
-  mine: [0.95, 0.74],
   drone: [0.16, 0],
 };
 export function contact(shot, height) {

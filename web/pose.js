@@ -41,9 +41,11 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
       if (a.high) drive(body, p.stride / body.scale.x, hull, true);
       for (const l of lights) l.material.opacity = 1 - p.outage;
     } else if (a.high) {
+      body.position.y -= 0.022 * p.fill;
       vehicles(rig, time, {
         travel: p.stride / body.scale.x,
         working: p.work,
+        fill: p.fill,
         cutter: p.cutter,
         yaw: hull,
         steer: p.yawSpeed,

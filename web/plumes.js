@@ -221,6 +221,21 @@ export function plumes(scene, field, height, printMap, clock = () => 0) {
         );
       }
     },
+    cut({ x, y, z }, angle) {
+      puff(
+        x,
+        y,
+        z,
+        0.54 + rand() * 0.26,
+        0.52,
+        [0.285, 0.34, 0.3],
+        0.39,
+        0.18,
+        0.35 * Math.sin(angle),
+        0.35 * Math.cos(angle),
+        0.31,
+      );
+    },
     smoke(x, y, z, severity = 1) {
       const k = 0.39 + 0.61 * severity;
       puff(

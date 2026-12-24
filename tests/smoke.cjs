@@ -37,6 +37,11 @@ const { readdirSync, readFileSync } = require('node:fs');
     for (const file of ['index.html', replay]) {
       await page.goto(pathToFileURL(path.join(root, file)).href);
       await page.waitForFunction(() => document.querySelector('time').textContent !== '00:00');
+      await page.click('#mining');
+      await page.waitForFunction(() => document.querySelector('#subject').textContent.includes('切削'));
+      await page.waitForFunction(() => document.querySelector('#subject').textContent.includes('满载返程'));
+      await page.waitForFunction(() => document.querySelector('#subject').textContent.includes('已交付'));
+      await page.click('#again');
       if (file === 'index.html') {
         await page.click('#moments');
         for (const [tick, pattern] of [
@@ -65,7 +70,8 @@ const { readdirSync, readFileSync } = require('node:fs');
         const [m, s] = stamp.split(':').map(Number);
         assert(m * 60 + s >= Math.floor(match.combat.tick / 10) - 1);
         assert.equal(await page.locator('#progress').getAttribute('max'), String(match.tick));
-        assert.equal(await page.locator('#repair').isVisible(), false);
+        assert.equal(await page.locator('#repair').isVisible(), !!match.repair);
+        assert.equal(await page.locator('#mining').isVisible(), !!match.mining);
         await page.click('#damage');
         assert.equal(await page.locator('#speed').textContent(), '0.5×');
         await page.click('#pause');
@@ -84,6 +90,7 @@ const { readdirSync, readFileSync } = require('node:fs');
         assert.equal(await page.locator('#pause').textContent(), '▶');
         await page.click('[data-team="0"]');
         assert.equal(await page.locator('#damage').isVisible(), false);
+        assert.equal(await page.locator('#mining').isVisible(), false);
         assert.equal(await page.locator('#subject').isVisible(), false);
         assert.equal(await page.locator('#speed').textContent(), '1×');
         await page.click('[data-team="-1"]');

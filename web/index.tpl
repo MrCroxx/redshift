@@ -32,6 +32,7 @@ nav{justify-content:center;white-space:nowrap}
 #progress::-moz-range-progress{height:3px;background:#ecb373}
 #progress::-webkit-slider-thumb{appearance:none;background:#ffefd3;box-shadow:0 0 7px #ffb46c66;border-radius:50%;margin-top:-3px;width:9px;height:9px}
 #progress::-moz-range-thumb{background:#ffefd3;border:none;width:9px;height:9px}
+#mining.on{color:#b9ffef;background:#30665980}
 #damage.on,#repair.on{color:#ffdaae;background:#b85a263b}
 #subject{position:absolute;top:116px;left:50%;transform:translateX(-50%);font:600 12px system-ui;letter-spacing:.1em;color:#ffddaa;text-shadow:0 1px 5px black;background:#0c1019c9;padding:6px 13px;border-radius:3px;white-space:nowrap}
 button{background:none;color:#e2e7ec;border:0;padding:8px 11px;cursor:pointer;font:500 12px system-ui;border-radius:3px}
@@ -67,7 +68,10 @@ button:hover,button.on{background:#ffffff20;color:white}
 @media(max-width:700px){#place{display:none}}
 @media(max-width:610px){#map{bottom:70px}#brief{bottom:92px}nav button{padding:7px 5px;font-size:11px}#pause,#speed{min-width:31px}#subject{top:94px}}
 @media(max-width:365px){nav button{padding:7px 3px}}
-@media(max-width:380px){nav:has(#repair:not([hidden])) #moments{display:none}}
+@media(max-width:970px){#place{display:none}nav button{padding:7px 8px}}
+@media(max-width:810px){#map{position:absolute;left:0;bottom:72px}footer{justify-content:center}}
+@media(max-width:610px){nav{flex-wrap:wrap}nav button{padding:7px 5px}}
+@media(max-width:486px){#map{bottom:104px}#brief{bottom:117px}#controls{max-width:100%}nav button{padding:6px}}
 </style>
 <div><main>
 <canvas id="field"></canvas><canvas id="intel" hidden></canvas>
@@ -84,7 +88,7 @@ button:hover,button.on{background:#ffffff20;color:white}
 <div id="place"><small>REDSHIFT　/　06</small>第六泵站</div>
 <section id="controls" aria-label="播放控制">
 <div id="timeline" hidden><output id="stamp" for="progress"></output><input id="progress" type="range" min="0" step="1" value="0" aria-label="对局时间" title="拖动后暂停，左右键逐步查看"><span id="duration"></span></div>
-<nav><button id="pause" title="暂停或继续（空格）" aria-label="暂停或继续">Ⅱ</button><button id="speed" title="调整播放速度">1×</button><button id="auto" class="on">自动镜头</button><button id="close" title="拉近镜头，跟随当前交火">特写</button><button id="wide">全图</button><button id="moments">关键帧</button><button id="damage" title="慢放直射车失能和解体" hidden>看战损</button><button id="repair" title="跟拍工程车抢修" hidden>抢修</button><button id="again">回放</button><button id="full">全屏</button></nav>
+<nav><button id="pause" title="暂停或继续（空格）" aria-label="暂停或继续">Ⅱ</button><button id="speed" title="调整播放速度">1×</button><button id="auto" class="on">自动镜头</button><button id="close" title="拉近镜头，跟随当前交火">特写</button><button id="wide">全图</button><button id="moments">关键帧</button><button id="mining" title="跟拍采矿车切削、装载和交付">采矿</button><button id="damage" title="慢放直射车失能和解体" hidden>看战损</button><button id="repair" title="跟拍工程车抢修" hidden>抢修</button><button id="again">回放</button><button id="full">全屏</button></nav>
 </section>
 <canvas id="map" width="240" height="150"></canvas>
 </footer>

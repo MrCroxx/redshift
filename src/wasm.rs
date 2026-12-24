@@ -41,6 +41,18 @@ pub extern "C" fn duration(k: usize) -> u32 {
     TIME[k]
 }
 #[no_mangle]
+pub extern "C" fn cut_ticks() -> u32 {
+    mining::CUT
+}
+#[no_mangle]
+pub extern "C" fn unload_ticks() -> u32 {
+    mining::DISCHARGE
+}
+#[no_mangle]
+pub extern "C" fn payload() -> i32 {
+    mining::PAYLOAD
+}
+#[no_mangle]
 pub extern "C" fn view() -> *const f32 {
     GAME.with(|c| {
         OUT.with(|o| {
@@ -58,6 +70,7 @@ pub extern "C" fn view() -> *const f32 {
                 g.shots.len() as f32,
                 g.kills[0] as f32,
                 g.kills[1] as f32,
+                SEAMS.len() as f32,
             ]);
             for u in &g.units {
                 let rally = u.rally.unwrap_or((-1., -1.));
@@ -96,6 +109,7 @@ pub extern "C" fn view() -> *const f32 {
                     u.mimic as f32,
                     u.recovery as f32,
                     SIGHT[u.kind],
+                    u.kit as u8 as f32,
                 ]);
             }
             for s in &g.shots {
@@ -107,6 +121,9 @@ pub extern "C" fn view() -> *const f32 {
                     s.kind as f32,
                     s.team as f32,
                 ]);
+            }
+            for (i, &(x, y)) in SEAMS.iter().enumerate() {
+                a.extend([x, y, g.ore.remaining[i] as f32, mining::CAPACITY as f32]);
             }
             a.as_ptr()
         })

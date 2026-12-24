@@ -26,7 +26,13 @@ function steer(last, goal, rate, limit, remaining, locked) {
   const target = locked ? last.target : start + arc(goal - start);
   const error = target - start;
   let end, speed;
-  if (remaining > 0) {
+  if (remaining > 1 && (locked ? last.cruise : Math.abs(error) > 0.37 * remaining)) {
+    // A long traverse needs a cruise phase. Reserve one tick for spinning
+    // up and one for braking, integrating the initial velocity exactly.
+    speed = locked ? last.cruise : (error - 0.5 * initial) / (remaining - 1);
+    end = start + 0.5 * (initial + speed);
+    return { start, initial, end, speed, target, cruise: speed };
+  } else if (remaining > 0) {
     // The next segment of a Hermite move, braking to rest at the release
     // tick. There is no shot-frame override and no need to turn the hull.
     const a = ((3 * error) / remaining - 2 * initial) / remaining;
@@ -73,8 +79,7 @@ function course(last, startX, startZ, path) {
     startX = b.x;
     startZ = b.y;
     if (!i && Math.hypot(dx, dz) < 0.06) continue;
-    const dir = b.kind === 'truck' && b.order === 'mine' && b.cargo > 0 ? -1 : 1;
-    const w = dir * weights[i++];
+    const w = weights[i++];
     x += w * dx;
     z += w * dz;
     if (i === weights.length) break;
@@ -110,27 +115,39 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
     dz = point.y - startZ,
     travel = Math.hypot(dx, dz),
     tank = u.kind === 'tank',
-    tracked = tank || u.kind === 'truck',
+    truck = u.kind === 'truck',
+    tracked = tank || truck,
     infantry = u.kind === 'guard',
     lead = cue ? cue.tick - tick : -1;
   const shot = lead === 0 ? cue : last?.shot;
   const next = points?.[1] || point;
   const x = points && segment(startX, point.x, last?.x?.speed, next.x);
   const z = points && segment(startZ, point.y, last?.z?.speed, next.y);
-  const courseYaw = points && !u.down ? course(last, startX, startZ, points) : undefined;
+  const courseYaw = points && !u.down && !truck ? course(last, startX, startZ, points) : undefined;
   let heading = yaw(u.face);
   if (courseYaw != null) {
     heading = courseYaw;
-  } else if (tracked && last) {
+  } else if (tank && last) {
     // Ignore sub-track-length avoidance sidesteps when selecting a new
     // heading. A collision can change face even with no forward travel.
     heading = travel > 0.085 ? Math.atan2(dx, dz) : last.heading;
-    // Reverse out of the mining bay with the tools still facing the seam.
-    if (travel > 0.085 && u.kind === 'truck' && u.order === 'mine' && u.cargo > 0) heading += Math.PI;
   }
   if (infantry && travel < 0.01 && courseYaw == null) heading = cue ? bearing(cue) : yaw(u.aim);
-  if (u.job) heading = Math.atan2(u.job.x - u.x, u.job.y - u.y);
-  const hull = steer(last?.hull || hold(heading), heading, tracked ? 1.19 : 1.5, tracked ? 0.82 : 1.27);
+  // Trucks already steer in the simulation. Sample the actual wheel heading,
+  // including a pivot at rest, without lagging behind a loaded turn.
+  let hull;
+  if (truck) {
+    const start = last?.hull.end ?? heading;
+    const raw = start + arc(heading - start);
+    const inbound = arc(heading - yaw(prior.face));
+    const outbound = points ? arc(yaw(next.face) - heading) : inbound;
+    // A cubic B-spline rounds the ends of a pivot without a one-frame
+    // overspeed when a stationary truck makes a short heading correction.
+    const end = raw + (outbound - inbound) / 6;
+    hull = { start, end, initial: last?.hull.speed ?? 0, speed: (inbound + outbound) / 2 };
+  } else {
+    hull = steer(last?.hull || hold(heading), heading, tank ? 1.19 : 1.5, tank ? 0.82 : 1.27);
+  }
   const goal = cue ? bearing(cue) : tracked && u.aim === u.face ? heading : yaw(u.aim);
   // A unit produced in contact can fire on the very next tick. Give it a
   // plausible initial pose instead of spinning through a half turn at birth.
@@ -146,10 +163,10 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
   const moving = clamp(travel / 0.2);
   const run = mix(last?.run || 0, moving, 0.71);
   const disabled = transition(last?.disabled, Number(Boolean(u.down)), time, u.down ? 0.52 : 0.78);
-  const work = transition(last?.work, +(u.work > 0 && u.order !== 'repair'), time, 0.32);
+  const work = transition(last?.work, +(u.work > 0 && u.order === 'mine' && !u.cargo && !u.kit), time, 0.27);
   const extension = transition(last?.extension, +!!u.job, time, u.job ? 0.78 : 0.48);
   const scan = transition(last?.scan, +(u.pulse > 0), time, 0.35);
-  const cutter = (last?.cutter || 0) + mix(travel * 1.56, 11 / HZ, level(work, time + 0.5 / HZ));
+  const cutter = (last?.cutter || 0) + (8.5 / HZ) * level(work, time + 0.5 / HZ);
   const hits = last?.hits?.filter((h) => tick - h.tick < 6) || [];
   if (impact) hits.push(impact);
   const hit = impact || last?.hit;
@@ -255,6 +272,7 @@ export function sampleMotion(m, ratio, tail = 0) {
     run: mix(m.prevRun, m.run, ratio),
     yawSpeed: mix(m.hull.initial, m.hull.speed, ratio),
     work: level(m.work, time),
+    fill: mix(prior.fill ?? 0, u.fill ?? 0, ratio),
     extension: level(m.extension, time),
     scan: level(m.scan, time),
     cutter: mix(m.prevCutter, m.cutter, ratio),

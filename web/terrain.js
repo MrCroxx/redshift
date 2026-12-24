@@ -2,7 +2,7 @@ import { rockSurface } from './pbr.js';
 import basalt from './basalt.jpg';
 import * as T from 'three';
 import { Parts, rng, TAU, materials } from './geometry.js';
-import { model } from './models.js';
+import { minerals } from './minerals.js';
 import { W, H } from '../engine.js';
 const random = rng(73);
 const table = Float32Array.from({ length: 65536 }, random);
@@ -22,8 +22,8 @@ const X = -10,
   DX = 68,
   DZ = 52;
 const aprons = [
-  [6, 17, 0.56, 5, 5],
-  [41, 12, -0.49, 5, 5],
+  [6, 17, 0, 5, 5],
+  [41, 12, Math.PI, 5, 5],
   [10, 13, 0.4, 3, 3],
   [37, 16, -0.45, 3, 3],
 ];
@@ -206,6 +206,32 @@ function surface(land) {
       g.fillStyle = a;
       g.fillRect(x - 1.22, z - 1.22, 2.44, 2.44);
     }
+  // Oxidation follows the buried vein in broken streaks across the ash.
+  const fissures = rng(24863);
+  for (let i = 0; i < W * H; i++) {
+    if (land[i] !== 3) continue;
+    g.save();
+    g.translate(i % W, Math.floor(i / W));
+    g.rotate(fissures() * 2.2);
+    const stain = g.createRadialGradient(0, 0, 0, 0, 0, 1.42);
+    stain.addColorStop(0, '#080f16e6');
+    stain.addColorStop(0.39, '#0f171e9d');
+    stain.addColorStop(0.66, '#253b375e');
+    stain.addColorStop(1, '#36251e00');
+    g.fillStyle = stain;
+    g.fillRect(-1.5, -1.5, 3, 3);
+    for (let j = 0; j < 330; j++) {
+      g.fillStyle = j % 4 ? '#18262264' : j % 3 ? '#67a58e78' : '#ae8b6b66';
+      const u = fissures() * 2 - 1;
+      g.fillRect(
+        1.6 * u,
+        (fissures() - 0.5) * (1.5 - u * u),
+        0.038 + 0.157 * fissures(),
+        0.011 + 0.056 * fissures(),
+      );
+    }
+    g.restore();
+  }
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
@@ -373,33 +399,29 @@ export function terrain(scene, land, material, air) {
         }
       if (p.vertices.length) scene.add(p.finish(rockMat));
     }
-  for (let t = 0; t < 2; t++) {
-    const pit = model('pit', t, material);
-    pit.position.set(t ? 43 : 4, 0, t ? 19 : 10);
-    scene.add(pit);
+  // Low-profile transfer grates in the landing apron. Loading lights on
+  // the truck illuminate the slots as the paired bins empty.
+  const grates = new Parts();
+  for (const [x, z, angle, cols] of aprons) {
+    if (cols !== 5) continue;
+    grates.at(x, 0, z, angle, () => {
+      for (const side of [-1, 1])
+        grates.at(side * 1.3, 0, -2.45, 0, () => {
+          grates.box(0, 0.003, 0, 1.21, 0.019, 1.12, 0x22272d, 0.124);
+          for (let i = -5; i <= 5; i++) {
+            grates.box(0, 0.014, i * 0.089, 0.962, 0.019, 0.047, i % 2 ? 0x53575a : 0x44464b, 0.009);
+          }
+          for (const sign of [-1, 1]) {
+            grates.box(0.527 * sign, 0.014, 0, 0.053, 0.025, 0.924, 0xaba18d, 0.011);
+            for (const end of [-1, 1]) {
+              grates.box(sign * 0.527, 0.028, end * 0.388, 0.036, 0.011, 0.118, [1.9, 0.63, 0.11]);
+              grates.box(sign * 0.372, 0.023, end * 0.491, 0.239, 0.012, 0.033, 0xd28b36);
+            }
+          }
+        });
+    });
   }
-  const markers = [];
-  for (const [x, z] of [
-    [14, 6],
-    [17, 24],
-    [33, 23],
-    [30, 5],
-  ]) {
-    const p = new Parts();
-    for (let i = 0; i < 12; i++)
-      p.at(0, 0, 0, (i * TAU) / 12, () => {
-        p.box(0, 0.05, 1.04, 0.49, 0.087, 0.143, 0x464348, 0.026);
-        if (i % 3 === 0) {
-          p.cyl(0, 0.192, 1.05, 0.054, 0.37, 0x343438, 6);
-          p.cyl(0, 0.387, 1.05, 0.051, 0.071, [3, 0.9, 0.114], 6);
-        }
-      });
-    for (let i = 0; i < 22; i++)
-      rock(p, random() - 0.5, random() - 0.5, random() * 0.29, 0.11 + random() * 0.26, true);
-    const marker = p.finish(material);
-    marker.position.set(x, 0, z);
-    scene.add(marker);
-    markers.push(marker);
-  }
-  return { height, markers, printMap };
+  scene.add(grates.finish(material));
+  const ore = minerals(scene, land, height, material, rockMat);
+  return { height, ore, printMap };
 }
