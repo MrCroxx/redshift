@@ -6,7 +6,11 @@
 
 ## 分享对局
 
-运行 `node arena.mjs --share` 生成单文件 `Redshift.html`，也可使用 `npm run share`。转发这个文件即可，收件人能在支持 WebGL 2 的桌面浏览器里离线观看，无需安装依赖。分享版默认从交火前一秒切入，保留完整比赛、所有视角和播放控制。没有交火时从开局播放。分享会包含完整的双方指令记录，请勿将阵营视角当成保密措施。
+运行 `node arena.mjs --share` 或 `npm run share`，把终端 `output` 指向的单个 HTML 文件发给朋友。文件名形如 `Redshift-20261224-143753-581.html`，收件人可在支持 WebGL 2 的桌面浏览器里离线观看，无需安装依赖。
+
+导出文件名和浏览器标签页都带北京时间（UTC+8），精确到毫秒。同一毫秒内重名时会追加 `-2`、`-3` 等序号，保留每一份回放。
+
+分享版默认从交火前一秒切入，保留完整比赛、所有视角和播放控制。没有交火时从开局播放。分享会包含完整的双方指令记录，请勿将阵营视角当成保密措施。
 
 | 回放操作 | 效果 |
 | --- | --- |
@@ -47,7 +51,7 @@ REPLAY=Redshift-Repair.html node arena.mjs --share '["node","agents/baseline.mjs
 node arena.mjs
 ```
 
-默认启动两个独立的示例进程，分别使用 Foundry 和 Vanguard 策略。终端输出胜方编号、结束步数、击毁统计，当前目录生成可离线观看的 match.html。重复运行会覆盖上次回放。用 REPLAY 指定其他输出文件。
+默认启动两个独立的示例进程，分别使用 Foundry 和 Vanguard 策略。终端输出胜方编号、结束步数、击毁统计及回放路径 `output`。普通对局在当前目录生成 `match-时间戳.html`。用 `REPLAY` 指定目录和文件名前缀，例如 `REPLAY=demo.html` 会生成 `demo-时间戳.html`。
 
 每个命令参数都是 JSON 字符串数组，首项是可执行程序，后续是实参。可只传第一个队伍，用默认对手做测试。
 
@@ -99,6 +103,8 @@ npm test
 node arena.mjs
 ```
 
-可选浏览器测试需要 Playwright 和 Chromium，在生成默认 match.html 后执行 `node tests/smoke.cjs`。可用 PLAYWRIGHT 和 CHROMIUM 环境变量指定已有的模块和浏览器。
+`npm run build` 为观战页和两个展台导出同一时间戳的三份 HTML，同时更新固定入口 `index.html`、`showroom.html` 和 `gothic.html`，保证仓库中的链接和可复现构建。
+
+可选浏览器测试需要 Playwright 和 Chromium，生成默认对局后执行 `node tests/smoke.cjs`，它会读取最新的 `match-时间戳.html`。可用 PLAYWRIGHT 和 CHROMIUM 环境变量指定已有的模块和浏览器。
 
 当前原型只有一张地图和人类镜像战。浏览器默认运行确定性的脚本策略，同一组开局和策略会复现相同战局。外部 Agent 在命令行比赛，结束后可看回放。暂未接入在线直播、第三方模型服务和完整科技树。

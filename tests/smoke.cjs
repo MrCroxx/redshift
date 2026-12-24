@@ -3,9 +3,16 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
+const { readdirSync, readFileSync } = require('node:fs');
 
 (async () => {
-  const html = require('node:fs').readFileSync(path.join(__dirname, '..', 'match.html'), 'utf8');
+  const root = path.join(__dirname, '..');
+  const replay = readdirSync(root)
+    .filter((name) => /^match-\d{8}-\d{6}-\d{3}(-\d+)?\.html$/.test(name))
+    .sort((a, b) => path.parse(a).name.localeCompare(path.parse(b).name, 'en', { numeric: true }))
+    .at(-1);
+  assert(replay, 'Run node arena.mjs to export a match before the browser test');
+  const html = readFileSync(path.join(root, replay), 'utf8');
   const match = JSON.parse(html.match(/id="record">([^<]+)/)[1]);
   assert([0, 1].includes(match.result));
   const sec = Math.floor(match.tick / 10);
@@ -27,8 +34,8 @@ const path = require('node:path');
     page.on('console', (msg) => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
-    for (const file of ['index.html', 'match.html']) {
-      await page.goto(pathToFileURL(path.join(__dirname, '..', file)).href);
+    for (const file of ['index.html', replay]) {
+      await page.goto(pathToFileURL(path.join(root, file)).href);
       await page.waitForFunction(() => document.querySelector('time').textContent !== '00:00');
       if (file === 'index.html') {
         await page.click('#moments');
@@ -51,7 +58,7 @@ const path = require('node:path');
         await page.waitForSelector('#intel[hidden]', { state: 'attached' });
         await page.click('#again');
       }
-      if (file === 'match.html') {
+      if (file === replay) {
         await page.click('#moments');
         assert.equal(await page.locator('#eyes .on').getAttribute('data-team'), '-1');
         const stamp = await page.locator('time').textContent();

@@ -79,17 +79,24 @@ function checkFootprints({ units, tick }, land) {
     }
   }
 }
+function runArena(dir, name, ...args) {
+  const result = execFileSync(process.execPath, [resolve('arena.mjs'), ...args], {
+    cwd: dir,
+    env: { ...process.env, REPLAY: name },
+    encoding: 'utf8',
+  });
+  return JSON.parse(result).output;
+}
+
 test('external two-process match replays identically at every simulation tick', () => {
   const dir = mkdtempSync(join(tmpdir(), 'redshift-'));
   try {
-    const output = join(dir, 'match.html');
-    execFileSync(process.execPath, ['arena.mjs'], { env: { ...process.env, REPLAY: output } });
-    const replay = JSON.parse(readFileSync(output, 'utf8').match(/id="record">([^<]+)/)[1]);
-    execFileSync(process.execPath, [resolve('arena.mjs'), '--share'], {
-      cwd: dir,
-      env: { ...process.env, REPLAY: '' },
-    });
-    const share = readFileSync(join(dir, 'Redshift.html'), 'utf8');
+    const output = runArena(dir, '');
+    assert.match(output, /^match-\d{8}-\d{6}-\d{3}\.html$/);
+    const replay = JSON.parse(readFileSync(join(dir, output), 'utf8').match(/id="record">([^<]+)/)[1]);
+    const shared = runArena(dir, '', '--share');
+    assert.match(shared, /^Redshift-\d{8}-\d{6}-\d{3}\.html$/);
+    const share = readFileSync(join(dir, shared), 'utf8');
     assert(share.includes('<main data-cue="combat">'));
     assert.deepEqual(JSON.parse(share.match(/id="record">([^<]+)/)[1]), replay);
     assert.deepEqual(Buffer.from(share.match(/id="core">([^<]+)/)[1], 'base64'), bytes);
@@ -143,13 +150,15 @@ test('external two-process match replays identically at every simulation tick', 
 test('a real rescue is bookmarked only on recovery and the opposing observer never receives work orders', () => {
   const dir = mkdtempSync(join(tmpdir(), 'redshift-repair-'));
   try {
-    const output = join(dir, 'rescue.html');
     const agent = (file, ...args) => JSON.stringify([process.execPath, resolve(file), ...args]);
-    execFileSync(
-      process.execPath,
-      ['arena.mjs', '--share', agent('agents/baseline.mjs', 'foundry'), agent('tests/fixtures/delayed.mjs')],
-      { env: { ...process.env, REPLAY: output } },
+    const output = runArena(
+      dir,
+      join(dir, 'rescue.html'),
+      '--share',
+      agent('agents/baseline.mjs', 'foundry'),
+      agent('tests/fixtures/delayed.mjs'),
     );
+    assert.match(output, /rescue-\d{8}-\d{6}-\d{3}\.html$/);
     const log = JSON.parse(readFileSync(output, 'utf8').match(/id="record">([^<]+)/)[1]);
     const tape = playback(engine(bytes), log);
     const { id, team, tick, end } = log.repair;

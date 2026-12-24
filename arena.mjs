@@ -1,8 +1,9 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { engine, HZ, INTERVAL } from './engine.js';
+import { writeTimestampedHtml } from './html-export.mjs';
 
 const baseline = fileURLToPath(new URL('./agents/baseline.mjs', import.meta.url));
 const template = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -117,10 +118,9 @@ try {
     tick: frame.tick,
     kills: frame.kills,
   };
-  const output = process.env.REPLAY || (share ? 'Redshift.html' : 'match.html');
   const page = share && log.combat ? template.replace('<main>', '<main data-cue="combat">') : template;
-  writeFileSync(
-    output,
+  const output = writeTimestampedHtml(
+    process.env.REPLAY || (share ? 'Redshift' : 'match'),
     page.replace('id="record">null', () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c')),
   );
   console.log(JSON.stringify({ ...log, orders: orders.length, output }));

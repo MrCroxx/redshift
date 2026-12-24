@@ -3,5 +3,7 @@
 /match.html
 /Redshift.html
 /Redshift-Repair.html
+# Timestamped exports (-YYYYMMDD-HHmmss-SSS, optionally followed by a counter)
+/*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9]*.html
 /match.mp4
 /Redshift.mp4
