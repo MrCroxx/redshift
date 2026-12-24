@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { clamp, ease, mix } from './kinematics.js';
+import { toss } from './fragment.js';
 import { weathering } from './damage.js';
 
 // Keep the real mesh and the pose at the last tick. A disabled tank is still
@@ -12,25 +13,6 @@ function detach(root, part, centre, yaw = 0) {
   carrier.attach(part);
   return carrier;
 }
-function dislodge(root, part, centre, side, speed) {
-  const carrier = detach(root, part, centre);
-  const base = carrier.position.clone();
-  const floor = speed > 1 ? 0.067 : 0.213;
-  const lift = speed * 1.97;
-  const landing = (lift + Math.sqrt(lift * lift + 20 * (base.y - floor))) / 10;
-  return (age) => {
-    const t = Math.min(age, landing);
-    const bounce = clamp(age - landing, 0, 0.18);
-    const skid = speed * (t + 0.33 * bounce);
-    carrier.position.set(
-      base.x + side * skid,
-      base.y + lift * t - 5 * t * t + 4 * bounce * (0.18 - bounce),
-      base.z - 0.34 * skid,
-    );
-    carrier.rotation.set(t * 1.54, -side * skid * 2.31, side * (speed > 1 ? 6.39 : 0.86) * (t + bounce));
-  };
-}
-
 // The supports fail at their grounded feet. The two galleries peel away at
 // different times, while the workshop's central assembly line drops between them.
 function foundations({ root, body, rig }, parts, kind) {
@@ -91,14 +73,15 @@ function fall(soldier, rig, side, delay) {
   };
 }
 
-export function wreck(actor, now, height, burst) {
+export function wreck(actor, now, height, burst, land) {
   const { body, root, pivot, motion, rig } = actor;
-  const { kind, id } = motion.u;
+  const { kind } = motion.u;
   const tank = kind === 'tank',
     drone = kind === 'drone',
     squad = kind === 'guard';
   const building = ['hq', 'factory', 'mine'].includes(kind);
-  const side = id % 2 ? 1 : -1;
+  const incoming = motion.hit?.angle ?? body.rotation.y;
+  const side = Math.sin(incoming - body.rotation.y) > 0 ? -1 : 1;
   const base = root.position.clone(),
     rest = body.rotation.clone(),
     start = body.position.clone();
@@ -113,9 +96,33 @@ export function wreck(actor, now, height, burst) {
   const shadowScale = shadow?.scale.x;
   const parts = [];
   if (tank) {
-    const jaw = pivot.getObjectByName(side < 0 ? 'jawL' : 'jawR');
-    parts.push(dislodge(root, jaw, new T.Vector3(0.25 * side, 0.1, 0.79), side, 1.44));
-    parts.push(dislodge(root, pivot, new T.Vector3(), -side, 0.87));
+    const axis = pivot.getWorldDirection(new T.Vector3());
+    const yaw = Math.atan2(axis.x, axis.z);
+    const loose = motion.failure?.jaw ?? (Math.sin(incoming - yaw) > 0 ? -1 : 1);
+    const suffix = loose < 0 ? 'L' : 'R';
+    const jaw = pivot.getObjectByName('jaw' + suffix);
+    const cover = pivot.getObjectByName('cover' + suffix);
+    function separate(mesh, centre, angle, speed, lift, spin) {
+      const part = detach(root, mesh, centre);
+      parts.push(
+        toss(part, height, angle, speed, lift, spin, (position, t) =>
+          land?.(position, angle, now + t, mesh === pivot),
+        ),
+      );
+    }
+    // The loose fork peels outward, the light cover tumbles higher,
+    // and the heavy ring carries the momentum of the final volley.
+    separate(jaw, new T.Vector3(0.25 * loose, 0.12, 0.79), yaw + loose * 1.17, 2.21, 3.12, 8.89 * loose);
+    if (cover)
+      separate(
+        cover,
+        new T.Vector3(0.18 * loose, 0.061, -0.22),
+        yaw - loose * 1.19,
+        2.31,
+        3.77,
+        -11.5 * loose,
+      );
+    separate(pivot, new T.Vector3(0, 0.064, 0.025), incoming - 0.31 * loose, 1.86, 2.64, 4.73 * loose);
   } else if (squad && rig) {
     for (const [i, bones] of rig.soldiers.entries())
       parts.push(fall(body.children[i], bones, i === 1 ? -side : side, i * 0.068));
@@ -133,7 +140,7 @@ export function wreck(actor, now, height, burst) {
     );
   } else if (!drone) {
     bursts.push([0, 0, squad ? 0.24 : 0.41, 0, squad ? 0.23 : tank ? 1.02 : 0.72]);
-    if (tank) bursts.push([0.31, -side * 0.42, 0.32, -0.18, 0.52]);
+    if (tank) bursts.push([0.31, Math.sin(incoming) * 0.35, 0.32, Math.cos(incoming) * 0.35, 0.52]);
   }
   let grounded = false,
     noShadow = false;
@@ -161,17 +168,20 @@ export function wreck(actor, now, height, burst) {
         body.rotation.x = rest.x + 1.74 * t;
         if (!grounded && root.position.y <= floor) {
           grounded = true;
-          burst(root.position.clone(), 0.76);
+          burst(root.position.clone(), 0.76, time);
         }
       } else if (!squad || !rig) {
-        body.position.y = start.y - (squad ? 0.17 : 0.086) * settle;
-        body.rotation.x = rest.x + (squad ? 1.43 : -0.115) * settle;
-        body.rotation.z = rest.z + side * (tank ? 0.115 : 0.35) * settle;
+        const shock = Math.sin(age * 15) * Math.exp(-age * 5.53);
+        body.position.y =
+          start.y - (squad ? 0.17 : tank ? 0.027 : 0.086) * settle + (tank ? 0.095 * shock : 0);
+        body.rotation.x =
+          rest.x + (squad ? 1.43 : tank ? 0.066 * Math.cos(incoming - rest.y) : -0.115) * settle;
+        body.rotation.z = rest.z + side * ((tank ? 0.081 : 0.35) * settle + 0.13 * shock);
       }
       for (const animate of parts) animate(age);
       while (bursts.length && bursts[0][0] <= age) {
-        const [, x, y, z, power] = bursts.shift();
-        burst(new T.Vector3(base.x + x, base.y + y, base.z + z), power);
+        const [delay, x, y, z, power] = bursts.shift();
+        burst(new T.Vector3(base.x + x, base.y + y, base.z + z), power, now + delay);
       }
       if (shadow) shadow.scale.setScalar(shadowScale * (1 - fade));
       if (age > duration * 0.55) this.vent = null;
@@ -181,7 +191,7 @@ export function wreck(actor, now, height, burst) {
         });
         noShadow = true;
       }
-      actor.wear.update(null, age, squad ? 0.67 : 1.15, squad ? 0.51 : 1, fade);
+      actor.wear.update(actor.marks, time, squad ? 0.67 : 1.15, squad ? 0.51 : 1, fade);
       return age < duration;
     },
   };

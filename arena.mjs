@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { engine, INTERVAL } from './engine.js';
+import { engine, HZ, INTERVAL } from './engine.js';
 
 const baseline = fileURLToPath(new URL('./agents/baseline.mjs', import.meta.url));
 const template = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -55,7 +55,9 @@ let replies = [[], []];
 try {
   for (let t = 0; t < 2; t++) agents.push(connect(args[t], t));
   let frame = game.state();
-  let firstShot, firstVolley;
+  let firstShot, firstVolley, damage, repair;
+  const disabled = new Map(),
+    mechanics = new Map();
   while (frame.result < 0) {
     const commands = await Promise.all(
       agents.map((agent, t) => agent.act(game.observe(t, frame, replies[t]))),
@@ -63,10 +65,13 @@ try {
     const turn = game.resolve(frame, commands);
     replies = turn.replies;
     if (turn.accepted.length) orders.push([frame.tick, turn.accepted]);
-    for (let n = 0; n < INTERVAL; n++) {
+    for (const [, cmd] of turn.accepted) if (cmd.op === 'repair') mechanics.set(cmd.target, cmd.id);
+    for (let n = 0; n < INTERVAL && frame.result < 0; n++) {
+      const previous = frame;
       game.step();
+      frame = game.state();
+      const { tick, shots, units } = frame;
       if (!firstVolley) {
-        const { tick, shots } = game.state();
         const tanks = shots.filter((s) => s.k === 6 || s.k === 8);
         const hit = tanks[0] ?? shots[0];
         if (hit) {
@@ -75,11 +80,37 @@ try {
           if (tanks.length >= 2) firstVolley = cue;
         }
       }
+      // Bookmark an actual disable followed by destruction. Prefer the
+      // engagement already featured at the start of the shared replay.
+      for (const { id, team, kind, down, x, y } of units) {
+        if (kind === 'tank' && down && !disabled.has(id)) disabled.set(id, { id, team, tick, x, y });
+      }
+      for (const [id, entry] of disabled) {
+        const survivor = units.find((u) => u.id === id);
+        if (survivor?.down) continue;
+        disabled.delete(id);
+        if (survivor) {
+          const truck = previous.units.find((u) => u.id === mechanics.get(id));
+          if (truck && !repair)
+            repair = {
+              ...entry,
+              tick: tick - truck.work,
+              end: tick,
+              x: (truck.x + entry.x) / 2,
+              y: (truck.y + entry.y) / 2,
+            };
+          continue;
+        }
+        if (tick - entry.tick > 6 * HZ) continue;
+        const distance = ({ x, y }) => (firstVolley ? Math.hypot(firstVolley.x - x, firstVolley.y - y) : 0);
+        if (!damage || (distance(damage) > 4 && distance(entry) <= 4)) damage = { ...entry, end: tick };
+      }
     }
-    frame = game.state();
   }
   const log = {
     combat: firstVolley ?? firstShot,
+    damage,
+    repair,
     names: agents.map((a) => a.name),
     orders,
     result: frame.result,

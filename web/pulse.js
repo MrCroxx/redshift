@@ -8,10 +8,17 @@ const mounts = [-1, 1].map((s) => new T.Vector3(hinge[0] * s, hinge[1], hinge[2]
 
 // The two jaws are meshes in turret space. Rotate about each trunnion,
 // keeping the open centreline fixed under turret yaw and hull roll.
-export function moveJaws(jaws, deploy, charge, flash, down = 0) {
+export function moveJaws(jaws, deploy, charge, flash, down = 0, side = 1) {
   const spread = 0.057 * deploy + 0.118 * charge - 0.041 * flash;
   for (const [i, m] of jaws.entries()) {
-    m.rotation.set(down * (i ? 0.073 : 0.015), (i ? 1 : -1) * (spread + down * (i ? 0.05 : 0.133)), 0, 'YXZ');
+    const sign = i ? 1 : -1;
+    const loose = sign === side;
+    m.rotation.set(
+      down * (loose ? 0.071 : 0.009),
+      sign * (spread + down * (loose ? 0.189 : 0.027)),
+      loose ? -sign * down * 0.21 : 0,
+      'YXZ',
+    );
     m.position.copy(mounts[i]).negate().applyQuaternion(m.quaternion).add(mounts[i]);
   }
 }
@@ -52,8 +59,8 @@ export function emitter(turret, team = 0, demo = false) {
   fx.add(glow, core, corona);
   const beam = demo ? new T.Mesh(ray, new T.MeshBasicMaterial({ ...additive, color: pale })) : null;
   if (beam) fx.add(beam);
-  function pose(deploy, charge, flash, stroke = flash, down = 0) {
-    moveJaws(jaws, deploy, charge, stroke, down);
+  function pose(deploy, charge, flash, stroke = flash, down = 0, side = 1) {
+    moveJaws(jaws, deploy, charge, stroke, down, side);
     const power = Math.max(charge, flash);
     fx.visible = power > 0.001;
     if (!fx.visible) return;
@@ -98,8 +105,8 @@ export function demonstrate(device, seconds) {
 
 // The field collapses faster than the armatures can close. Retain their
 // pre-shot spread at the instant the beam appears, then brake and recover.
-export function cycle(device, deploy, charge, fired, down = 0) {
+export function cycle(device, deploy, charge, fired, down = 0, side = 1) {
   const squeeze = ease(fired / 0.094);
   const release = 1 - ease((fired - 0.094) / 0.24);
-  device.pose(deploy, Math.max(charge, 1 - squeeze), 1 - ease(fired / 0.237), squeeze * release, down);
+  device.pose(deploy, Math.max(charge, 1 - squeeze), 1 - ease(fired / 0.237), squeeze * release, down, side);
 }

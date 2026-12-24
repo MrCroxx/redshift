@@ -16,6 +16,40 @@ import {
 } from './tooling.js';
 import { TAU } from '../../web/geometry.js';
 export const axles = [-0.497, -0.08, 0.384];
+// Folded above the starboard cassette. The same hard points are used
+// for the link lengths, the moving meshes and the arc-welder socket.
+export const shoulder = [0.155, 0.77, 0.121],
+  elbow = [0.155, 0.874, -0.625],
+  torch = [0.155, 0.874, 0.411];
+
+function serviceArm(p) {
+  function hinge([x, y, z]) {
+    p.rod([x - 0.069, y, z], [x + 0.069, y, z], 0.067, frame, 14);
+    for (const s of sides) {
+      p.rod([x + s * 0.068, y, z], [x + s * 0.077, y, z], 0.052, steel, 14);
+      p.rod([x + s * 0.077, y, z], [x + s * 0.082, y, z], 0.033, paint, 10);
+    }
+  }
+  p.cyl(0.155, 0.704, 0.121, 0.105, 0.096, frame, 12);
+  p.moving('boom', () => {
+    hinge(shoulder);
+    for (const s of sides) {
+      const x = shoulder[0] + s * 0.047;
+      p.rod([x, shoulder[1], shoulder[2]], [x, elbow[1], elbow[2]], 0.033, plate, 8);
+    }
+    p.rod(shoulder, [0.155, 0.83, -0.312], 0.051, skin, 8);
+    p.rod([0.155, 0.83, -0.312], elbow, 0.026, chrome, 8);
+  });
+  p.moving('wand', () => {
+    hinge(elbow);
+    p.box(0.155, 0.874, -0.291, 0.08, 0.078, 0.641, frame, 0.019);
+    p.box(0.155, 0.916, -0.329, 0.064, 0.015, 0.399, skin, 0.007);
+    for (const z of [-0.149, -0.065]) p.box(0.155, 0.874, z, 0.088, 0.085, 0.031, paint, 0.009);
+    p.rod([0.155, 0.874, 0.021], [0.155, 0.874, 0.329], 0.026, chrome, 10);
+    p.rod([0.155, 0.874, 0.25], [0.155, 0.874, 0.373], 0.05, frame, 10);
+    p.rod([0.155, 0.874, 0.373], torch, 0.023, steel, 10);
+  });
+}
 export function truck() {
   const p = new Tooling('Extractor');
   p.box(0, 0.229, -0.039, 0.74, 0.227, 1.361, frame, 0.091, 0.888);
@@ -184,5 +218,6 @@ export function truck() {
     p.box(0, 0.751, -0.539, 0.096, 0.009, 0.014, warm);
     p.rod([0.037, 0.77, -0.581], [0.04, 0.866, -0.599], 0.004, shadow);
   });
+  serviceArm(p);
   return [p];
 }

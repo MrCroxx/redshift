@@ -41,6 +41,7 @@ test('presentation buffer never advances team intel, end state or orders at the 
     );
     for (const team of [0, 1]) {
       assert.equal(tape.cues(team).size, 0);
+      assert.equal(tape.paths(team), undefined);
       assert(item.views[team].tick <= frame.tick);
       if (frame.tick % INTERVAL === 0 || frame.result >= 0)
         assert.deepEqual(item.views[team], game.observe(team, frame));
@@ -81,11 +82,12 @@ test('the match keeps turret velocity continuous and lines up every shot on the 
   let shots = 0;
   for (let { frame } = tape.reset(); ; { frame } = tape.advance()) {
     const { tick, units } = frame;
-    const cues = tape.cues(-1);
+    const cues = tape.cues(-1),
+      paths = tape.paths(-1);
     for (const u of units.filter((u) => u.kind === 'tank')) {
       const last = previous.get(u.id);
       const cue = cues.get(u.id);
-      const m = advanceMotion(last, u, tick, cue);
+      const m = advanceMotion(last, u, tick, cue, null, -1, paths.get(u.id));
       if (last) {
         for (const joint of ['aim', 'hull']) {
           near(m[joint].start, last[joint].end);
@@ -103,6 +105,8 @@ test('the match keeps turret velocity continuous and lines up every shot on the 
       assert.deepEqual(sampleMotion(m, 0.5), mid);
       if (cue?.tick === tick) {
         shots++;
+        near(sampleMotion(m, 0).x, cue.x);
+        near(sampleMotion(m, 0).z, cue.y);
         near(arc(m.aim.start - Math.atan2(cue.bx - cue.x, cue.by - cue.y)), 0);
         near(m.aim.initial, 0);
         tank.motion = m;
@@ -138,12 +142,12 @@ test('successive hits preserve momentum, disable and repair move rigid parts wit
   const initialMaterial = a.body.material;
   const low = { ...base, hp: 9 },
     down = { ...base, hp: 42, down: true };
-  const side = { x: 1, y: 2, bx: 7, by: 2, kind: 'tank', tick: 1, k: 6 };
+  const side = { x: 1, y: 2, bx: 7, by: 2, kind: 'tank', tick: 1, k: 6, target: base.id };
   let m = advanceMotion(null, base, 0);
-  m = advanceMotion(m, low, 1, null, impact(base, low, side, 1, ground));
+  m = advanceMotion(m, low, 1, null, impact(base, low, [side], 1));
   const end = sampleMotion(m, 1);
   assert(end.shock > 0);
-  const blow = impact(low, down, { ...side, x: 7, y: 9, tick: 2 }, 2, ground);
+  const blow = impact(low, down, [{ ...side, x: 7, y: 9, tick: 2 }], 2);
   assert(blow, 'disable still triggers an impact when the disabled hp pool increases');
   m = advanceMotion(m, down, 2, null, blow);
   near(sampleMotion(m, 0).heave, end.heave);
@@ -200,11 +204,11 @@ test('debris is pooled, paused poses are stable, and flight is independent of re
       fx = debris(scene, ground);
     fx.burst(new T.Vector3(2, 0.9, 3), 0.7, 40, 1, 12);
     fx.draw(0);
-    for (let i = 0; i < rate / 2; i++) fx.draw(1 / rate);
+    for (let i = 1; i <= rate / 2; i++) fx.draw(i / rate);
     const mesh = scene.children[1];
     const matrices = mesh.instanceMatrix.array.slice(0, mesh.count * 16);
     assert(mesh.count === 12);
-    fx.draw(0);
+    fx.draw(0.5);
     assert.deepEqual(matrices, mesh.instanceMatrix.array.slice(0, mesh.count * 16));
     fx.draw(4);
     assert(scene.children.every((m) => !m.count));

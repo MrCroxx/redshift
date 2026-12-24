@@ -261,36 +261,54 @@ function hull(p, s) {
 function turret(q, s) {
   // The broad canopy wraps around the gun cradle. The red inlay follows
   // the arch, tapering out into the rear heat exchangers.
-  sheet(
-    q,
-    12,
-    22,
-    s,
-    (u, v) => {
-      const z = mix(-0.687 - 0.065 * u, 0.277 - 0.168 * u, v);
-      const w = 0.375 - 0.158 * (2 * v - 1) ** 2;
-      const y = 0.669 - 0.319 * (z + 0.118) ** 2 - 0.132 * u ** 2 + 0.008 * Math.sin(v * Math.PI);
-      return [s * w * u, y, z];
-    },
-    (i, j) => ((i === 9 || i === 10) && j >= 3 && j < 20 ? paint : i < 2 ? iron : enamel),
-    [0, -0.036, 0],
-  );
-  for (let i = 0; i < 2; i++) {
-    q.at(
-      s * (0.116 + i * 0.078),
-      0.661 - i * 0.033,
-      -0.327,
-      0,
-      () => {
-        q.box(0, 0, 0, 0.067, 0.014, 0.139, frame, 0.011);
-        for (let j = 0; j < 6; j++) q.box(0, 0.008, -0.052 + j * 0.021, 0.054, 0.008, 0.008, plate);
+  q.moving(s < 0 ? 'coverL' : 'coverR', () => {
+    sheet(
+      q,
+      12,
+      22,
+      s,
+      (u, v) => {
+        const z = mix(-0.687 - 0.065 * u, 0.277 - 0.168 * u, v);
+        const w = 0.375 - 0.158 * (2 * v - 1) ** 2;
+        const y = 0.669 - 0.319 * (z + 0.118) ** 2 - 0.132 * u ** 2 + 0.008 * Math.sin(v * Math.PI);
+        return [s * w * u, y, z];
       },
-      -0.142,
-      -s * (0.275 + i * 0.169),
+      (i, j) => ((i === 9 || i === 10) && j >= 3 && j < 20 ? paint : i < 2 ? iron : enamel),
+      [0, -0.036, 0],
     );
+    for (let i = 0; i < 2; i++) {
+      q.at(
+        s * (0.116 + i * 0.078),
+        0.661 - i * 0.033,
+        -0.327,
+        0,
+        () => {
+          q.box(0, 0, 0, 0.067, 0.014, 0.139, frame, 0.011);
+          for (let j = 0; j < 6; j++) q.box(0, 0.008, -0.052 + j * 0.021, 0.054, 0.008, 0.008, plate);
+        },
+        -0.142,
+        -s * (0.275 + i * 0.169),
+      );
+    }
+    for (let i = 0; i < 7; i++)
+      q.box(s * 0.147, 0.574 - 0.009 * i, -0.482 - 0.024 * i, 0.191, 0.04, 0.015, frame, 0.004);
+    for (let j = 0; j < 9; j++) {
+      const z = -0.52 + j * 0.064;
+      const v = (z + 0.72) / 0.934;
+      const x = s * (0.375 - 0.158 * (2 * v - 1) ** 2) * 0.756;
+      const y = 0.669 - 0.319 * (z + 0.118) ** 2 - 0.132 * 0.756 ** 2 + 0.008 * Math.sin(v * Math.PI);
+      q.rod([x, y - 0.009, z], [x + 0.006 * s, y + 0.005, z], 0.005, steel, 6);
+    }
+    q.rod([s * 0.13, 0.64, -0.175], [s * 0.13, 0.653, -0.25], 0.005, frame, 7);
+  });
+  // The sprung cover lifts clear of the exchanger when the latch lets go.
+  // Keep the core and the ribs on the cradle if the cover tears off.
+  q.box(s * 0.141, 0.556, -0.356, 0.201, 0.041, 0.395, frame, 0.017);
+  for (let j = 0; j < 6; j++) {
+    const z = -0.478 + 0.053 * j;
+    q.rod([s * 0.056, 0.577, z], [s * 0.249, 0.537, z], 0.017, steel, 8);
+    q.rod([s * 0.097, 0.584, z], [s * 0.175, 0.569, z], 0.012, warm, 8);
   }
-  for (let i = 0; i < 7; i++)
-    q.box(s * 0.147, 0.574 - 0.009 * i, -0.482 - 0.024 * i, 0.191, 0.04, 0.015, frame, 0.004);
   q.cyl(s * hinge[0], hinge[1] - 0.032, hinge[2], 0.092, 0.13, frame, 24);
   q.cyl(s * hinge[0], hinge[1] + 0.04, hinge[2], 0.066, 0.029, steel, 24);
   q.moving(s < 0 ? 'jawL' : 'jawR', () => {
@@ -370,16 +388,6 @@ export function gothic() {
   p.cyl(0, 0.536, -0.118, 0.271, 0.038, steel, 44);
   q.box(0, 0.552, -0.114, 0.472, 0.122, 0.716, shadow, 0.073, 0.761);
   for (const s of sides) turret(q, s);
-  for (const s of sides) {
-    for (let j = 0; j < 9; j++) {
-      const z = -0.52 + j * 0.064;
-      const v = (z + 0.72) / 0.934;
-      const x = s * (0.375 - 0.158 * (2 * v - 1) ** 2) * 0.756;
-      const y = 0.669 - 0.319 * (z + 0.118) ** 2 - 0.132 * 0.756 ** 2 + 0.008 * Math.sin(v * Math.PI);
-      q.rod([x, y - 0.009, z], [x + 0.006 * s, y + 0.005, z], 0.005, steel, 6);
-    }
-    q.rod([s * 0.13, 0.64, -0.175], [s * 0.13, 0.653, -0.25], 0.005, frame, 7);
-  }
   q.cyl(0, 0.674, -0.21, 0.109, 0.016, frame, 32);
   q.cyl(0, 0.682, -0.21, 0.095, 0.011, iron, 32);
   q.box(0, 0.691, -0.24, 0.071, 0.009, 0.014, steel);

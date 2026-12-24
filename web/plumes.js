@@ -20,6 +20,7 @@ function pool(scene, field, max, ground) {
     attribute vec4 center,tint,params;
     varying vec4 shade;
     varying vec3 sampleAt;
+    varying float burn;
     void main(){
       vec2 p=position.xy;
       float a=params.x;
@@ -35,9 +36,10 @@ function pool(scene, field, max, ground) {
       gl_Position=projectionMatrix*v;
       sampleAt=vec3(p,params.z);
       shade=tint;
+      burn=params.w;
     }`,
     fragmentShader: `uniform sampler2D field;
-    varying vec3 sampleAt;varying vec4 shade;
+    varying vec3 sampleAt;varying vec4 shade;varying float burn;
     void main(){
      vec2 p=sampleAt.xy;
      float n=texture2D(field,p*.65+sampleAt.z).r;
@@ -55,6 +57,19 @@ function pool(scene, field, max, ground) {
        float r=length(p)+.32*(n-.44)+.14*(m-.44);
        float a=(1.-smoothstep(.02,.485,r))*smoothstep(.08,.72,m*.72+n*.28);
        gl_FragColor=vec4(shade.rgb*(.51+1.04*n+.66*p.y),a*shade.a);
+       if(burn>0.){
+         // Incandescent gas narrows and breaks up as it rises. Only
+         // the small, dense base saturates to white.
+         float age=burn-1.;
+         float h=clamp(p.y+.47,0.,1.);
+         float eddy=texture2D(field,vec2(p.x*1.5,p.y*.63-age*.45)+sampleAt.z).r;
+         float core=1.-length(vec2((p.x+.21*(n-.5)+.14*(eddy-.5))*(2.42+h*2.28),1.83*(h-.31)));
+         float heat=clamp((core+.79*(m-.49)+.56*(eddy-.44)-age*.35)*1.4,0.,1.);
+         vec3 rgb=mix(vec3(.49,.031,.005),vec3(1.6,.38,.026),heat);
+         rgb=mix(rgb,vec3(3.,1.96,.61),smoothstep(.57,.96,heat));
+         float edge=(1.-smoothstep(.32,.49,abs(p.x)))*smoothstep(0.,.16,h)*(1.-smoothstep(.72,.96,h));
+         gl_FragColor=vec4(rgb,shade.a*edge*smoothstep(.06,.61,heat));
+       }
      #endif
      #include <colorspace_fragment>
     }`,
@@ -68,7 +83,7 @@ function pool(scene, field, max, ground) {
   let next = 0;
   return {
     add(values) {
-      Object.assign(particles[next], values, { age: null });
+      Object.assign(particles[next], values);
       next = (next + 1) % max;
     },
     clear() {
@@ -76,14 +91,16 @@ function pool(scene, field, max, ground) {
       for (const p of particles) p.life = 0;
       geo.instanceCount = 0;
     },
-    draw(dt, intensity) {
+    draw(time, intensity) {
       let count = 0;
       for (const p of particles) {
         if (!p.life) continue;
-        p.age = p.age === null ? 0 : p.age + (ground ? dt : Math.min(0.46, dt));
-        if (p.age >= p.life) continue;
-        const t = p.age,
-          f = t / p.life,
+        const t = time - p.birth;
+        if (t >= p.life) {
+          p.life = 0;
+          continue;
+        }
+        const f = t / p.life,
           k = count++ * 12;
         if (ground) {
           data.set(
@@ -106,7 +123,7 @@ function pool(scene, field, max, ground) {
               p.angle + p.spin * t,
               size * p.aspect,
               p.seed + t * 0.07,
-              0,
+              p.flame ? 1 + f : 0,
             ],
             k,
           );
@@ -118,7 +135,7 @@ function pool(scene, field, max, ground) {
   };
 }
 
-export function plumes(scene, field, height, printMap) {
+export function plumes(scene, field, height, printMap, clock = () => 0) {
   // Project footprints into a field sampled by the terrain material itself.
   // This avoids floating decals on slopes and caps the darkening from salvos.
   const ink = new T.Scene(),
@@ -128,9 +145,10 @@ export function plumes(scene, field, height, printMap) {
   const clouds = pool(scene, field, 448, false),
     marks = pool(ink, field, 1250, true);
   let rand = rng(899);
-  function puff(x, y, z, size, life, rgb, alpha, rise, vx, vz, aspect = 1) {
+  function puff(x, y, z, size, life, rgb, alpha, rise, vx, vz, aspect = 1, flame = false) {
     const [r, g, b] = rgb;
     clouds.add({
+      birth: clock(),
       x,
       y,
       z,
@@ -144,6 +162,7 @@ export function plumes(scene, field, height, printMap) {
       vx,
       vz,
       aspect,
+      flame,
       angle: (rand() - 0.5) * 0.82,
       spin: rand() * 0.72 - 0.36,
       seed: rand() * 7,
@@ -151,6 +170,7 @@ export function plumes(scene, field, height, printMap) {
   }
   function mark(x, z, angle, width, len, scar) {
     marks.add({
+      birth: clock(),
       x,
       z,
       angle,
@@ -165,6 +185,9 @@ export function plumes(scene, field, height, printMap) {
   const dust = [0.323, 0.267, 0.214],
     char = [0.034, 0.03, 0.032];
   return {
+    seed(n) {
+      rand = rng(n);
+    },
     clear() {
       clouds.clear();
       marks.clear();
@@ -212,8 +235,42 @@ export function plumes(scene, field, height, printMap) {
         rand() * 0.33 - 0.17,
         rand() * 0.19 - 0.1,
       );
-      if (severity > 0.65 && rand() < 0.48)
-        puff(x, y, z, 0.39 + rand() * 0.38, 0.24, [2.73, 0.48, 0.048], 0.73, 1.26, -0.12, 0.04, 1.67);
+    },
+    flame({ x, y, z }, size) {
+      puff(
+        x,
+        y + size * 0.27,
+        z,
+        size,
+        0.27 + 0.19 * rand(),
+        char,
+        0.96,
+        1.07 + 0.45 * rand(),
+        -0.21,
+        0.03,
+        1.9,
+        true,
+      );
+    },
+    land({ x, z }, angle, heavy) {
+      const scale = heavy ? 1 : 0.58;
+      mark(x, z, angle, 0.63 * scale, 0.99 * scale, true);
+      for (let i = 0; i < 6; i++) {
+        const dir = angle + 3.5 * (rand() - 0.5);
+        puff(
+          x,
+          height(x, z) + 0.073,
+          z,
+          scale * (0.72 + 0.65 * rand()),
+          0.57 + 0.26 * rand(),
+          dust,
+          0.54,
+          0.29,
+          scale * Math.sin(dir) * (1.73 + rand()),
+          scale * Math.cos(dir) * (1.73 + rand()),
+          0.53,
+        );
+      }
     },
     burst({ x, y, z }, power) {
       if (power > 0.51) mark(x, z, rand() * 6.28, 2.11 * power, 2.46 * power, true);
@@ -248,6 +305,8 @@ export function plumes(scene, field, height, printMap) {
           h,
           dx * speed,
           dz * speed,
+          1.08,
+          true,
         );
         puff(
           x,
@@ -316,9 +375,9 @@ export function plumes(scene, field, height, printMap) {
           rand() - 0.5,
         );
     },
-    draw(gl, dt, far) {
-      clouds.draw(dt, 1 - 0.62 * far);
-      marks.draw(dt, 1);
+    draw(gl, time, far) {
+      clouds.draw(time, 1 - 0.62 * far);
+      marks.draw(time, 1);
       gl.setRenderTarget(printMap);
       gl.render(ink, cam);
       gl.setRenderTarget(null);

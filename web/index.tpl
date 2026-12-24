@@ -10,7 +10,7 @@ main{position:relative;height:clamp(480px,66vw,900px);overflow:hidden;isolation:
 main:after{content:"";background:linear-gradient(#090b11aa,transparent 20%,transparent 77%,#06090df0),radial-gradient(ellipse at center,transparent 60%,#11141b42);pointer-events:none}
 header,footer,nav,.score,.club{display:flex;align-items:center}
 header{justify-content:center;padding:15px 8px;gap:2px;font-variant-numeric:tabular-nums}
-.score,#clock,nav,.panel{background:#0c0f15de;box-shadow:0 2px 15px #07090d30;border:1px solid #dcecff24}
+.score,#clock,#controls,.panel{background:#0c0f15de;box-shadow:0 2px 15px #07090d30;border:1px solid #dcecff24}
 .score{position:relative;width:min(31%,245px);height:48px;justify-content:space-between;padding:0 13px;gap:6px;--team:#ff693b}
 #right{flex-direction:row-reverse;--team:#54c1f3}
 .score i{position:absolute;bottom:0;height:3px;background:var(--team);width:100%}
@@ -23,7 +23,17 @@ header{justify-content:center;padding:15px 8px;gap:2px;font-variant-numeric:tabu
 #clock{height:48px;display:grid;place-content:center;text-align:center;width:101px;font:700 18px monospace;letter-spacing:1px}
 #clock small{font:600 9px system-ui;color:#b8c7d7;letter-spacing:.13em}
 footer{position:absolute;bottom:15px;left:18px;right:18px;justify-content:space-between;gap:8px}
-nav{border-radius:5px;padding:3px}
+#controls{border-radius:5px;padding:3px;min-width:0}
+nav{justify-content:center;white-space:nowrap}
+#timeline{display:flex;align-items:center;padding:3px 10px 0;gap:10px;color:#becad8;font:10px monospace}
+#progress{height:18px;min-width:0;flex:1;background:none;cursor:pointer;appearance:none;margin:0;touch-action:none}
+#progress::-webkit-slider-runnable-track{height:3px;background:linear-gradient(to right,#ecb373 var(--position),#445063 var(--position));border-radius:2px}
+#progress::-moz-range-track{height:3px;background:#445063;border-radius:2px}
+#progress::-moz-range-progress{height:3px;background:#ecb373}
+#progress::-webkit-slider-thumb{appearance:none;background:#ffefd3;box-shadow:0 0 7px #ffb46c66;border-radius:50%;margin-top:-3px;width:9px;height:9px}
+#progress::-moz-range-thumb{background:#ffefd3;border:none;width:9px;height:9px}
+#damage.on,#repair.on{color:#ffdaae;background:#b85a263b}
+#subject{position:absolute;top:116px;left:50%;transform:translateX(-50%);font:600 12px system-ui;letter-spacing:.1em;color:#ffddaa;text-shadow:0 1px 5px black;background:#0c1019c9;padding:6px 13px;border-radius:3px;white-space:nowrap}
 button{background:none;color:#e2e7ec;border:0;padding:8px 11px;cursor:pointer;font:500 12px system-ui;border-radius:3px}
 button:hover,button.on{background:#ffffff20;color:white}
 #speed,#pause{min-width:40px;font-family:monospace}
@@ -53,6 +63,11 @@ button:hover,button.on{background:#ffffff20;color:white}
 @media(max-width:760px){#review{top:99px}}
 @media(max-width:610px){#full{display:none}#review{top:96px}}
 @media(max-width:350px){nav button{padding:7px 4px;white-space:nowrap}#speed,#pause{min-width:31px}}
+@media(max-width:850px){nav button{padding:7px 6px}#subject{top:102px}}
+@media(max-width:700px){#place{display:none}}
+@media(max-width:610px){#map{bottom:70px}#brief{bottom:92px}nav button{padding:7px 5px;font-size:11px}#pause,#speed{min-width:31px}#subject{top:94px}}
+@media(max-width:365px){nav button{padding:7px 3px}}
+@media(max-width:380px){nav:has(#repair:not([hidden])) #moments{display:none}}
 </style>
 <div><main>
 <canvas id="field"></canvas><canvas id="intel" hidden></canvas>
@@ -64,9 +79,13 @@ button:hover,button.on{background:#ffffff20;color:white}
 <section id="eyes" aria-label="情报视角"><button data-team="0">橙方情报</button><button data-team="-1" class="on">全知</button><button data-team="1">蓝方情报</button></section>
 <div id="review" hidden><button data-tick="80">08s　监听</button><button data-tick="90">09s　扫描</button><button data-tick="110">11s　目视</button></div>
 <div id="brief" hidden></div>
+<div id="subject" hidden></div>
 <footer>
 <div id="place"><small>REDSHIFT　/　06</small>第六泵站</div>
-<nav><button id="pause" title="暂停或继续">Ⅱ</button><button id="speed">1×</button><button id="auto" class="on">自动镜头</button><button id="close" title="拉近镜头，跟随当前交火">特写</button><button id="wide">全图</button><button id="moments">关键帧</button><button id="again">回放</button><button id="full">全屏</button></nav>
+<section id="controls" aria-label="播放控制">
+<div id="timeline" hidden><output id="stamp" for="progress"></output><input id="progress" type="range" min="0" step="1" value="0" aria-label="对局时间" title="拖动后暂停，左右键逐步查看"><span id="duration"></span></div>
+<nav><button id="pause" title="暂停或继续（空格）" aria-label="暂停或继续">Ⅱ</button><button id="speed" title="调整播放速度">1×</button><button id="auto" class="on">自动镜头</button><button id="close" title="拉近镜头，跟随当前交火">特写</button><button id="wide">全图</button><button id="moments">关键帧</button><button id="damage" title="慢放直射车失能和解体" hidden>看战损</button><button id="repair" title="跟拍工程车抢修" hidden>抢修</button><button id="again">回放</button><button id="full">全屏</button></nav>
+</section>
 <canvas id="map" width="240" height="150"></canvas>
 </footer>
 <div id="result" class="panel" hidden><span></span><button id="restart">重新观看</button></div>

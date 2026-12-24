@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { engine, INTERVAL, W, H } from '../engine.js';
 import { policy } from '../agents/policy.js';
+import { playback } from '../web/playback.js';
 
 const template = readFileSync('index.html', 'utf8');
 const bytes = Buffer.from(template.match(/id="core">([^<]+)/)[1], 'base64');
@@ -97,6 +98,8 @@ test('external two-process match replays identically at every simulation tick', 
       b = engine(bytes);
     const entries = new Map(replay.orders);
     assert(replay.combat.tick > 0 && replay.combat.tick < replay.tick);
+    assert(replay.damage.tick < replay.damage.end && replay.damage.end < replay.tick);
+    assert.equal(replay.repair, undefined);
     checkFootprints(a.state(), a.land);
     for (let t = 0; t < replay.tick; t++) {
       if (t % INTERVAL === 0) {
@@ -111,6 +114,13 @@ test('external two-process match replays identically at every simulation tick', 
       a.step();
       b.step();
       const frame = a.state();
+      if (frame.tick === replay.damage.tick) {
+        const u = frame.units.find((u) => u.id === replay.damage.id);
+        assert.ok(u.down);
+        assert.equal(u.x, replay.damage.x);
+        assert.equal(u.y, replay.damage.y);
+      }
+      if (frame.tick === replay.damage.end) assert.ok(!frame.units.some((u) => u.id === replay.damage.id));
       if (frame.tick === replay.combat.tick) {
         assert(frame.shots.filter((s) => s.k === 6 || s.k === 8).length >= 2);
         assert(
@@ -125,6 +135,41 @@ test('external two-process match replays identically at every simulation tick', 
     assert([0, 1].includes(replay.result));
     assert.equal(replay.result, b.state().result);
     assert.deepEqual(replay.kills, b.state().kills);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a real rescue is bookmarked only on recovery and the opposing observer never receives work orders', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'redshift-repair-'));
+  try {
+    const output = join(dir, 'rescue.html');
+    const agent = (file, ...args) => JSON.stringify([process.execPath, resolve(file), ...args]);
+    execFileSync(
+      process.execPath,
+      ['arena.mjs', '--share', agent('agents/baseline.mjs', 'foundry'), agent('tests/fixtures/delayed.mjs')],
+      { env: { ...process.env, REPLAY: output } },
+    );
+    const log = JSON.parse(readFileSync(output, 'utf8').match(/id="record">([^<]+)/)[1]);
+    const tape = playback(engine(bytes), log);
+    const { id, team, tick, end } = log.repair;
+    const target = (t) => tape.seek(t).frame.units.find((u) => u.id === id);
+    assert.ok(target(tick - 1).down);
+    assert.equal(tape.repairs(-1).size, 0);
+    for (let i = tick; i < end; i++) {
+      const u = target(i);
+      const jobs = tape.repairs(team);
+      const task = [...jobs.values()].find((j) => j.id === id);
+      assert.deepEqual(task, { id, x: u.x, y: u.y, work: i - tick + 1 });
+      assert.equal(tape.repairs(1 - team).size, 0);
+      assert.deepEqual(tape.repairs(-1), jobs);
+      assert.ok(u.down);
+    }
+    assert.equal(target(end).down, 0);
+    assert.equal(tape.repairs(-1).size, 0);
+    assert.ok(target(tick).down);
+    assert.equal([...tape.repairs(-1).values()][0].work, 1);
+    assert.equal(target(end).down, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

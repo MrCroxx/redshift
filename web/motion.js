@@ -1,5 +1,5 @@
 import { pose, skeleton } from '../art/source/pose.js';
-import { axles } from '../art/source/truck.js';
+import { axles, shoulder, elbow, torch } from '../art/source/truck.js';
 import { arc, clamp, mix } from './kinematics.js';
 import { pivot, aperture } from '../art/source/fork.js';
 import * as T from 'three';
@@ -85,11 +85,14 @@ export function mechanism(body) {
     eye: part('eye'),
     rotors: part('rotorL') && [part('rotorL'), part('rotorR')],
     wings: part('wingL') && [part('wingL'), part('wingR')],
+    covers: part('coverL') && [part('coverL'), part('coverR')],
     wheels:
       part('mast') &&
       [-1, 1].flatMap((s) => axles.map((z, i) => ({ wheel: part('wheel' + s + '_' + i), x: s * 0.374, z }))),
     cutters: part('mast') && [part('cutterL'), part('cutterR')],
     mast: part('mast'),
+    boom: part('boom'),
+    wand: part('wand'),
     soldiers:
       body.name === 'Squad' || body.isSkinnedMesh
         ? (body.isSkinnedMesh ? [body] : body.children.filter((m) => m.isSkinnedMesh)).map((m) =>
@@ -121,16 +124,46 @@ export function drive(body, travel, steering, absolute = false) {
 
 // Geometry remains in its rest coordinate system. Compensate the offset
 // around each hinge without copying its vertex buffer for every actor.
-function rotateAt(m, x, y, z, rx, ry, rz) {
-  m.rotation.set(rx, ry, rz);
+function rotateAt(m, x, y, z, rx, ry, rz, order = 'XYZ') {
+  m.rotation.set(rx, ry, rz, order);
   m.position.set(-x, -y, -z).applyQuaternion(m.quaternion);
   m.position.x += x;
   m.position.y += y;
   m.position.z += z;
 }
-export function vehicles(r, t, { travel = 0, working = 0, cutter, bank = 0, deploy = 0, scan = 0 } = {}) {
+
+const socket = new T.Vector3(...shoulder),
+  joint = new T.Vector3(...elbow),
+  tip = new T.Vector3(...torch);
+const upper = socket.distanceTo(joint),
+  lower = joint.distanceTo(tip);
+const rest = Math.atan2(joint.y - socket.y, joint.z - socket.z);
+// Solve the two physical links in the vertical plane of the requested
+// weld. Interpolating joint angles unfolds the boom above the cargo pods.
+export function weld(rig, body, point, amount) {
+  const { boom, wand } = rig;
+  const goal = body.worldToLocal(point.clone()).sub(socket);
+  const reach = clamp(goal.length(), lower - upper, upper + lower);
+  const yaw = Math.atan2(goal.x, goal.z) * amount;
+  const pitch = Math.atan2(goal.y, Math.hypot(goal.x, goal.z));
+  const angle = (a, b) => Math.acos(clamp((a * a + reach * reach - b * b) / (2 * a * reach), -1, 1));
+  const alpha = mix(rest, pitch + angle(upper, lower), amount);
+  const beta = (pitch - angle(lower, upper)) * amount;
+  rotateAt(boom, ...shoulder, rest - alpha, yaw, 0, 'YXZ');
+  rotateAt(wand, ...elbow, -beta, yaw, 0, 'YXZ');
+  wand.position.add(joint.clone().applyQuaternion(boom.quaternion).add(boom.position).sub(joint));
+  return wand.localToWorld(tip.clone());
+}
+export function vehicles(
+  r,
+  t,
+  { travel = 0, working = 0, cutter, bank = 0, deploy = 0, scan = 0, yaw = 0, steer = 0 } = {},
+) {
   if (r.wheels) {
-    r.wheels.forEach(({ wheel, x, z }) => rotateAt(wheel, x, 0.185, z, travel / 0.185, 0, 0));
+    for (const { wheel, x, z } of r.wheels) {
+      const toe = clamp((z - axles[1]) * steer * 2.1, -0.31, 0.31);
+      rotateAt(wheel, x, 0.185, z, (travel - yaw * x) / 0.185, toe, 0, 'YXZ');
+    }
     for (const [i, m] of r.cutters.entries())
       rotateAt(m, i ? 0.232 : -0.232, 0.202, 0.815, cutter ?? (working ? t * 11 : travel * 1.2), 0, 0);
     r.mast.position.y = working * (0.06 + 0.024 * Math.sin(9 * t));
@@ -166,21 +199,40 @@ export function vehicles(r, t, { travel = 0, working = 0, cutter, bank = 0, depl
   }
 }
 
-// The turret ring sits behind the centre of the hull. At close range a yaw
-// computed from the unit centre visibly misses. Transform the contact into
-// the tilted hull, then account for the height of the aperture above the ring.
+// Keep the firing axis stable while the suspension pitches and banks.
+// Ease only the parallax correction into the servo's yaw curve. Blending
+// toward the full target angle a second time makes the turret snap early.
 export function aimTurret(turret, hull, pose, contact) {
-  const { aim, weight, kick, down } = pose;
-  let yaw = aim - hull.rotation.y;
-  let pitch = 0;
+  const { aim, weight, kick, lock, down } = pose;
+  const inverse = hull.quaternion.clone().invert();
+  const direction = new T.Vector3(Math.sin(aim), 0, Math.cos(aim)).applyQuaternion(inverse);
+  let yaw = Math.atan2(direction.x, direction.z);
+  let pitch = -Math.asin(clamp(direction.y, -1, 1)) * (1 - down);
   if (contact && weight > 0) {
     const local = hull.worldToLocal(contact.clone()).sub(turret.position);
-    yaw += arc(Math.atan2(local.x, local.z) - yaw) * weight;
+    direction.set(lock.bx - lock.x, 0, lock.by - lock.y).applyQuaternion(inverse);
+    yaw += arc(Math.atan2(local.x, local.z) - Math.atan2(direction.x, direction.z)) * weight;
     const elevation = Math.atan2(local.y, Math.hypot(local.x, local.z));
     const offset = Math.asin(clamp((aperture[1] - pivot[1]) / local.length(), -1, 1));
-    pitch = clamp(offset - elevation, -0.32, 0.34) * weight;
+    pitch = mix(pitch, clamp(offset - elevation, -0.32, 0.34), weight);
   }
-  turret.rotation.set(pitch + down * 0.19 - kick * 0.034, yaw + down * 0.203, -down * 0.094, 'YXZ');
+  const sag = down * (1 - weight);
+  const side = pose.failure?.jaw ?? 1;
+  turret.rotation.set(
+    pitch + sag * 0.168 - kick * 0.034,
+    yaw + side * sag * 0.21,
+    -side * sag * 0.111,
+    'YXZ',
+  );
+}
+export function liftCovers(covers, pose) {
+  const { failure, down, shock } = pose;
+  for (const [i, part] of covers.entries()) {
+    const side = i ? 1 : -1;
+    const tilt = side === failure?.jaw ? 0.52 : 0.093;
+    const angle = down * tilt + 0.077 * shock;
+    rotateAt(part, side * 0.319, 0.003, -0.14, angle * 0.31, 0, -side * angle);
+  }
 }
 export function march(r, phase, run, time, aim, kick, sprint = false) {
   r.soldiers.forEach((j, i) =>

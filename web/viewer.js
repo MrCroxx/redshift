@@ -19,6 +19,9 @@ let paused = false,
   acc = 0,
   tail = 0,
   staged = false;
+let inspection = null,
+  dragging = false;
+const progress = $('#progress');
 let { frame: now, views } = tape.reset();
 const opening = () => ({ x: 8.15, y: 16.1, detail: 0 });
 let focus = opening(),
@@ -41,17 +44,23 @@ new ResizeObserver(() => {
   dirty = true;
 }).observe(page);
 function stage(events = false) {
-  scene.present(perspective(now, intel), tape.cues(pov), width, events);
+  scene.present(
+    perspective(now, intel),
+    { cues: tape.cues(pov), paths: tape.paths(pov), repairs: tape.repairs(pov) },
+    width,
+    events,
+  );
   staged = true;
 }
 for (const el of document.querySelectorAll('#eyes button')) {
   el.onclick = () => {
+    if (pov === Number(el.dataset.team)) return;
+    endInspection();
     pov = Number(el.dataset.team);
+    $('#damage').hidden = !log?.damage || pov !== -1;
+    $('#repair').hidden = !log?.repair || pov !== -1;
     for (const b of document.querySelectorAll('#eyes button')) b.classList.toggle('on', b === el);
-    intel = views[pov] || null;
-    scene.reset();
-    staged = false;
-    action = null;
+    restore(now.tick);
     // Changing perspective while paused keeps the identical framing.
     if (!paused && !wide) direct(4);
   };
@@ -59,7 +68,9 @@ for (const el of document.querySelectorAll('#eyes button')) {
 function step() {
   ({ frame: now, views } = tape.advance());
   intel = views[pov] || null;
-  if (now.shots.length && !intel) {
+  const collapse = tape.collapse(pov);
+  if (collapse) action = { ...collapse, holdUntil: collapse.tick + 2 * HZ };
+  if (now.shots.length && !intel && !(action?.holdUntil > now.tick)) {
     // Hold one front through a volley. Unrelated shots on a second
     // front should not pull the camera across empty terrain every tick.
     const hot = action && now.tick - action.tick < 20;
@@ -73,10 +84,6 @@ function step() {
         tick: now.tick,
         span: Math.hypot(hit.x - hit.bx, hit.y - hit.by),
       };
-  }
-  if (now.result >= 0 && !intel) {
-    const lastHit = now.shots.find((s) => s.kind === 'hq');
-    if (lastHit) action = { x: lastHit.bx, y: lastHit.by, tick: now.tick };
   }
 }
 function finish() {
@@ -126,22 +133,68 @@ function direct(dt) {
     dest = { x: 16, y: 21 };
     size = 21;
   }
-  if (wide) {
+  if (inspection) {
+    const { x, y, id } = inspection.cue;
+    dest = inspection.repair ? { x, y } : now.units.find((u) => u.id === id) || { x, y };
+    size = Math.max(5.25, 3.17 * aspect);
+  } else if (wide) {
     dest = { x: 23.5, y: 14.5 };
     size = Math.max(51, 31 * aspect);
   } else if (close) {
     const framing = hot && !intel ? Math.max(8.9, (action.span ?? 6.5) + 3.5) : size * 0.63;
     size = Math.min(28, Math.max(framing, (framing * aspect) / 1.78));
   } else size = Math.min(38, Math.max(10.8, (size * aspect) / 1.78));
-  const rate = wide ? 8.7 : hot ? 4.43 : 2.74;
+  const rate = wide
+    ? 8.7
+    : action?.holdUntil > now.tick
+      ? 6.5 * Math.max(1, Math.min(speed, 2.5))
+      : hot
+        ? 4.43
+        : 2.74;
   focus.x = follow('x', focus.x, dest.x, rate, dt);
   focus.y = follow('y', focus.y, dest.y, rate, dt);
-  focus.detail = follow('detail', focus.detail, +close, 6, dt);
+  focus.detail = follow(
+    'detail',
+    focus.detail,
+    inspection ? (inspection.repair ? 0.49 : 1.16) : +close,
+    6,
+    dt,
+  );
   width = follow('width', width, size, rate, dt);
 }
+function clock(tick) {
+  const sec = Math.floor(tick / HZ);
+  return [Math.floor(sec / 60), sec % 60].map((v) => String(v).padStart(2, '0')).join(':');
+}
+function stamp(tick) {
+  return clock(tick) + '.' + Math.floor(tick % HZ);
+}
+function position(tick) {
+  $('#stamp').textContent = stamp(tick);
+  progress.setAttribute('aria-valuetext', stamp(tick));
+  progress.style.setProperty('--position', (100 * tick) / log.tick + '%');
+}
 function hud() {
-  const sec = Math.floor(now.tick / HZ);
-  $('time').textContent = [Math.floor(sec / 60), sec % 60].map((v) => String(v).padStart(2, '0')).join(':');
+  $('time').textContent = clock(now.tick);
+  if (log && !dragging) {
+    progress.value = now.tick;
+    position(now.tick);
+  }
+  if (inspection) {
+    const { team, id, tick, end } = inspection.cue;
+    const phase = inspection.repair
+      ? now.tick < tick
+        ? '失能'
+        : now.tick < end
+          ? '抢修'
+          : '复电'
+      : now.tick < tick
+        ? '交火'
+        : now.tick < end
+          ? '失能'
+          : '击毁';
+    $('#subject').textContent = (team ? '蓝方' : '橙方') + ' · 直射车 ' + id + '　' + phase;
+  }
   const visible = perspective(now, intel);
   $('#brief').hidden = !intel;
   if (intel) {
@@ -209,21 +262,35 @@ function hud() {
   c.lineWidth = 2;
   c.strokeRect((focus.x + 0.5) * 5 - w / 2, (focus.y + 0.5) * 5 - h / 2, w, h);
 }
-function restart() {
-  ({ frame: now, views } = tape.reset());
-  intel = views[pov] || null;
+function restore(tick) {
   scene.reset();
   staged = false;
-  tail = acc = 0;
-  paused = false;
   action = null;
-  focus = opening();
-  velocity.x = velocity.y = velocity.detail = velocity.width = 0;
-  width = 16;
+  ({ frame: now, views } = tape.seek(Math.max(0, tick - 56)));
+  intel = views[pov] || null;
+  stage();
+  while (now.tick < tick && now.result < 0) {
+    step();
+    stage(now.tick >= tick - 45);
+  }
+}
+function resetControls() {
+  tail = acc = 0;
+  last = 0;
+  dirty = true;
+  paused = false;
   $('#pause').textContent = 'Ⅱ';
   $('#review').hidden = true;
   for (const b of document.querySelectorAll('#review button')) b.classList.remove('on');
   $('#result').hidden = true;
+}
+function restart() {
+  endInspection();
+  resetControls();
+  focus = opening();
+  velocity.x = velocity.y = velocity.detail = velocity.width = 0;
+  width = 16;
+  restore(0);
   hud();
 }
 $('#again').onclick = $('#restart').onclick = restart;
@@ -233,11 +300,25 @@ $('#pause').onclick = () => {
   if (!paused) $('#review').hidden = true;
   $('#pause').textContent = paused ? '▶' : 'Ⅱ';
 };
-$('#speed').onclick = () => {
-  speed = speed === 4 ? 0.5 : speed * 2;
+function setSpeed(value) {
+  speed = value;
   $('#speed').textContent = speed + '×';
+}
+$('#speed').onclick = () => {
+  setSpeed(speed === 4 ? 0.25 : speed * 2);
+  if (inspection) inspection.restore = speed;
 };
+function endInspection() {
+  if (!inspection) return;
+  setSpeed(inspection.restore);
+  inspection = null;
+  $('#subject').hidden = true;
+  $('#damage').classList.remove('on');
+  $('#repair').classList.remove('on');
+  $('#close').classList.toggle('on', close);
+}
 function view(v, zoom = false) {
+  endInspection();
   wide = v;
   close = zoom;
   if (paused) direct(10);
@@ -249,41 +330,92 @@ $('#wide').onclick = () => view(true);
 $('#auto').onclick = () => view(false);
 $('#close').onclick = () => view(false, true);
 if (log) {
+  $('#timeline').hidden = false;
+  progress.max = log.tick;
+  $('#duration').textContent = stamp(log.tick);
+  $('#damage').hidden = !log.damage;
+  $('#repair').hidden = !log.repair;
   $('#moments').hidden = !log.combat;
   $('#moments').textContent = '看交火';
   $('#again').textContent = '从头看';
   $('#clock small').textContent = 'AGENT REPLAY';
 }
+// Rebuild poses and active effects from the same commands. No live
+// agent, network or pre-rendered movie is needed for a backward seek.
+function jump(tick, hold) {
+  if (inspection && (tick < inspection.cue.tick - 22 || tick >= inspection.cue.end + 2 * HZ)) endInspection();
+  const forward = hold && tick > now.tick && tick - now.tick <= HZ && !tail;
+  resetControls();
+  if (forward) {
+    while (now.tick < tick && now.result < 0) {
+      step();
+      stage(true);
+    }
+  } else restore(tick);
+  paused = hold;
+  $('#pause').textContent = paused ? '▶' : 'Ⅱ';
+  direct(10);
+  hud();
+}
 function combat() {
-  restart();
   view(false, close);
   $('#eyes [data-team="-1"]').click();
   const cue = log.combat;
-  while (now.tick < cue.tick - 10 && now.result < 0) {
-    step();
-    // Warm up the steering without replaying past impacts on a jump cut.
-    if (now.tick >= cue.tick - 35) stage();
-  }
+  width = close ? 9 : 13.6;
+  jump(Math.max(0, cue.tick - HZ), false);
   action = { x: cue.x, y: cue.y, tick: now.tick };
   direct(10);
   hud();
 }
+function inspect(kind) {
+  const cue = log?.[kind];
+  if (!cue || pov !== -1) return;
+  view(false, true);
+  width = 5.25;
+  jump(Math.max(0, cue.tick - 22), false);
+  inspection = { restore: speed, cue, repair: kind === 'repair' };
+  setSpeed(inspection.repair ? 1 : 0.5);
+  $('#subject').hidden = false;
+  $('#' + kind).classList.add('on');
+  $('#close').classList.remove('on');
+  direct(10);
+  hud();
+}
+$('#damage').onclick = () => inspect('damage');
+$('#repair').onclick = () => inspect('repair');
+progress.oninput = () => {
+  dragging = true;
+  paused = true;
+  $('#pause').textContent = '▶';
+  position(progress.valueAsNumber);
+};
+progress.onchange = () => {
+  dragging = false;
+  jump(progress.valueAsNumber, true);
+};
+window.addEventListener('keydown', (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.code === 'Space' && event.target.tagName !== 'BUTTON') {
+    event.preventDefault();
+    if (!event.repeat) $('#pause').click();
+  }
+  if (!log || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? HZ : 1);
+  const target = Math.max(0, Math.min(log.tick, now.tick + delta));
+  if (target !== now.tick) jump(target, true);
+});
 $('#moments').onclick = () => {
   if (log?.combat) return combat();
   $('#review').hidden = !$('#review').hidden;
 };
 function seek(t) {
-  restart();
   view(false);
-  while (now.tick < t && now.result < 0) step();
-  paused = true;
-  acc = 0;
-  $('#pause').textContent = '▶';
+  $('#eyes [data-team="0"]').click();
+  jump(t, true);
   $('#review').hidden = false;
   for (const button of document.querySelectorAll('#review button'))
     button.classList.toggle('on', Number(button.dataset.tick) === t);
-  $('#eyes [data-team="0"]').click();
-  direct(10);
   if (t === 90) {
     focus = { x: 20.5, y: 14.5, detail: 0 };
     width = Math.max(32, (38 * page.clientWidth) / page.clientHeight);
@@ -325,8 +457,8 @@ function frame(ts) {
   if (!staged) stage();
   if (now.result < 0) {
     acc += dt * HZ;
-    while (acc >= 1 && now.result < 0) {
-      acc -= 1;
+    while (acc >= 1 - 1e-9 && now.result < 0) {
+      acc = Math.max(0, acc - 1);
       step();
       // Preserve every volley and impact even at 4x or after a slow frame.
       stage(true);
@@ -338,6 +470,7 @@ function frame(ts) {
     acc = Math.min(1, tail * HZ);
     if (intel || tail >= 2.55) finish();
   }
+  if (inspection && now.tick >= inspection.cue.end + 2 * HZ) endInspection();
   if (!paused) direct(real);
   hud();
   scene.draw(now.tick, acc, Math.max(0, tail - 1 / HZ), focus, width);
@@ -347,7 +480,9 @@ function frame(ts) {
 hud();
 const cue = Number(location.hash.slice(1) || page.dataset.cue);
 if (!log && [80, 90, 110].includes(cue)) seek(cue);
-if (log?.combat && (location.hash === '#combat' || page.dataset.cue === 'combat')) combat();
+const incident = location.hash.slice(1) || page.dataset.cue;
+if ((incident === 'damage' || incident === 'repair') && log?.[incident]) inspect(incident);
+else if (log?.combat && (location.hash === '#combat' || page.dataset.cue === 'combat')) combat();
 if (!staged) stage();
 scene.draw(now.tick, 0, 0, focus, width);
 $('#loading').hidden = true;

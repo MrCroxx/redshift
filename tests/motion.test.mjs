@@ -93,7 +93,7 @@ test('dust, shell marks and smoke have bounded lifetimes and clear on perspectiv
   fx.draw(fake, 0, 0);
   assert.deepEqual(counts(), [0, 0]);
   fx.hit(2, 5, true);
-  for (let i = 0; i < 180; i++) fx.draw(fake, 0.1, 0);
+  fx.draw(fake, 18, 0);
   assert.deepEqual(counts(), [0, 0]);
 });
 

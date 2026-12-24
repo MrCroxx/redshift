@@ -7,6 +7,9 @@ export function ease(v) {
 }
 export const mix = (a, b, t) => a + (b - a) * t;
 export const arc = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+// Same tile-space disks as radius() in src/lib.rs. Air and ground
+// movements use separate collision planes.
+const radius = { tank: 0.68, truck: 0.56, guard: 0.405, drone: 0.68 };
 const yaw = (angle) => Math.PI / 2 - angle;
 const bearing = (shot) => Math.atan2(shot.bx - shot.x, shot.by - shot.y);
 const hold = (angle) => ({ end: angle, speed: 0 });
@@ -45,6 +48,43 @@ function angleAt({ start, initial, end, speed }, t) {
   return mix(start, end, ease(t)) + t * (1 - t) * (initial * (1 - t) - speed * t);
 }
 
+// The same tangent belongs to both sides of each tick. Harmonic means
+// flatten stops and reversals and bound each axis to the simulated step.
+function tangent(a, b) {
+  return a * b > 0 ? (2 * a * b) / (a + b) : 0;
+}
+function segment(start, end, speed, next) {
+  return { start, end, initial: speed ?? 0, speed: tangent(end - start, next - end) };
+}
+
+// Compensate for the steering lag with a short weighted path tangent.
+// A stationary driver can pivot toward the first substantial movement.
+// Once rolling, favour the next two steps over distant turns, and keep
+// reversing through short backing manoeuvres instead of spinning in place.
+function course(last, startX, startZ, path) {
+  let x = 0,
+    z = 0;
+  const tank = path[0].kind === 'tank';
+  const weights = [0.66, 1, 0.83, 0.41, 0.13];
+  let i = 0;
+  for (const b of path) {
+    const dx = b.x - startX,
+      dz = b.y - startZ;
+    startX = b.x;
+    startZ = b.y;
+    if (!i && Math.hypot(dx, dz) < 0.06) continue;
+    const dir = b.kind === 'truck' && b.order === 'mine' && b.cargo > 0 ? -1 : 1;
+    const w = dir * weights[i++];
+    x += w * dx;
+    z += w * dz;
+    if (i === weights.length) break;
+  }
+  if (Math.hypot(x, z) < 0.084) return;
+  let heading = Math.atan2(x, z);
+  if (tank && last && Math.abs(arc(heading - last.hull.end)) > 2.13) heading += Math.PI;
+  return heading;
+}
+
 const deployed = (u) => (u.deploy ? (u.siege ? u.deploy / 12 : 1 - u.deploy / 35) : Number(Boolean(u.siege)));
 function transition(old, target, time, length) {
   if (old?.target === target) return old;
@@ -58,45 +98,71 @@ function level(change, time) {
 // Each actor owns only the current interval and six ticks of impact impulses.
 // No mesh transforms are integrated in render time, so changing detail levels,
 // pausing or rendering several ticks in one frame cannot reset a servo.
-export function advanceMotion(last, u, tick, cue, impact, observer = -1) {
+export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
   const observedEnemy = observer !== -1 && u.team !== observer;
+  const points = observer === -1 ? path : undefined;
   const prior = observedEnemy ? u : last?.u || u,
     time = tick / HZ,
-    dx = u.x - prior.x,
-    dz = u.y - prior.y,
+    startX = points ? (last?.x?.end ?? prior.x) : prior.x,
+    startZ = points ? (last?.z?.end ?? prior.y) : prior.y,
+    point = points?.[0] ?? u,
+    dx = point.x - startX,
+    dz = point.y - startZ,
     travel = Math.hypot(dx, dz),
     tank = u.kind === 'tank',
     tracked = tank || u.kind === 'truck',
     infantry = u.kind === 'guard',
     lead = cue ? cue.tick - tick : -1;
   const shot = lead === 0 ? cue : last?.shot;
+  const next = points?.[1] || point;
+  const x = points && segment(startX, point.x, last?.x?.speed, next.x);
+  const z = points && segment(startZ, point.y, last?.z?.speed, next.y);
+  const courseYaw = points && !u.down ? course(last, startX, startZ, points) : undefined;
   let heading = yaw(u.face);
-  if (tracked && last) {
+  if (courseYaw != null) {
+    heading = courseYaw;
+  } else if (tracked && last) {
     // Ignore sub-track-length avoidance sidesteps when selecting a new
     // heading. A collision can change face even with no forward travel.
     heading = travel > 0.085 ? Math.atan2(dx, dz) : last.heading;
     // Reverse out of the mining bay with the tools still facing the seam.
     if (travel > 0.085 && u.kind === 'truck' && u.order === 'mine' && u.cargo > 0) heading += Math.PI;
   }
-  if (infantry && travel < 0.01) heading = cue ? bearing(cue) : yaw(u.aim);
-  const hull = steer(last?.hull || hold(heading), heading, tracked ? 1.06 : 1.5, tracked ? 0.49 : 0.85);
+  if (infantry && travel < 0.01 && courseYaw == null) heading = cue ? bearing(cue) : yaw(u.aim);
+  if (u.job) heading = Math.atan2(u.job.x - u.x, u.job.y - u.y);
+  const hull = steer(last?.hull || hold(heading), heading, tracked ? 1.19 : 1.5, tracked ? 0.82 : 1.27);
   const goal = cue ? bearing(cue) : tracked && u.aim === u.face ? heading : yaw(u.aim);
   // A unit produced in contact can fire on the very next tick. Give it a
   // plausible initial pose instead of spinning through a half turn at birth.
   const initial = hold(cue && lead <= 3 ? goal : yaw(u.aim));
   const aim = steer(last?.aim || initial, goal, 1.32, 0.65, lead, cue && last?.cue === cue);
   const along = dx * Math.sin(angleAt(hull, 0.5)) + dz * Math.cos(angleAt(hull, 0.5));
+  // The sprung mass trails the driven wheels. A sudden stop loads the
+  // opposite end of the suspension before the body returns to level.
+  const speed = mix(last?.speed || 0, along, 0.52);
+  const load = mix(last?.load || 0, clamp((speed - along) * 9, -1, 1), 0.64);
   const distance = (last?.distance || 0) + travel;
   const stride = (last?.stride || 0) + along;
   const moving = clamp(travel / 0.2);
   const run = mix(last?.run || 0, moving, 0.71);
   const disabled = transition(last?.disabled, Number(Boolean(u.down)), time, u.down ? 0.52 : 0.78);
-  const work = transition(last?.work, +(u.work > 0), time, 0.32);
+  const work = transition(last?.work, +(u.work > 0 && u.order !== 'repair'), time, 0.32);
+  const extension = transition(last?.extension, +!!u.job, time, u.job ? 0.78 : 0.48);
   const scan = transition(last?.scan, +(u.pulse > 0), time, 0.35);
   const cutter = (last?.cutter || 0) + mix(travel * 1.56, 11 / HZ, level(work, time + 0.5 / HZ));
   const hits = last?.hits?.filter((h) => tick - h.tick < 6) || [];
   if (impact) hits.push(impact);
   const hit = impact || last?.hit;
+  let failure = last?.failure;
+  if (u.down && !last?.u.down) {
+    // Freeze the damaged corner in vehicle coordinates. A second round
+    // should rock the chassis without swapping the collapsed suspension.
+    const incoming = (hit?.angle ?? hull.start + Math.PI) - hull.start;
+    const side = -Math.sin(incoming);
+    const nose = -Math.cos(incoming);
+    const left = (hit?.angle ?? hull.start + Math.PI) - aim.start;
+    failure = { side, nose, jaw: Math.sin(left) > 0 ? -1 : 1 };
+  }
   return {
     prior,
     u,
@@ -104,6 +170,11 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1) {
     heading,
     hull,
     aim,
+    x,
+    z,
+    speed,
+    load,
+    prevLoad: last?.load || 0,
     along,
     travel,
     stride,
@@ -112,11 +183,14 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1) {
     run,
     disabled,
     work,
+    extension,
+    job: u.job ?? last?.job,
     scan,
     cutter,
     prevCutter: last?.cutter || 0,
     shot,
     hit,
+    failure,
     cue,
     hits: hits.length ? hits : null,
     restricted: observer !== -1,
@@ -128,10 +202,19 @@ export function sampleMotion(m, ratio, tail = 0) {
   const time = (tick + ratio) / HZ + tail;
   const hull = angleAt(m.hull, ratio);
   const aim = angleAt(m.aim, ratio);
+  const x = m.x ? angleAt(m.x, ratio) : mix(prior.x, u.x, ratio);
+  const z = m.z ? angleAt(m.z, ratio) : mix(prior.y, u.y, ratio);
+  const progress =
+    m.travel > 0 ? clamp(Math.hypot(x - (m.x?.start ?? prior.x), z - (m.z?.start ?? prior.y)) / m.travel) : 0;
   const fired = shot ? time - shot.tick / HZ : Infinity;
   const struck = hit ? time - hit.tick / HZ : Infinity;
   const countdown = cue ? cue.tick / HZ - time : Infinity;
   const down = level(m.disabled, time);
+  const failedFor = u.down ? Math.max(0, time - m.disabled.time) : 0;
+  const outage =
+    u.down && !m.disabled.start
+      ? ease(failedFor / 0.13) * (1 - 0.44 * Math.exp(-(((failedFor - 0.207) / 0.041) ** 2)))
+      : down;
   const acquiring = cue && cue.tick > tick && countdown < 0.32;
   const lock = acquiring ? cue : shot;
   const weight = acquiring ? ease(1 - countdown / 0.32) : 1 - ease((fired - 0.1) / 0.36);
@@ -160,17 +243,58 @@ export function sampleMotion(m, ratio, tail = 0) {
     heave,
     roll,
     down,
+    outage,
+    failure: m.failure,
     struck,
     fired,
-    x: mix(prior.x, u.x, ratio),
-    z: mix(prior.y, u.y, ratio),
-    stride: m.stride - m.along * (1 - ratio),
-    distance: m.distance - m.travel * (1 - ratio),
+    x,
+    z,
+    load: mix(m.prevLoad, m.load, ease(ratio)),
+    stride: m.stride - m.along * (1 - progress),
+    distance: m.distance - m.travel * (1 - progress),
     run: mix(m.prevRun, m.run, ratio),
     yawSpeed: mix(m.hull.initial, m.hull.speed, ratio),
     work: level(m.work, time),
+    extension: level(m.extension, time),
     scan: level(m.scan, time),
     cutter: mix(m.prevCutter, m.cutter, ratio),
     deploy: mix(deployed(prior), deployed(u), ratio),
   };
+}
+
+// Both ends of a step are collision checked by the simulator. Between
+// them two independently eased paths can graze one another. Correct the
+// sampled poses only, keeping stopped units and all shot sockets fixed.
+export function sampleFormation(actors, ratio, tail = 0) {
+  const samples = new Map(),
+    mobile = [];
+  for (const { motion } of actors) {
+    const { u, travel, restricted } = motion;
+    const pose = sampleMotion(motion, ratio, tail);
+    samples.set(u.id, pose);
+    const r = radius[u.kind];
+    if (r && !restricted && ratio > 0 && ratio < 1) mobile.push({ pose, r, travel, air: u.kind === 'drone' });
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    let corrected = false;
+    for (let i = 1; i < mobile.length; i++)
+      for (let j = 0; j < i; j++) {
+        const a = mobile[i],
+          b = mobile[j];
+        if (a.air !== b.air || !(a.travel + b.travel)) continue;
+        const x = a.pose.x - b.pose.x,
+          z = a.pose.z - b.pose.z,
+          min = a.r + b.r;
+        const d2 = x * x + z * z;
+        if (d2 >= min * min || d2 === 0) continue;
+        const push = (min / Math.sqrt(d2) - 1) / (a.travel + b.travel);
+        a.pose.x += x * push * a.travel;
+        a.pose.z += z * push * a.travel;
+        b.pose.x -= x * push * b.travel;
+        b.pose.z -= z * push * b.travel;
+        corrected = true;
+      }
+    if (!corrected) break;
+  }
+  return samples;
 }

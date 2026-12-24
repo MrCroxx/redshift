@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { sprintStride } from '../art/source/pose.js';
-import { aimTurret, drive, machinery, march, vehicles } from './motion.js';
+import { aimTurret, drive, liftCovers, machinery, march, vehicles, weld } from './motion.js';
 import { sampleMotion, clamp, arc, mix } from './kinematics.js';
 import { cycle, releasePoint } from './pulse.js';
 import { contact, weathering } from './damage.js';
@@ -13,21 +13,20 @@ function suspension(body, p, motion, height) {
   const pitch = Math.atan2(height(x - 0.55 * s, z - 0.55 * c) - height(x + 0.55 * s, z + 0.55 * c), 1.1);
   const roll = Math.atan2(height(x + 0.45 * c, z - 0.45 * s) - height(x - 0.45 * c, z + 0.45 * s), 0.9);
   const rock = 0.048 * kick;
-  const side = motion.u.id % 2 ? 1 : -1;
+  const { side = 0, nose = 0 } = motion.failure || {};
   body.rotation.set(
-    pitch + p.heave * 0.083 - rock * Math.cos(aim - hull) - down * 0.052,
+    pitch + p.load * 0.046 + p.heave * 0.083 - rock * Math.cos(aim - hull) + down * nose * 0.066,
     hull,
-    roll - p.roll * 0.083 + rock * Math.sin(aim - hull) + down * side * 0.097,
+    roll + p.run * p.yawSpeed * 0.14 - p.roll * 0.083 + rock * Math.sin(aim - hull) - down * side * 0.126,
     'YXZ',
   );
   body.position.y = -0.066 * down - 0.015 * Math.abs(shock) - 0.009 * kick;
 }
 
-export function poseActor(a, ratio, height, tail = 0) {
+export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
   const { body, root, pivot, lights, motion, rig } = a;
   const { u, prior, hit } = motion;
   const k = u.kind;
-  const p = sampleMotion(motion, ratio, tail);
   const { x, z, time, hull, aim, run, down, shock } = p;
   const ground = height(x, z);
   root.position.set(x, k === 'drone' ? 1.695 + 0.097 * Math.sin(time * 3.7) : ground, z);
@@ -37,11 +36,24 @@ export function poseActor(a, ratio, height, tail = 0) {
     if (k === 'tank') {
       const target = p.lock && p.weight > 0 ? contact(p.lock, height) : null;
       aimTurret(pivot, body, p, target);
-      cycle(a.pulse, p.deploy, p.charge, p.fired, down);
+      if (rig?.covers) liftCovers(rig.covers, p);
+      cycle(a.pulse, p.deploy, p.charge, p.fired, down, p.failure?.jaw);
       if (a.high) drive(body, p.stride / body.scale.x, hull, true);
-      for (const l of lights) l.material.opacity = 1 - down;
+      for (const l of lights) l.material.opacity = 1 - p.outage;
     } else if (a.high) {
-      vehicles(rig, time, { travel: p.stride / body.scale.x, working: p.work, cutter: p.cutter });
+      vehicles(rig, time, {
+        travel: p.stride / body.scale.x,
+        working: p.work,
+        cutter: p.cutter,
+        yaw: hull,
+        steer: p.yawSpeed,
+      });
+      const { job } = motion;
+      if (job) {
+        const point = job.start.clone().lerp(job.tip, u.job ? ratio : 1);
+        const tip = weld(rig, body, point, p.extension);
+        a.weld = u.job && p.extension >= 0.995 ? tip : null;
+      }
     }
   } else if (k === 'guard') {
     body.rotation.set(0, hull, 0);
@@ -83,7 +95,7 @@ export function poseActor(a, ratio, height, tail = 0) {
   if (hit || u.down || (!u.build && u.hp < u.max)) {
     a.wear ??= weathering(body);
     const severity = clamp((1 - mix(prior.hp, u.hp, ratio) / u.max) * 1.1);
-    a.wear.update(hit, p.struck, severity, down);
+    a.wear.update(a.marks, time, severity, down, 0, p.outage);
   }
 }
 

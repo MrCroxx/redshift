@@ -1,9 +1,9 @@
 import { HZ } from '../engine.js';
 import { emitter } from './pulse.js';
 import { mechanism } from './motion.js';
-import { advanceMotion, clamp } from './kinematics.js';
+import { advanceMotion, clamp, sampleFormation } from './kinematics.js';
 import { poseActor, muzzle } from './pose.js';
-import { debris, impact, contact } from './damage.js';
+import { debris, impact, contact, strike, weldSite } from './damage.js';
 import { wreck } from './wreck.js';
 import { weather } from './weather.js';
 import { plumes } from './plumes.js';
@@ -63,10 +63,19 @@ export function renderer(canvas, land) {
   const air = weather(scene);
   const mat = materials(),
     { height, markers, printMap } = terrain(scene, land, mat, air);
-  const particles = plumes(scene, air.field, height, printMap);
-  const fragments = debris(scene, height);
+  let birth = 0;
+  const particles = plumes(scene, air.field, height, printMap, () => birth);
+  const fragments = debris(scene, height, () => birth);
   const wrecks = new Set();
   let random = rng(58);
+  // Start a deterministic stream for each emission time. Seeking across
+  // an old battle must not change the current fire or fragment pattern.
+  function eventTime(time) {
+    birth = time;
+    const seed = Math.imul(Math.round(time * 10000), 2654435761);
+    random = rng(seed + 58);
+    particles.seed(seed + 899);
+  }
   const soft = fadeTexture(),
     ao = fadeTexture(true);
   const foot = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -182,9 +191,9 @@ export function renderer(canvas, land) {
   function spark(v, size, tint, life, drift, energy = 0) {
     const g = glow(tint, size, ...v.toArray());
     scene.add(g);
-    embers.push({ g, life, v: drift, t: null, size, energy });
+    embers.push({ g, life, origin: v.clone(), v: drift, birth, size, energy });
   }
-  function attack(shot, muzzle) {
+  function attack(shot, muzzle, victim) {
     const { x, y, bx, by, k, team } = shot;
     const big = k >= 6,
       a = new V(x, height(x, y) + (k === 0 ? 1.17 : big ? 0.63 : 0.24), y);
@@ -192,6 +201,7 @@ export function renderer(canvas, land) {
       delta = b.clone().sub(a);
     a.addScaledVector(delta.clone().normalize(), Math.min(delta.length() * 0.31, big ? 0.94 : 0.31));
     if (muzzle) a.copy(muzzle);
+    if (victim) strike(victim, shot, a, b);
     delta.subVectors(b, a);
     const tint = team ? 0x86d7ff : 0xffba68;
     spark(a, big ? 1.24 : 0.52, big ? tint : 0xffb14c, 0.19, new V(), big ? 2.1 : 0);
@@ -212,7 +222,7 @@ export function renderer(canvas, land) {
       beam: true,
       a,
       b,
-      t: null,
+      birth,
       pulse: big,
       size: k === 8 ? 0.048 : big ? 0.028 : 0.009,
       life: big ? 0.16 : 0.111,
@@ -223,13 +233,19 @@ export function renderer(canvas, land) {
       particles.hit(b.x, b.z);
     }
   }
-  function rupture(origin, power) {
+  function rupture(origin, power, time) {
+    eventTime(time);
     particles.burst(origin, power);
     if (power < 0.4) return;
     spark(origin, power * 3.75, 0xff7818, 0.47, new V(0, 0.53, 0), 18 * power);
     spark(origin, power * 1.87, 0xffdf91, 0.21, new V(0, 0.78, 0));
     for (const angle of [0, Math.PI])
       fragments.burst(origin, angle, Math.round(19 * power), power, Math.round(9 * power));
+  }
+  function landing(origin, angle, time, heavy) {
+    eventTime(time);
+    particles.land(origin, angle, heavy);
+    fragments.burst(origin, angle, heavy ? 13 : 6, heavy ? 0.56 : 0.33);
   }
   function remove(e) {
     scene.remove(e.g);
@@ -268,56 +284,145 @@ export function renderer(canvas, land) {
     if (old) {
       a.motion = old.motion;
       a.stamp = old.stamp;
+      a.marks = old.marks;
       removeActor(old);
       gl.shadowMap.needsUpdate = true;
     }
     actors.set(u.id, a);
     return a;
   }
-  function present(frame, cues, width, events) {
+  function present(frame, { cues, paths, repairs }, width, events) {
     const { units, shots, restricted, tick } = frame;
+    eventTime(tick / HZ);
     observer = restricted ? frame.observer : -1;
     const alive = new Set();
-    for (const u of units) {
+    for (const snapshot of units) {
+      const job = repairs.get(snapshot.id);
+      const u = job ? { ...snapshot, job } : snapshot;
       const a = atDetail(u, width);
-      const hit =
-        !restricted && events
-          ? impact(
-              a.motion?.u,
-              u,
-              shots.find((s) => s.target === u.id),
-              tick,
-              height,
-            )
-          : null;
-      a.motion = advanceMotion(a.motion, u, tick, cues.get(u.id), hit, observer);
+      const hit = !restricted && events ? impact(a.motion?.u, u, shots, tick) : null;
+      a.motion = advanceMotion(a.motion, u, tick, cues.get(u.id), hit, observer, paths?.get(u.id));
       alive.add(u.id);
+    }
+    for (const [id, job] of repairs) {
+      const target = actors.get(job.id),
+        truck = actors.get(id).motion;
+      poseActor(target, 0, height);
+      job.tip = weldSite(target.body, truck.u, job, (tick + 1) / HZ);
+      job.start = truck.prior.job?.tip ?? job.tip;
     }
     // Capture world-space muzzle positions at the shot tick, even if a
     // frame is skipped or a shooter is destroyed in the same exchange.
-    if (events && !restricted)
+    if (events && !restricted) {
+      for (const [id, a] of actors) {
+        if (!alive.has(id))
+          a.motion = advanceMotion(
+            a.motion,
+            a.motion.u,
+            tick,
+            cues.get(id),
+            impact(a.motion.u, null, shots, tick),
+          );
+      }
       for (const shot of shots) {
         const a = actors.get(shot.source);
-        if (a) {
-          if (!alive.has(shot.source)) a.motion = advanceMotion(a.motion, a.motion.u, tick, shot);
-          poseActor(a, 0, height);
-        }
-        attack(shot, a && muzzle(a));
+        const victim = actors.get(shot.target);
+        if (a) poseActor(a, 0, height);
+        if (victim) poseActor(victim, 0, height);
+        attack(shot, a && muzzle(a), victim);
       }
+    }
     for (const [id, a] of actors) {
       if (alive.has(id)) continue;
       actors.delete(id);
       if (restricted || !events) {
         removeActor(a);
       } else {
-        poseActor(a, a.motion.tick === tick ? 0 : 1, height);
-        const w = wreck(a, tick / HZ, height, rupture);
+        poseActor(a, 0, height);
+        const w = wreck(a, tick / HZ, height, rupture, landing);
         w.update(tick / HZ);
         wrecks.add(w);
       }
     }
+    if (events) {
+      for (const a of actors.values()) emit(a, tick, width, repairs);
+      settle(tick / HZ);
+    }
     for (const m of markers)
       m.visible = !units.some((u) => u.kind === 'mine' && u.x === m.position.x && u.y === m.position.z);
+  }
+  // Emitter sockets are sampled at tick boundaries, even when a fast
+  // replay advances over several exchanges in one animation frame.
+  function emit(a, tick, width, repairs) {
+    const u = a.motion.u;
+    if (
+      u.kind === 'guard' ||
+      u.build ||
+      (!['tank', 'truck', 'hq', 'factory'].includes(u.kind) && u.hp >= u.max * 0.55)
+    )
+      return;
+    poseActor(a, 0, height);
+    const { body, lights, root } = a,
+      k = u.kind;
+    const { x, z } = root.position;
+    if (a.weld) {
+      const point = a.weld;
+      spark(point, 0.64 + random() * 0.29, 0x5de7ff, 0.17, new V(0, 0.17, 0), 1.06);
+      spark(point, 0.22, 0xf4faff, 0.12, new V());
+      fragments.burst(point, body.rotation.y + Math.PI, 4, 0.41);
+    }
+    if (a.power > 0.8 && !u.build && width < 32) {
+      for (const lamp of lights.slice(0, k === 'hq' ? 1 : 2)) {
+        const v = body.localToWorld(lamp.position.clone());
+        for (let i = 0; i < 3; i++)
+          spark(v, 0.068, 0xffad41, 0.32, new V(random() * 2 - 1, random() * 2 - 0.85, random() * 2 - 1));
+      }
+    }
+    if (u.hp < u.max * 0.55 && !u.build && k !== 'guard') {
+      const work = u.down ? ([...repairs.values()].find((job) => job.id === u.id)?.work ?? 0) : 0;
+      const severity = u.down ? 1 - clamp(work / 69) * 0.89 : clamp((0.55 - u.hp / u.max) * 2.1);
+      const side = a.motion.failure?.jaw ?? 1;
+      const vent =
+        k === 'tank'
+          ? a.pivot.localToWorld(new V(0.145 * side, 0.149, -0.221))
+          : body.localToWorld(new V(0, k === 'hq' || k === 'factory' ? 1.68 : 0.42, 0));
+      particles.smoke(vent.x, vent.y, vent.z, severity);
+      if (u.down && work < 27) {
+        const fault = tick - Math.round(a.motion.disabled.time * HZ);
+        if (fault === 1 || fault === 3 || (tick + u.id) % 8 === 0)
+          fragments.burst(vent, body.rotation.y + a.pivot.rotation.y + side * 1.77, 8, 0.53);
+        if (fault > 1) {
+          const size = 1 - work / 27;
+          particles.flame(vent, (0.3 + random() * 0.15) * size);
+          spark(vent, (0.43 + random() * 0.19) * size, 0xff4e0d, 0.19, new V(0, 0.64, 0), 0.26 * size);
+        }
+      }
+    }
+    if (k === 'tank' || k === 'truck') {
+      const prev = a.stamp;
+      const step = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
+      if (!prev || step > 0.12) {
+        if (step > 0.12 && step < 3.1 && (observer === -1 || u.team === observer))
+          particles.drive(x, z, Math.atan2(z - prev.z, x - prev.x), k === 'tank', step);
+        a.stamp = { x, z };
+      }
+    }
+  }
+  function settle(time) {
+    for (const w of wrecks) {
+      if (!w.update(time)) {
+        removeActor(w.actor);
+        wrecks.delete(w);
+      } else
+        while (w.vent && time >= w.nextSmoke) {
+          eventTime(w.nextSmoke);
+          const v = w.vent;
+          particles.smoke(v.x, v.y, v.z, 0.95);
+          particles.flame(v, 0.64 + random() * 0.31);
+          spark(v, random() * 0.58 + 0.51, 0xff6b1a, 0.26, new V(0, 0.72, 0), 0.67);
+          w.nextSmoke += 0.073 + random() * 0.086;
+        }
+    }
   }
   let observer = -1;
   function draw(tick, ratio, tail, focus, width) {
@@ -371,60 +476,22 @@ export function renderer(canvas, land) {
     sc.left = sc.bottom = -d;
     sc.right = sc.top = d;
     sc.updateProjectionMatrix();
+    const samples = sampleFormation(actors.values(), ratio, tail);
     for (const current of actors.values()) {
       const u = current.motion.u;
       const a = atDetail(u, width);
-      poseActor(a, ratio, height, tail);
-      if (!fresh) continue;
-      const { body, lights, root } = a,
-        k = u.kind;
-      const { x, z } = root.position;
-      if (a.power > 0.8 && !u.build && width < 32) {
-        for (const lamp of lights.slice(0, k === 'hq' ? 1 : 2)) {
-          const v = body.localToWorld(lamp.position.clone());
-          for (let i = 0; i < 3; i++)
-            spark(v, 0.068, 0xffad41, 0.32, new V(random() * 2 - 1, random() * 2 - 0.85, random() * 2 - 1));
-        }
-      }
-      if (u.hp < u.max * 0.55 && !u.build && k !== 'guard') {
-        const severity = u.down ? 1 : clamp((0.55 - u.hp / u.max) * 2.1);
-        const vent = body.localToWorld(
-          k === 'tank' ? new V(0.22, 0.49, -0.57) : new V(0, k === 'hq' || k === 'factory' ? 1.68 : 0.42, 0),
-        );
-        particles.smoke(vent.x, vent.y, vent.z, severity);
-        if (u.down && (tick + u.id) % 9 === 0) fragments.burst(vent, body.rotation.y + 2.71, 5, 0.46);
-      }
-      if (k === 'tank' || k === 'truck') {
-        const prev = a.stamp;
-        const step = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
-        if (!prev || step > 0.12) {
-          if (step > 0.12 && step < 3.1 && (observer === -1 || u.team === observer))
-            particles.drive(x, z, Math.atan2(z - prev.z, x - prev.x), k === 'tank', step);
-          a.stamp = { x, z };
-        }
-      }
+      poseActor(a, ratio, height, samples.get(u.id));
     }
-    for (const w of wrecks) {
-      if (!w.update(time)) {
-        removeActor(w.actor);
-        wrecks.delete(w);
-      } else if (w.vent && time >= w.nextSmoke) {
-        const v = w.vent;
-        particles.smoke(v.x, v.y, v.z, 0.95);
-        spark(v, random() * 0.58 + 0.51, 0xff6b1a, 0.26, new V(0, 0.72, 0), 0.67);
-        w.nextSmoke = time + 0.12 + random() * 0.12;
-      }
-    }
-    fragments.draw(dt);
-    particles.draw(gl, dt, far);
+    settle(time);
+    fragments.draw(time);
+    particles.draw(gl, time, far);
     lastTick = tick;
     for (const light of bounce) light.intensity = light.userData.score = 0;
     for (let i = embers.length - 1; i >= 0; i--) {
       const e = embers[i],
         g = e.g;
-      const elapsed = e.t === null ? 0 : dt;
-      e.t += elapsed;
-      const f = e.t / e.life;
+      const elapsed = time - e.birth;
+      const f = elapsed / e.life;
       if (f >= 1) {
         remove(e);
         embers.splice(i, 1);
@@ -438,8 +505,8 @@ export function renderer(canvas, land) {
         g.scale.set(e.size, p.distanceTo(q), e.size);
       } else {
         g.scale.setScalar(e.size * (1 - f * 0.37));
-        g.position.addScaledVector(e.v, elapsed);
-        e.v.y -= elapsed * 2.7;
+        g.position.copy(e.origin).addScaledVector(e.v, elapsed);
+        g.position.y -= 1.35 * elapsed * elapsed;
         if (e.energy > 0) {
           const light = bounce[0].userData.score < bounce[1].userData.score ? bounce[0] : bounce[1];
           const intensity = e.energy * (1 - f) ** 2;
