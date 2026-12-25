@@ -29,7 +29,7 @@ function extent(actor, mobile) {
       const j = index ? index.getX(i) : i;
       if (m.isSkinnedMesh || m.morphTargetInfluences) m.getVertexPosition(j, v);
       else v.fromBufferAttribute(position, j);
-      v.applyMatrix4(m.matrixWorld);
+      v.applyMatrix4(m.matrixWorld).sub(actor.root.position);
       r = Math.max(r, mobile ? Math.hypot(v.x, v.z) : Math.max(Math.abs(v.x), Math.abs(v.z)));
     }
   });
@@ -59,9 +59,13 @@ function bounds(a, u, label) {
       fired: 0.01 * (i + 1),
       yawSpeed: ((i % 4) - 2) * 0.4,
     });
+    if (u.kind === 'bulwark') p.strikePreview = (i - 9) * 0.05;
     poseActor(a, 0, flat, p);
     const r = extent(a, !!radius[u.kind]);
-    assert(r > 0 && r <= allowed + 0.0001, label + ' pose ' + i + ' extends ' + r + ' outside ' + allowed);
+    assert(
+      r > 0 && r <= allowed + 0.0001,
+      label + ' pose ' + i + ' extends ' + r + ' outside ' + allowed,
+    );
   }
 }
 function fire(a, u, stats, label) {
@@ -122,7 +126,11 @@ function alignment(a, event, height, label) {
   const dot = dir.dot(expected);
   assert(dot > 0.99999, label + ' off axis ' + event.salvo + ' ' + dot);
   a.root.updateMatrixWorld(true);
-  const wall = nearestHit(a.body, new T.Raycaster(start, dir, 0.004, 1.7), (m) => !m.material?.transparent);
+  const wall = nearestHit(
+    a.body,
+    new T.Raycaster(start, dir, 0.004, 1.7),
+    (m) => !m.material?.transparent,
+  );
   assert(!wall, label + ' shoots through ' + wall?.object.name);
 }
 
@@ -132,7 +140,7 @@ function alignment(a, event, height, label) {
 export function verifyBattles(bytes, matches) {
   const actors = models(materials());
   let ranged = 0,
-    pincers = 0,
+    snaps = 0,
     flak = 0;
   for (const match of matches) {
     const g = engine(bytes, match.setup),
@@ -151,7 +159,9 @@ export function verifyBattles(bytes, matches) {
         const hit = impact(prev?.u, lost ? null : u, shots, tick);
         const m = advanceMotion(prev, u, tick, shot, hit, -1, paths.get(u.id));
         if (!lost) moving.set(u.id, m);
-        if (shot?.tick !== tick) return;
+        const onContact = shot?.tick === tick;
+        const bracing = u.kind === 'bulwark' && (shot?.tick - tick <= 5 || tick - m.shot?.tick <= 3);
+        if (!onContact && !bracing) return;
         for (const high of [false, true]) {
           const a = actors.create(u, high);
           a.motion = m;
@@ -159,16 +169,26 @@ export function verifyBattles(bytes, matches) {
           poseActor(a, 0, height);
           const label =
             u.faction + '/' + u.kind + ' #' + u.id + ' at ' + tick + ' ' + (high ? 'near' : 'far');
+          if (onContact) alignment(a, shot, height, label);
           if (u.kind === 'bulwark') {
-            for (const side of [-1, 1]) {
-              const tip = a.custom.parts['hook' + side].getWorldPosition(new T.Vector3());
-              assert(tip.distanceTo(aimPoint(shot, height)) < 0.0001, label + ' missed the bite');
+            const parts = a.custom.parts;
+            if (onContact)
+              for (const side of [-1, 1])
+                assert(Math.abs(parts['valve' + side].rotation.y) < 1e-6, label + ' open on contact');
+            // On steep slopes the widest pose can be just before closure.
+            for (const ratio of [0, 1 / 3, 2 / 3]) {
+              if (ratio) poseActor(a, ratio, height);
+              assert(
+                extent(a, true) <= radius.bulwark + 0.0001,
+                label + ' exceeded the shield footprint',
+              );
             }
-          } else alignment(a, shot, height, label);
+          }
           a.wear?.dispose();
           a.pulse?.dispose();
         }
-        if (u.kind === 'bulwark') pincers++;
+        if (!onContact) return;
+        if (u.kind === 'bulwark') snaps++;
         else ranged++;
         if (u.kind === 'flak') flak++;
       };
@@ -182,5 +202,5 @@ export function verifyBattles(bytes, matches) {
       ({ frame } = tape.advance());
     }
   }
-  return { ranged, pincers, flak };
+  return { ranged, snaps, flak };
 }

@@ -27,7 +27,7 @@ async function verifyRigs(browser, filename) {
       ([bytes, matches]) => rigs.verifyBattles(bytes, matches),
       [bytes, matches],
     );
-    assert(shots.ranged > 0 && shots.pincers > 0 && shots.flak > 0);
+    assert(shots.ranged > 0 && shots.snaps > 0 && shots.flak > 0);
     console.log('Checked 35 near/far models in 16 poses and real combat', shots);
   } finally {
     await page.close();

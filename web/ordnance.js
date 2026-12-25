@@ -1,3 +1,4 @@
+import { pressureFronts } from './pressure.js';
 import { resinStreams } from './resin.js';
 import * as T from 'three';
 import { clamp, ease } from './kinematics.js';
@@ -61,7 +62,8 @@ export function ordnance(scene) {
   );
   const shard = bank(scene, new T.ConeGeometry(1, 1, 5), new T.MeshBasicMaterial(), 384);
   const liquid = resinStreams(scene);
-  const pools = [ray, solid, shard, liquid],
+  const fronts = pressureFronts(scene);
+  const pools = [ray, solid, shard, liquid, fronts],
     shots = [];
   const p = new V(),
     q = new V(),
@@ -73,7 +75,7 @@ export function ordnance(scene) {
     const flight = (shot.hitTick - shot.tick) / HZ;
     const duration =
       flight +
-      ({ pulse: 0.163, pincer: 0.26, resin: 0.19, spine: 0.095 }[type] ?? (shot.k === 8 ? 0.16 : 0.054));
+      ({ pulse: 0.163, snap: 0.314, resin: 0.19, spine: 0.095 }[type] ?? (shot.k === 8 ? 0.16 : 0.054));
     const delta = b.clone().sub(a);
     const side = new V(-delta.z, 0, delta.x).normalize();
     shots.push({
@@ -122,14 +124,23 @@ export function ordnance(scene) {
       }
       return;
     }
-    if (type === 'pincer') {
-      // Two inward cuts at the point of contact. No projectile or ray.
-      for (const sign of [-1, 1]) {
-        p.copy(b).addScaledVector(side, sign * (0.193 - 0.22 * ease(t)));
-        p.y += 0.182 - 0.291 * t;
-        q.copy(b).addScaledVector(side, sign * (0.14 - 0.24 * ease(t)));
-        q.y += 0.065 - 0.19 * t;
-        shard.segment(p, q, 0.018 * fade, 0xffedbb);
+    if (type === 'snap') {
+      fronts.snap(e, t);
+      // A tangential spray breaks away from the collapsing front. Small
+      // mineral flecks are lit, with no continuous line back to the shell.
+      const spread = 1 - (1 - t) ** 2;
+      for (let i = 0; i < 11; i++) {
+        const sign = i % 2 ? 1 : -1;
+        const phi = i * 2.399 + seed;
+        d.subVectors(b, a)
+          .normalize()
+          .multiplyScalar(0.19 + 0.245 * Math.cos(phi));
+        d.addScaledVector(side, sign * (0.08 + 0.48 * Math.abs(Math.sin(phi))));
+        d.y += 0.085 + 0.283 * Math.sin(1.29 * phi);
+        p.copy(b).addScaledVector(d, spread);
+        p.y -= 0.183 * t * t;
+        q.copy(p).addScaledVector(d, 0.195 * (1 - t));
+        shard.segment(p, q, (i % 3 ? 0.012 : 0.019) * (1 - t), i % 3 ? 0xeaffef : 0xffcd87);
       }
       return;
     }

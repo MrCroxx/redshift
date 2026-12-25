@@ -50,7 +50,7 @@ test('a released round travels independently of the recoiling carriage and a bea
   assert(anchor(beam.rays, 0, false).distanceTo(joint) < 1e-5);
   assert(anchor(beam.rays, 0, true).distanceTo(b) < 1e-5);
 });
-test('the wet jet follows the lift and leaves only droplets after impact; claws emit no beam', () => {
+test('the wet jet follows the lift and leaves only droplets after impact', () => {
   const { fx, scene, rays, path, cloud } = emit('shell', 6);
   const mesh = scene.children.find((m) => !m.isInstancedMesh);
   fx.draw(1.15);
@@ -65,9 +65,31 @@ test('the wet jet follows the lift and leaves only droplets after impact; claws 
   assert(!mesh.visible && cloud.visible);
   fx.reset();
   assert(!scene.children.some((m) => m.visible));
+});
+
+test('the pressure front touches the target when the valves close and dissipates without a beam', () => {
   const melee = emit('shell', 11);
-  melee.fx.draw(1.04);
-  assert(!melee.rays.visible);
-  assert.equal(melee.tips.count, 2);
-  assert(!melee.cloud.visible);
+  const sheet = melee.scene.getObjectByName('Shell pressure front');
+  assert.equal(melee.shot.tick, melee.shot.hitTick);
+  melee.fx.draw(0.99);
+  assert(!sheet.visible);
+  melee.fx.draw(1);
+  assert(sheet.visible);
+  const geo = sheet.geometry;
+  const point = new T.Vector3();
+  const reaches = (target) => {
+    for (let i = 0; i < geo.drawRange.count; i++) {
+      point.fromBufferAttribute(geo.attributes.position, geo.index.getX(i));
+      if (point.distanceTo(target) < 1e-5) return true;
+    }
+    return false;
+  };
+  assert(reaches(b));
+  assert(!melee.rays.visible && !melee.cloud.visible);
+  melee.fx.draw(1.114);
+  assert(sheet.visible && !melee.rays.visible && !reaches(b));
+  assert(geo.attributes.position.array.every(Number.isFinite));
+  assert(geo.attributes.color.array.every(Number.isFinite));
+  melee.fx.draw(1.36);
+  assert(!melee.scene.children.some((m) => m.visible));
 });

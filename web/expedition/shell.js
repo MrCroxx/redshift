@@ -1,3 +1,4 @@
+import { shieldShell } from './bulwark.js';
 import {
   craft,
   PI,
@@ -167,7 +168,12 @@ export function shell(kind, team, high) {
           tube(
             g,
             copper,
-            [shape(b - 0.02, t), shape(b - 0.014, t, 0.022), shape(b + 0.02, t, 0.022), shape(b + 0.027, t)],
+            [
+              shape(b - 0.02, t),
+              shape(b - 0.014, t, 0.022),
+              shape(b + 0.02, t, 0.022),
+              shape(b + 0.027, t),
+            ],
             w * 0.012,
             w * 0.012,
             4,
@@ -317,114 +323,6 @@ export function shell(kind, team, high) {
     ball(valve, sap, [0, 0, r * 2.4], [0.193 * r, 0.193 * r, 0.146 * r]);
     group(valve, 'muzzle', [0, 0, 2.545 * r]);
   }
-  // Two independent, ribbed valves hinge from a common ligament. Their
-  // cutting lips meet in front of the animal rather than emitting a shot.
-  function shieldShell(t) {
-    ball(t, muscle, [0, 0.121, -0.04], [0.579, 0.366, 0.756]);
-    for (const side of sides) {
-      const wing = group(t, 'valve' + side, [side * 0.046, 0.022, -0.54]);
-      const shape = (u, v, layer = 0) => {
-        const a = u * 1.67;
-        const l = 1.245 - 0.206 * u + 0.056 * Math.cos(u * 7 * PI);
-        const furrow = (0.5 + 0.5 * Math.cos(u * 14 * PI + 0.23 * Math.sin(v * 8))) ** 2;
-        const width = 0.64 * (0.21 + 0.79 * Math.sin(PI * (0.046 + 0.85 * v)));
-        const swell = width * (1 + 0.145 * furrow) + layer;
-        return [
-          side * (Math.sin(a) * swell + 0.009),
-          Math.cos(a) * swell * 0.96 + 0.165 * v + 0.066,
-          v * l - 0.071 * u,
-          0.6 + 0.28 * furrow + 0.11 * Math.sin(v * 12),
-        ];
-      };
-      sheet(wing, bone, high ? 63 : 29, high ? 28 : 14, shape, [2, 2], side > 0);
-      sheet(wing, lip, high ? 32 : 18, 16, (u, v) => shape(u, v, -0.059), [2, 2], side < 0);
-      for (let i = 0; i <= 7; i++) {
-        const u = i / 7;
-        const base = shape(u, 0.92, 0.009),
-          end = shape(u, 1, 0.02);
-        tube(
-          wing,
-          i % 3 ? ivory : ash,
-          path(9, (v) => shape(u, 0.04 + v * 0.94, 0.009)),
-          0.026,
-          0.013,
-          5,
-          10,
-        );
-        rod(wing, i % 2 ? lip : ivory, base, add(end, [side * 0.038, 0.062, 0.156]), 0.073, 0.004, 8);
-      }
-      for (const [v, m, r] of [
-        [1, ivory, 0.035],
-        [0.825, paint, 0.045],
-        [0.79, light, 0.011],
-        [0.14, copper, 0.019],
-      ])
-        tube(
-          wing,
-          m,
-          path(32, (u) => shape(u, v, 0.014)),
-          r,
-          r * 0.7,
-          6,
-          high ? 40 : 22,
-        );
-      // Collapsed barbed feeding appendage. Only the muscular section
-      // telescopes. The ivory hook and its teeth stay rigid during a bite.
-      const joint = group(t, 'socket' + side, [side * 0.281, -0.034, 0.361]);
-      const neck = group(joint, 'tendon' + side);
-      rod(neck, muscle, [0, 0, 0], [0, 0, 1], 0.107, 0.075);
-      for (let i = 0; i < 6; i++)
-        ring(
-          neck,
-          i % 2 ? scar : lip,
-          [0, 0, (i + 0.4) / 6],
-          0.104 - 0.005 * i,
-          0.012,
-          [0, 0, 0],
-          tau,
-          high ? 12 : 6,
-        );
-      neck.scale.z = 0.045;
-      const claw = group(joint, 'mandible' + side, [0, 0, 0.045]);
-      group(claw, 'hook' + side, [-side * 0.15, 0.051, 0.546]);
-      tube(
-        claw,
-        scar,
-        [
-          [0, 0, 0],
-          [side * 0.109, 0.052, 0.179],
-          [side * 0.072, 0.062, 0.31],
-          [-side * 0.031, 0.019, 0.391],
-        ],
-        0.117,
-        0.063,
-      );
-      tube(
-        claw,
-        ivory,
-        [
-          [side * 0.106, 0.053, 0.231],
-          [side * 0.11, 0.009, 0.357],
-          [0, 0.027, 0.481],
-          [-side * 0.15, 0.051, 0.546],
-        ],
-        0.09,
-        0.009,
-      );
-      for (let i = 0; i < 4; i++)
-        rod(
-          claw,
-          ash,
-          [0, 0.051, 0.196 + i * 0.06],
-          [-side * (0.086 + i * 0.019), 0.084, 0.225 + i * 0.063],
-          0.033,
-          0.003,
-        );
-    }
-    eyes(t, [0, 0.041, 0.557], 0.149);
-    group(t, 'muzzle', [0, 0.053, 0.925]);
-  }
-
   function spire(g, p, r, h, m, twist = 3) {
     const f = (u, v, dr = 0) => {
       const a = tau * u,
@@ -605,7 +503,14 @@ export function shell(kind, team, high) {
       for (const side of sides) {
         const cheek = group(top, 'ear' + side, [0.25 * side, 0.089, 0.04], [0, side * 0.72, side * 0.39]);
         for (let i = 0; i < 3; i++)
-          ring(cheek, i === 1 ? copper : ivory, [0, 0.09, 0.031 * i], 0.204 - i * 0.044, 0.027, [0, 0, 0]);
+          ring(
+            cheek,
+            i === 1 ? copper : ivory,
+            [0, 0.09, 0.031 * i],
+            0.204 - i * 0.044,
+            0.027,
+            [0, 0, 0],
+          );
         ball(cheek, flesh, [0, 0.09, 0], [0.192, 0.191, 0.041]);
         ball(cheek, light, [0, 0.09, 0.068], 0.046);
         tube(
@@ -622,7 +527,7 @@ export function shell(kind, team, high) {
       }
       eyes(top, [0, 0.004, 0.286], 0.118);
     } else if (shield) {
-      shieldShell(turret);
+      shieldShell(c, group(turret, 'shield'));
     } else {
       mantle(
         turret,
@@ -723,7 +628,8 @@ export function shell(kind, team, high) {
             rod(cutters, copper, [x * 0.87, -0.092, 0.391], [x * 0.81, -0.112, 0.454], 0.024, 0.003);
           }
         const load = group(top, 'payload', [0, 0.17, -0.236]);
-        for (let i = -1; i <= 1; i++) ball(load, lip, [i * 0.133, 0.1, 0], [0.156, 0.161, 0.168], null, 7);
+        for (let i = -1; i <= 1; i++)
+          ball(load, lip, [i * 0.133, 0.1, 0], [0.156, 0.161, 0.168], null, 7);
       }
     }
   }

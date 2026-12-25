@@ -228,7 +228,7 @@ test('identical wire kinds use the weapon of the firing faction', () => {
     ['shell', 5, 'spine'],
     ['shell', 14, 'spine'],
     ['shell', 6, 'resin'],
-    ['shell', 11, 'pincer'],
+    ['shell', 11, 'snap'],
     ['array', 5, 'pulse'],
     ['array', 6, 'pulse'],
     ['array', 13, 'pulse'],

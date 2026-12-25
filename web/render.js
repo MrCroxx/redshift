@@ -274,7 +274,10 @@ export function renderer(canvas, land, setup) {
     if (k === 8) barrages.set(shot.source + '/' + shot.hitTick, { tick: shot.hitTick, path });
     const type = munition(shot);
     rounds.emit(shot, a, b, path, birth);
-    if (type === 'pincer') return;
+    if (type === 'snap') {
+      spark(a, 0.54, 0x95f7d4, 0.156, new V(), 0.57);
+      return;
+    }
     const big = [6, 8, 13].includes(k);
     if (shot.faction === 'shell') {
       spark(a, big ? 0.39 : 0.18, 0xbdb554, 0.13, new V(), 0.19, shot);
@@ -296,7 +299,8 @@ export function renderer(canvas, land, setup) {
     if (victim) strike(victim, shot, from, b);
     const type = munition(shot),
       big = [6, 8, 13].includes(k);
-    if (type === 'pincer') {
+    if (type === 'snap') {
+      spark(b, 0.635, 0xdafff1, 0.177, new V(0, 0.16, 0), 0.87);
       fragments.burst(b, Math.atan2(x - bx, y - by), 8, 0.52, 0);
       particles.hit(b.x, b.z);
       return;
@@ -740,7 +744,9 @@ export function renderer(canvas, land, setup) {
     const still = advanceMotion(null, u, 0);
     const pose = (seconds) => {
       a.motion = { ...still, tick: seconds * HZ };
-      poseActor(a, 0, flat);
+      const sample = sampleMotion(a.motion, 0);
+      if (u.kind === 'bulwark') sample.strikePreview = ((seconds % 3.6) - 1.83) * 0.42;
+      poseActor(a, 0, flat, sample);
     };
     pose(0);
     return { object: a.root, pose, release: () => removeActor(a) };

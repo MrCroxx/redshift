@@ -61,7 +61,8 @@ function walk(rig, p, body, height) {
     const goal = Math.hypot(r, y);
     const d = clamp(goal, Math.abs(upper - lower) + 0.001, upper + lower - 0.001);
     const angle =
-      Math.atan2(y, r) - Math.acos(clamp((d * d + upper * upper - lower * lower) / (2 * d * upper), -1, 1));
+      Math.atan2(y, r) -
+      Math.acos(clamp((d * d + upper * upper - lower * lower) / (2 * d * upper), -1, 1));
     const kY = -upper * Math.sin(angle),
       kZ = upper * Math.cos(angle);
     hip.rotation.y = Math.atan2(dx, dz);
@@ -135,7 +136,10 @@ export function animate(a, p, height) {
     const shell = b.mantle;
     const refit = u.refit ? Math.sin((Math.PI * u.refit) / (k === 'truck' ? 60 : 80)) : 0;
     shell.position.y =
-      shell.userData.rest.p.y + 0.018 * Math.sin(beat) + run * 0.026 * Math.sin(phase * 2) + 0.132 * refit;
+      shell.userData.rest.p.y +
+      0.018 * Math.sin(beat) +
+      run * 0.026 * Math.sin(phase * 2) +
+      0.132 * refit;
     shell.rotation.x = 0.03 * Math.cos(beat) - 0.128 * p.deploy + 0.038 * kick;
     shell.rotation.z = run * 0.044 * Math.cos(phase) + refit * 0.086 * Math.sin(beat * 2);
     if (b.occupant) {
@@ -174,31 +178,54 @@ export function animate(a, p, height) {
     if (k === 'tank' || k === 'lance') b.Turret.rotation.x = -0.094 * p.deploy - 0.028 * kick;
   }
   if (b.valve1) {
-    // Begin the strike during wind-up. At the authoritative damage
-    // tick both ivory tips meet on the target before the tendons retract.
-    const age = p.lock ? time - p.lock.tick / HZ : Infinity;
-    const snap = ease(1 + age / 0.17) * (1 - ease((age - 0.032) / 0.247));
-    const target = snap > 0 ? aimPoint(p.lock, height) : null;
+    // Let the feet conform to the slope while the flexible collar holds
+    // the heavy shield above the centre of support. Tilting the whole
+    // assembly around the ground contact made the high rim cross its disk.
+    const mantle = b.mantle;
+    const incline = body.rotation.x,
+      bank = body.rotation.z;
+    const h = mantle.position.y,
+      y = h * Math.cos(incline);
+    mantle.position.set(y * Math.sin(bank), y * Math.cos(bank), -h * Math.sin(incline));
+    mantle.rotation.x -= 0.69 * incline;
+    mantle.rotation.z -= 0.69 * bank;
+    // The seam opens slowly to tension the inner leaves. Closure starts
+    // just before contact. The hinge, gills and diaphragm settle at
+    // different rates, so the whole animal reacts to the same impulse.
+    const age =
+      p.strikePreview ??
+      (motion.cue && motion.cue.tick > motion.tick && p.fired > 0.31
+        ? time - motion.cue.tick / HZ
+        : p.fired);
+    const load = age < 0 ? ease(1 + age / 0.47) : 0;
+    const shut = ease(1 + age / 0.105);
+    const draw = load * (1 - shut);
+    const snap = shut * (1 - ease(age / 0.16));
+    const rebound = ease(age / 0.117) * (1 - ease((age - 0.117) / 0.217));
+    const gap = 0.088 + 0.018 * Math.sin(beat) + 0.039 * run;
+    const open = (gap + (0.5 - gap) * draw) * (1 - snap) + 0.052 * rebound;
+    const vent = b.throat;
+    vent.position.z = vent.userData.rest.p.z - 0.064 * draw + 0.073 * snap;
+    vent.position.y = vent.userData.rest.p.y + 0.106 * draw - 0.043 * snap;
+    b.iris.rotation.z = -0.33 * draw + 0.1 * snap + 0.05 * Math.sin(beat * 0.53);
+    b.iris.rotation.x = b.iris.userData.rest.r.x + 0.239 * snap - 0.081 * draw;
+    b.pearl.scale.setScalar(0.62 + 0.08 * Math.sin(beat) + 0.61 * draw + 0.43 * snap);
+    b.shield.position.z = -0.064 * draw + 0.083 * snap - 0.046 * rebound;
+    b.Turret.position.y = -0.078 * draw + 0.012 * snap - 0.046 * rebound;
+    b.Turret.rotation.x = -0.107 * draw + 0.042 * rebound;
+    if (p.lock && p.weight > 0)
+      aimSocket(b.Turret, aimPoint(p.lock, height), b.muzzle.position, p.weight);
     for (const side of [-1, 1]) {
       const wing = b['valve' + side],
-        joint = b['socket' + side],
-        claw = b['mandible' + side],
-        neck = b['tendon' + side],
-        hook = b['hook' + side];
-      const open = 0.052 + 0.025 * Math.sin(beat) + 0.29 * p.charge + 0.13 * run - 0.065 * snap;
-      wing.rotation.y = side * open;
-      wing.rotation.z = side * (-0.085 - 0.117 * run + 0.25 * snap);
-      joint.rotation.set(0, side * (0.02 + 0.38 * p.charge), 0, 'YXZ');
-      let reach = 0.045;
-      if (target) {
-        const aim = target.clone();
-        const offset = hook.position;
-        const d2 = joint.parent.worldToLocal(aim.clone()).distanceToSquared(joint.position);
-        const length = Math.sqrt(Math.max(0, d2 - offset.x ** 2 - offset.y ** 2));
-        reach += snap * (Math.max(0.045, length - offset.z) - reach);
-        aimSocket(joint, aim, offset, snap);
-      }
-      claw.position.z = neck.scale.z = reach;
+        gill = b['lamella' + side];
+      wing.rotation.set(
+        -0.043 * draw + 0.032 * rebound,
+        side * open,
+        -side * (0.11 * open + 0.14 * draw),
+        'YXZ',
+      );
+      gill.rotation.y = side * (open * 0.49 + 0.043 * rebound);
+      gill.rotation.z = -side * (0.15 * draw + 0.044 * rebound);
     }
   }
   if (b.siphon) {
@@ -206,7 +233,8 @@ export function animate(a, p, height) {
     b.siphon.scale.set(1 + full, 1 + full, 1 + 0.11 * p.charge - 0.21 * kick);
     if (b.coil) {
       b.coil.rotation.x = b.coil.userData.rest.r.x - 0.107 * p.deploy + 0.089 * kick;
-      for (const side of [-1, 1]) b['bladder' + side].scale.set(1 + full * 0.69, 1 + full, 1 + full * 0.39);
+      for (const side of [-1, 1])
+        b['bladder' + side].scale.set(1 + full * 0.69, 1 + full, 1 + full * 0.39);
     }
   }
   if (b.recoil) {
@@ -218,7 +246,8 @@ export function animate(a, p, height) {
       for (const s of [-1, 1]) {
         const cartridge = b['cassette' + s];
         cartridge.position.z =
-          cartridge.userData.rest.p.z - (s === ((motion.shot?.salvo ?? 0) % 2 ? 1 : -1) ? kick * 0.127 : 0);
+          cartridge.userData.rest.p.z -
+          (s === ((motion.shot?.salvo ?? 0) % 2 ? 1 : -1) ? kick * 0.127 : 0);
       }
     }
     b.recoil.rotation.set(rest.r.x - p.loft, rest.r.y, rest.r.z, 'YXZ');
