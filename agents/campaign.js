@@ -126,7 +126,7 @@ export function campaign(start, style, micro, remember) {
     const queued = own.flatMap((u) => u.queue);
     const has = (k) => of(k).length + queued.filter((q) => q === k).length;
     const count = (k) => of(k).length + trucks.filter((u) => !u.site && u.blueprint === k).length;
-    const { site, clear } = foundationPlanner(map, view, board);
+    const { site, clear, rescueApproach } = foundationPlanner(map, view, board);
     let budget = view.materials,
       fine = view.precision,
       slots =
@@ -146,10 +146,13 @@ export function campaign(start, style, micro, remember) {
       slots--;
       return true;
     }
-    const available = () =>
+    const depots = own.filter(
+      (u) => !u.build && (u.kind === 'hq' || (u.kind === 'beacon' && u.sources[0])),
+    );
+    const available = (rebuilding = false) =>
       trucks.filter(
         (u) =>
-          readyWorker(u) &&
+          readyWorker(u, { allowCargo: rebuilding && depots.length === 0 }) &&
           !used.has(u.id) &&
           u.id !== pioneer?.id &&
           u.id !== salvager?.id &&
@@ -170,27 +173,33 @@ export function campaign(start, style, micro, remember) {
     for (const b of own.filter((u) => u.build && !u.growing)) {
       const crew = trucks.find((u) => u.order === 'build' && u.site === b.id);
       if (crew) continue;
-      const replacement = near(b, available());
+      const replacement =
+        near(b, available()) || (['hq', 'factory'].includes(b.kind) && near(b, available(true)));
       if (replacement) send(replacement, 'resume', { target: b.id, intent: 'resume' });
     }
     const mines = view.deposits.filter((d) => (supply.get(key(d)) ?? d.capacity) > 0);
     const canMine = tick < limit - 215 && mines.some((d) => dist(d, home) < 27);
     const workers = trucks.filter((u) => !u.deploy && !u.station && !u.refit && u.order !== 'link');
-    const depots = own.filter(
-      (u) => !u.build && (u.kind === 'hq' || (u.kind === 'beacon' && u.sources[0])),
-    );
     const paying = workers.filter((u) => u.order === 'mine' && !used.has(u.id));
     const baseFree = bases.filter((u) => !u.build && !u.queue.length);
     const barracks = factories.filter((f) => !f.build);
     // Rescue takes precedence over optional spending. A surviving truck
     // must deliver its package before the public survival clock expires.
     if (!count('hq')) {
-      const workersHere = available().sort(
+      // Prefer an empty hauler. With no depot left, the last loaded worker
+      // can carry its sealed cargo through construction and unload afterwards.
+      const empty = available();
+      const workersHere = (empty.length ? empty : available(true)).sort(
         (a, b) =>
           threats.filter((e) => dist(a, e) < 8).length - threats.filter((e) => dist(b, e) < 8).length,
       );
       const seed = workersHere.find(
-        (u) => shell && budget >= 105 && clear({ x: Math.round(u.x), y: Math.round(u.y) }, 'hq', u),
+        (u) =>
+          shell &&
+          !u.cargo &&
+          !u.kit &&
+          budget >= 105 &&
+          clear({ x: Math.round(u.x), y: Math.round(u.y) }, 'hq', u),
       );
       if (seed) {
         send(seed, 'root', { intent: 'rescue' });
@@ -199,7 +208,16 @@ export function campaign(start, style, micro, remember) {
       } else if (workersHere.length) {
         const w = workersHere[0],
           goal = step(w, bearing(w, mid) + Math.PI * 0.5, 2.4);
-        if (!build('hq', goal, w, 6) && !count('factory')) build('factory', goal, w, 6);
+        if (
+          !build('hq', goal, w, 6) &&
+          !count('factory') &&
+          !build('factory', goal, w, 6) &&
+          view.rescue
+        ) {
+          const to = rescueApproach(w);
+          if (to && (w.order !== 'move' || dist(to, at(w)) > 0.6))
+            send(w, 'move', { ...to, intent: 'rescue' });
+        }
       }
     }
     if (!count('factory') && (count('hq') || !can(rules.hq)))

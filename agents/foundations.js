@@ -2,10 +2,9 @@ import { bearing, dist, large, radius, step } from './field.js';
 
 export const near = (p, units) =>
   units.reduce((best, u) => (!best || dist(u, p) < dist(best, p) ? u : best), null);
-export const readyWorker = (u) =>
+export const readyWorker = (u, { allowCargo = false } = {}) =>
   u.kind === 'truck' &&
-  !u.cargo &&
-  !u.kit &&
+  (allowCargo || (!u.cargo && !u.kit)) &&
   !u.refit &&
   !u.deploy &&
   !u.station &&
@@ -13,7 +12,7 @@ export const readyWorker = (u) =>
 export const point = ([x, y]) => ({ x, y });
 export const at = (u) => ({ x: u.gx, y: u.gy });
 
-// An agent can reserve a site in its own plans. Only a physical, unloaded
+// An agent can reserve a site in its own plans. Only a physical
 // worker can place it. Never infer occupancy from a rejected fog probe.
 export function foundationPlanner(map, view, board) {
   const { width, height, terrain } = map,
@@ -63,7 +62,41 @@ export function foundationPlanner(map, view, board) {
       }
     return best;
   }
-  return { site, clear };
+  // Only for an actual rescue clock. A worker boxed in by mineral beds
+  // needs a new line of sight before ordering a 3x3 foundation. Use the
+  // public ground and known threats to pick a survey position, then leave
+  // the placement decision to clear() on the next observation.
+  function rescueApproach(worker) {
+    let best,
+      bid = Infinity;
+    const cx = Math.round(worker.x),
+      cy = Math.round(worker.y);
+    for (let y = Math.max(3, cy - 10); y <= Math.min(height - 4, cy + 10); y++)
+      for (let x = Math.max(3, cx - 10); x <= Math.min(width - 4, cx + 10); x++) {
+        const p = { x, y };
+        if (!board.clear(p, p, 2.42) || deposits.some((d) => dist(d, p) < 3.17)) continue;
+        for (const [dx, dy] of [
+          [2.32, 0],
+          [-2.32, 0],
+          [0, 2.32],
+          [0, -2.32],
+        ]) {
+          const q = { x: x + dx, y: y + dy };
+          const d = dist(q, worker);
+          if (d < 0.45 || d >= bid || !board.clear(q, q, radius(worker))) continue;
+          const cost =
+            d +
+            (board.clear(worker, q, radius(worker)) ? 0 : 3) +
+            enemies.filter((e) => board.inRange(e, q, e, 1.5)).length * 10;
+          if (cost < bid) {
+            bid = cost;
+            best = q;
+          }
+        }
+      }
+    return best;
+  }
+  return { site, clear, rescueApproach };
 }
 
 // Legacy duel openers use the same construction protocol. Resolve their

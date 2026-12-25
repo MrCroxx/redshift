@@ -374,7 +374,9 @@ function step() {
   }
   intel = views[pov] || null;
   const collapse = tape.collapse(pov);
-  if (collapse) action = { ...collapse, holdUntil: collapse.tick + 2 * HZ };
+  // The last factory often falls in the pre-roll for a recovery. An
+  // explicitly selected shot takes priority over an automatic camera cut.
+  if (collapse && !activeChapter()) action = { ...collapse, holdUntil: collapse.tick + 2 * HZ };
   if (!intel) action = chooseAction(now.tick, now.shots, action);
 }
 function finish() {
@@ -408,6 +410,9 @@ function follow(key, value, target, rate, dt) {
   const f = Math.exp(-rate * dt);
   velocity[key] = (v - movement * rate) * f;
   return target + (error + movement) * f;
+}
+function activeChapter() {
+  return pov === -1 && action?.holdUntil > now.tick ? action.chapter : null;
 }
 function direct(dt) {
   if (nav.active) {
@@ -478,6 +483,11 @@ function direct(dt) {
   } else if (wide) {
     dest = { x: (W - 1) / 2, y: (H - 1) / 2 };
     size = Math.max(W + 4, (H + 3) * aspect);
+  } else if (['expansion', 'rebuild'].includes(activeChapter())) {
+    // Keep the chosen site and its working perimeter together. The
+    // general battle camera can still be restored at any time.
+    dest = { x: action.x, y: action.y - 0.5 };
+    size = close ? Math.max(7, 5.6 * aspect) : Math.max(14, 10 * aspect);
   } else if (close) {
     const framing = hot && !intel ? Math.max(7.5, (action.span ?? 6.5) + 2.55) : size * 0.63;
     size = Math.min(28, Math.max(framing, (framing * aspect) / 1.78));
@@ -523,6 +533,10 @@ function position(tick) {
 }
 function hud() {
   updateText($('time'), clock(now.tick));
+  if (log) {
+    const chapter = !nav.active && !wide && activeChapter();
+    updateText($('#clock small'), chapter ? $('#' + chapter).textContent : 'REPLAY');
+  }
   if (!log && !dragging) {
     farthest = Math.max(farthest, now.tick);
     progress.max = Math.max(1, farthest);
@@ -735,6 +749,7 @@ function endInspection() {
   $('#subject').textContent = '';
   $('#close').classList.toggle('on', close);
 }
+const landmarks = ['crossfire', 'expansion', 'rebuild'];
 const syncChapters = chapters(log);
 function showBookmarks() {
   for (const k of highlights) {
@@ -748,7 +763,7 @@ function showBookmarks() {
       el.append(stamp);
     }
   }
-  for (const kind of ['crossfire', 'expansion']) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
+  for (const kind of landmarks) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
   if (log) $('#moments').hidden = !log.combat || pov !== -1;
   else updateMarks();
   $('#mining').hidden = !firstHaul || pov !== -1;
@@ -770,13 +785,15 @@ function view(v, zoom = false) {
   $('#close').classList.toggle('on', close);
 }
 $('#wide').onclick = () => view(true);
-$('#auto').onclick = () => view(false);
+$('#auto').onclick = () => {
+  if (activeChapter()) action = null;
+  view(false);
+};
 $('#close').onclick = () => view(false, true);
 if (log) {
   progress.max = log.tick;
   $('#duration').textContent = stamp(log.tick);
   showBookmarks();
-  $('#clock small').textContent = 'REPLAY';
 }
 // Rebuild poses and active effects from the same commands. No live
 // agent, network or pre-rendered movie is needed for a backward seek.
@@ -795,13 +812,15 @@ function jump(tick, hold) {
   hud();
   if (hold && now.result >= 0) finish();
 }
-for (const kind of ['crossfire', 'expansion']) $('#' + kind).onclick = () => landmark(kind);
+for (const kind of landmarks) $('#' + kind).onclick = () => landmark(kind);
 function landmark(kind) {
   const cue = log?.[kind];
   if (!cue || pov !== -1) return;
   view(false, false);
-  jump(Math.max(0, cue.tick - (kind === 'expansion' ? 22 : 12)), false);
-  action = { ...cue, tick: now.tick, holdUntil: cue.tick + (kind === 'expansion' ? 145 : 52) };
+  const industry = kind !== 'crossfire';
+  jump(Math.max(0, cue.tick - (industry ? 22 : 12)), false);
+  const holdUntil = industry ? (cue.end ?? cue.tick + 150) + 9 : cue.tick + 52;
+  action = { ...cue, tick: now.tick, holdUntil, chapter: kind };
   direct(10);
   hud();
 }
@@ -865,7 +884,7 @@ window.addEventListener('keydown', (event) => {
     else if (!$('#help').hidden) $('#help').hidden = true;
     else if (page.classList.contains('clean')) cinema();
     else if (nav.chosen !== null || nav.deposit) nav.clear();
-    else if (nav.active || inspection || wide || close) view(false);
+    else if (nav.active || inspection || wide || close || activeChapter()) $('#auto').click();
     else if (!$('#result').hidden) $('#result').hidden = true;
     return;
   }
@@ -1005,7 +1024,7 @@ if (!log && !setup) {
 if (incident === 'mining' && firstHaul) inspect('mining');
 else if (['damage', 'repair', 'tactics', ...highlights].includes(incident) && log?.[incident])
   inspect(incident);
-else if (log?.[incident] && ['crossfire', 'expansion'].includes(incident)) landmark(incident);
+else if (log?.[incident] && landmarks.includes(incident)) landmark(incident);
 else if (log?.combat && (incident === 'combat' || (!requested && page.dataset.cue))) combat();
 if (!staged) stage();
 draw();

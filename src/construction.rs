@@ -94,10 +94,15 @@ impl Game {
         if u.kind != TRUCK || u.station || u.deploy > 0 {
             return 1;
         }
-        if u.loaded() {
-            return 15;
-        }
         let t = u.team;
+        // A stranded load cannot return home. Keep it on the truck while it
+        // restores a production site. Neither ordering nor cancelling the
+        // foundation can credit cargo or a kit to the team's balance.
+        let can_supply = |kind| {
+            !u.loaded()
+                || (matches!(kind, HQ | FACTORY)
+                    && !self.units.iter().any(|v| v.team == t && v.depot()))
+        };
         let (kind, site) = if resume != 0 {
             let Some(b) = self
                 .units
@@ -106,6 +111,9 @@ impl Game {
             else {
                 return 1;
             };
+            if !can_supply(b.kind) {
+                return 15;
+            }
             if self
                 .units
                 .iter()
@@ -115,6 +123,9 @@ impl Game {
             }
             (b.kind, b.p)
         } else {
+            if !can_supply(k) {
+                return 15;
+            }
             let at = pos(cell(p));
             let status = self.place(t, k, at);
             if status != 0 {

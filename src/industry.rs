@@ -255,6 +255,58 @@ mod tests {
     }
 
     #[test]
+    fn stranded_cargo_can_only_build_industry_and_is_paid_on_actual_delivery() {
+        let mut g = triple();
+        let at = (20., 30.);
+        g.spawn(0, TRUCK, (17.5, 30.), false);
+        let worker = g.units[3].id;
+        g.units[3].cargo = 30;
+        g.units[3].command(IDLE, (17.5, 30.), 0);
+        g.see();
+        assert_eq!(g.order(0, worker, BUILD, at, HQ as u32), 15);
+
+        g.units[0].hp = 0;
+        g.step();
+        assert_eq!(g.rescue[0], 20 * HZ);
+        assert_eq!(g.order(0, worker, BUILD, at, GUN as u32), 15);
+        g.mats[0] = PRICE[HQ] - 1;
+        assert_eq!(g.order(0, worker, BUILD, at, HQ as u32), 5);
+        g.mats[0] = PRICE[HQ];
+        assert_eq!(g.order(0, worker, BUILD, at, HQ as u32), 0);
+        assert_eq!(g.order(0, worker, 11, at, 0), 0);
+        assert_eq!(g.mats[0], PRICE[HQ]);
+        assert_eq!(g.order(0, worker, BUILD, at, HQ as u32), 0);
+        let mut resumed = false;
+        let mut completed = false;
+        for _ in 0..400 {
+            g.step();
+            let truck = g.units.iter().find(|u| u.id == worker).unwrap();
+            let site = g.units.iter().find(|u| u.kind == HQ && u.team == 0);
+            if let Some(site) = site {
+                if !resumed && site.build != 0 {
+                    let id = site.id;
+                    assert_eq!(g.order(0, worker, 11, at, 0), 0);
+                    assert_eq!(g.order(0, worker, RESUME, at, id), 0);
+                    resumed = true;
+                    continue;
+                }
+                completed |= site.build == 0;
+            }
+            if !completed {
+                assert_eq!(g.mats[0], 0);
+                assert_eq!(truck.cargo, 30);
+            } else if truck.cargo == 0 {
+                assert!(resumed);
+                assert!(g.mats[0] >= 30);
+                assert_eq!(g.rescue[0], 0);
+                assert_eq!(g.active, 7);
+                return;
+            }
+        }
+        panic!("the surviving hauler never unloaded at its new base");
+    }
+
+    #[test]
     fn a_funded_truck_has_twenty_seconds_to_rebuild() {
         let mut g = triple();
         g.spawn(1, TRUCK, (48., 31.), false);

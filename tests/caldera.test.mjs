@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { engine, INTERVAL } from '../engine.js';
+import { engine, INTERVAL, tileSight } from '../engine.js';
 import { caldera, config, controllers } from '../roster.js';
 import { playback } from '../web/playback.js';
 import { perspective } from '../web/intel.js';
@@ -24,6 +24,15 @@ test('Caldera requires three unique sides and broadcasts a real local encounter'
   assert.equal(encounter.summary().crossfire, undefined);
   encounter.advance(frame(5, 2, 7));
   assert.deepEqual(encounter.summary().crossfire.volleys, [1, 1, 1]);
+  const exchange = (tick, hits) =>
+    encounter.advance({
+      tick,
+      units: [],
+      shots: hits.flatMap((n, team) => Array(n).fill(frame(tick, team, 6).shots[0])),
+    });
+  exchange(50, [5, 6, 6]);
+  exchange(100, [2, 50, 2]);
+  assert.deepEqual(encounter.summary().crossfire.volleys, [5, 6, 6]);
   const choose = volleyDirector();
   const salvo = frame(0, 0, 5).shots;
   const a = choose(0, salvo, null);
@@ -161,7 +170,17 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       game.step();
       latest = tape.advance();
     }
-    assert.deepEqual(scenes.summary(), { crossfire: log.crossfire, expansion: log.expansion });
+    assert.deepEqual(scenes.summary(), {
+      crossfire: log.crossfire,
+      expansion: log.expansion,
+      rebuild: log.rebuild,
+    });
+    const { rebuild } = log;
+    assert(rebuild);
+    assert(tape.seek(rebuild.tick - 1).frame.rescue[rebuild.team] > 0);
+    const recovered = tape.seek(rebuild.end).frame.units.find((u) => u.id === rebuild.id);
+    assert.equal(recovered.kind, 'hq');
+    assert.equal(recovered.build, 0);
     assert(duel);
     assert.equal(builders.size, 3);
     assert.equal(expanded.size, 3);
@@ -178,4 +197,42 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the last loaded hauler surveys open ground and commissions a paid base using only new sight', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const game = engine(Buffer.from(html.match(/id="core">([^<]+)/)[1], 'base64'), caldera);
+  const decide = createPolicy(controllers[2]);
+  const start = game.observe(2, game.state(), []);
+  decide(start);
+  // This mineral pocket offers no legal 3x3 footprint in sight. No
+  // coordinates from a hidden enemy or an omniscient frame are supplied.
+  const unit = start.own.find((u) => u.kind === 'truck');
+  function observe(tick, x, y) {
+    const truck = { ...unit, x, y, cargo: 20, fill: 1, order: 'mine' };
+    const fog = start.map.terrain.map((_, i) =>
+      tileSight(game, truck, { x: i % start.map.width, y: Math.floor(i / start.map.width) }).seen ? 2 : 0,
+    );
+    return {
+      ...start,
+      tick,
+      rescue: 200 - (tick - 3200),
+      own: [truck],
+      enemies: [],
+      materials: 738,
+      precision: 0,
+      fog,
+      contacts: [],
+      deposits: start.deposits.map((d) => ({ ...d, remaining: null })),
+    };
+  }
+  const move = decide(observe(3200, 7.2, 17)).find((a) => a.id === unit.id);
+  assert.equal(move?.op, 'move');
+  assert.equal(move.intent, 'rescue');
+  const view = observe(3220, move.x, move.y);
+  const build = decide(view).find((a) => a.id === unit.id);
+  assert.equal(build?.op, 'build');
+  assert.equal(build.kind, 'hq');
+  for (let y = build.y - 2; y <= build.y + 2; y++)
+    for (let x = build.x - 2; x <= build.x + 2; x++) assert.equal(view.fog[y * start.map.width + x], 2);
 });

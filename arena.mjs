@@ -245,6 +245,7 @@ if (
     'opening',
     'crossfire',
     'expansion',
+    'rebuild',
     'combat',
     'mining',
     'repair',

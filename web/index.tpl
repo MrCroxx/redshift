@@ -97,6 +97,7 @@ __CAST_CSS__
             <button id="moments">关键帧</button>
             <button id="crossfire" hidden>三方交火</button>
             <button id="expansion" hidden>开分矿</button>
+            <button id="rebuild" hidden>基地重建</button>
             <button id="tactics" hidden>撤退与掩护</button>
             <button id="mining">采矿</button>
             <button id="damage" hidden>直射车损毁</button>

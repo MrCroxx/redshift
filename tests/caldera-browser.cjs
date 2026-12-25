@@ -117,12 +117,23 @@ async function check(dir) {
     console.log(
       'Chapter order, shortcuts and interactive construction without advancing the match passed',
     );
-    for (const key of ['crossfire', 'expansion']) {
+    for (const key of ['crossfire', 'expansion', 'rebuild']) {
       await click('#' + key);
       await pause();
       const dt = log[key].tick - Number(await $('#progress').inputValue());
       assert(dt >= 0 && dt <= 26);
+      assert.equal(await $('#clock small').textContent(), await $('#' + key).textContent());
     }
+    // A destruction in the lead-in must not steal a user-selected camera.
+    await click('#pause');
+    await page.waitForFunction(
+      (t) => +document.querySelector('#progress').value >= t,
+      log.rebuild.tick + 2,
+    );
+    await pause();
+    assert.equal(await $('#clock small').textContent(), '基地重建');
+    await click('#auto');
+    assert.equal(await $('#clock small').textContent(), 'REPLAY');
     await seek(log.expansion.tick + 10);
     await page.keyboard.press('1');
     if (await $('#rails').isHidden()) await page.keyboard.press('1');
@@ -136,6 +147,8 @@ async function check(dir) {
       assert.equal(await $('.score .veiled:not([hidden])').count(), 2);
       assert(await $('#crossfire').isHidden());
       assert(await $('#expansion').isHidden());
+      assert(await $('#rebuild').isHidden());
+      assert.equal(await $('#clock small').textContent(), 'REPLAY');
       assert(await $('#chapters').isHidden());
       assert.equal(await $('#chapter-list').textContent(), '');
       assert.equal(await $('#cuts [data-label]').count(), 0);
