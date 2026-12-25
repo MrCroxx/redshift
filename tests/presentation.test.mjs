@@ -5,7 +5,7 @@ import * as T from 'three';
 import { engine } from '../engine.js';
 import { formations } from '../roster.js';
 import { playback } from '../web/playback.js';
-import { quality } from '../web/quality.js';
+import { quality, shadowClock } from '../web/quality.js';
 import { nearestHit } from '../web/picking.js';
 import { buildBody } from '../web/expedition/rig.js';
 
@@ -67,6 +67,26 @@ test('adaptive resolution waits for sustained pressure, recovers slowly and obey
   q.choose('__proto__');
   assert.equal(q.mode, 'high');
   assert(quality(true).ratio(1920, 1080, 2) < 1);
+});
+
+test('shadow refresh follows the slower clock and invalidates on cuts, zooms and rewinds', () => {
+  for (const [hz, speed, expected] of [
+    [30, 4, 30],
+    [30, 1, 30],
+    [12, 4, 12],
+    [30, 0.5, 15],
+  ]) {
+    const due = shadowClock();
+    let passes = 0;
+    for (let i = 0; i < 120; i++) if (due((i * speed) / 120, i / 120, hz)) passes++;
+    assert.equal(passes, expected);
+  }
+  const due = shadowClock();
+  assert(due(20, 15, 30));
+  assert(!due(20, 16, 30));
+  assert(due(20, 16, 30, true));
+  assert(due(0, 16, 30));
+  assert(due(0, 0, 30));
 });
 
 test('accelerated picking hits the same articulated surface as an exhaustive raycast', () => {

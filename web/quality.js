@@ -6,6 +6,23 @@ export const modes = {
   smooth: { pixels: 1480000, ratio: 1, shadows: 15 },
   high: { pixels: 5900000, ratio: 1.85, shadows: 60 },
 };
+
+// At 4x the game clock alone would request up to 120 shadow passes per
+// second. In slow motion it lets us reuse almost identical poses. Allow a
+// little timestamp jitter on the display clock and refresh on camera cuts.
+export function shadowClock() {
+  let game = -Infinity,
+    screen = -Infinity;
+  return (time, stamp, hz, invalidate = false) => {
+    if (!invalidate && time >= game && stamp >= screen) {
+      if (time - game < 1 / hz - 1e-6 || stamp - screen < 1 / hz - 0.0006) return false;
+    }
+    game = time;
+    screen = stamp;
+    return true;
+  };
+}
+
 export function quality(cpu = false) {
   let mode = 'auto',
     elapsed = 0,

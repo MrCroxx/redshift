@@ -650,7 +650,7 @@ function hud() {
 function draw() {
   const selected = page.classList.contains('clean') ? null : nav.chosen;
   scene.highlightSight(selected == null ? null : card.tiles, card.lens);
-  scene.draw(now.tick, acc, Math.max(0, tail - 1 / HZ), focus, width, selected);
+  scene.draw(now.tick, acc, Math.max(0, tail - 1 / HZ), focus, width, selected, last / 1000);
   const visible = perspective(now, intel);
   paintMap(visible, intel, selected, acc);
   card.paint(visible.units, width, !!inspection || layer !== 'plain', now.tick + acc, pov);

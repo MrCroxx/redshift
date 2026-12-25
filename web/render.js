@@ -1,7 +1,7 @@
 import { flightHeight } from './footprint.js';
 import { models } from './actors.js';
 import { nearestHit, preparePicking } from './picking.js';
-import { quality as renderQuality } from './quality.js';
+import { quality as renderQuality, shadowClock } from './quality.js';
 import { sightLayer } from './cast/sight.js';
 import { selectionRing } from './cast/ring.js';
 import { special } from './expedition/rig.js';
@@ -329,8 +329,8 @@ export function renderer(canvas, land, setup) {
     scene.remove(e.g);
     e.g.material.dispose();
   }
-  let lastShadow = -Infinity,
-    shadowSpan = 0;
+  const updateShadow = shadowClock();
+  let shadowSpan = 0;
   let screenWidth = 1,
     screenHeight = 1;
   const cameraSpace = new V();
@@ -356,7 +356,7 @@ export function renderer(canvas, land, setup) {
     rounds.reset();
     particles.clear();
     random = rng(58);
-    lastShadow = -Infinity;
+    shadowSpan = 0;
     embers.forEach(remove);
     embers.length = 0;
   }
@@ -370,7 +370,7 @@ export function renderer(canvas, land, setup) {
       a.stamp = old.stamp;
       a.marks = old.marks;
       removeActor(old);
-      lastShadow = -Infinity;
+      shadowSpan = 0;
     }
     actors.set(u.id, a);
     return a;
@@ -534,7 +534,7 @@ export function renderer(canvas, land, setup) {
     }
   }
   let observer = -1;
-  function draw(tick, ratio, tail, focus, width, selected) {
+  function draw(tick, ratio, tail, focus, width, selected, stamp) {
     const time = (tick + ratio) / HZ + tail;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -596,13 +596,13 @@ export function renderer(canvas, land, setup) {
     }
     illuminate(target);
     const hz = Math.min(width >= 30 ? 12 : Infinity, quality.shadowRate);
-    gl.shadowMap.needsUpdate =
-      time - lastShadow >= 1 / hz - 1e-6 ||
-      time < lastShadow ||
-      Math.abs(d - shadowSpan) > 0.15 ||
-      sun.target.position.distanceToSquared(target) > 0.35;
+    gl.shadowMap.needsUpdate = updateShadow(
+      time,
+      stamp,
+      hz,
+      Math.abs(d - shadowSpan) > 0.15 || sun.target.position.distanceToSquared(target) > 0.35,
+    );
     if (gl.shadowMap.needsUpdate) {
-      lastShadow = time;
       shadowSpan = d;
       sun.target.position.copy(target);
       sun.position.copy(target).add(new V(21, 23, -19));
