@@ -1,5 +1,5 @@
 import { signalReplay, terrainReplay } from './signal-replay.mjs';
-import { formations, config, firingDistance, kinds } from './roster.js';
+import { formations, config, firingDistance } from './roster.js';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -114,9 +114,7 @@ async function play(setup) {
             if (!u.sources[1]) continue;
             const p = locks.get(u.id);
             const from = previous.units.find((v) => v.id === u.id);
-            const fired = shots.find(
-              (s) => s.team === u.team && kinds[s.k] === u.kind && s.x === from?.x && s.y === from.y,
-            );
+            const fired = shots.find((s) => s.source === u.id);
             const streak =
               p?.end === tick - 1 && p.pair === u.sources.join() && !(fired && p.shot)
                 ? p
@@ -125,9 +123,7 @@ async function play(setup) {
             if (fired && !streak.shot) {
               // Measure to the target's footprint, as the combat simulation
               // does. A hit on the near edge of a factory can be in normal range.
-              const target = previous.units.find(
-                (v) => v.team !== u.team && v.kind !== 'drone' && v.x === fired.bx && v.y === fired.by,
-              );
+              const target = previous.units.find((v) => v.id === fired.target);
               const distance = firingDistance(from, target);
               streak.kind = u.kind;
               streak.faction = u.faction;
@@ -148,9 +144,11 @@ async function play(setup) {
             }
             locks.set(u.id, streak);
             if (!streak.shot) continue;
+            // A bridged radio path is rarer and explains why an aircraft
+            // matters even when both ground observers can see the target.
             const rank =
-              (streak.extended ? 10000 : 0) +
-              (streak.observers.some((v) => v.relay) ? 1000 : 0) +
+              (streak.observers.some((v) => v.relay) ? 10000 : 0) +
+              (streak.extended ? 1000 : 0) +
               Math.min(999, streak.end - streak.tick);
             if (rank > bestLock) {
               bestLock = rank;
@@ -230,9 +228,10 @@ async function play(setup) {
   }
 }
 
-const cue = process.env.REPLAY_CUE || 'combat';
+const cue = process.env.REPLAY_CUE || (series ? 'opening' : 'combat');
 if (
   ![
+    'opening',
     'combat',
     'mining',
     'repair',

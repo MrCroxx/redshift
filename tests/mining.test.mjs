@@ -10,34 +10,34 @@ const mineral = (view, x, y) => view.deposits.find((v) => v.x === x && v.y === y
 test('the public map has mirrored finite rocks and no mine building or construction cost', () => {
   const game = engine(bytes);
   const view = game.observe(0, game.state());
-  assert.deepEqual(view.mining, { cut: 30, unload: 6, payload: 12 });
+  assert.deepEqual(view.mining, { cut: 30, unload: 6, payload: 20 });
   assert(!('mine' in view.costs));
   assert(!('null' in view.costs));
   assert.equal(view.deposits.length, 20);
   assert.equal(view.map.terrain.filter((t) => t === 3).length, view.deposits.length);
   assert(!view.map.terrain.includes(4));
   for (const { x, y, capacity } of view.deposits) {
-    assert.equal(capacity, 144);
+    assert.equal(capacity, 240);
     assert.equal(mineral(view, W - 1 - x, H - 1 - y).capacity, capacity);
     assert.equal(view.map.terrain[x + y * W], 3);
   }
-  assert.equal(game.apply(0, { op: 'build', kind: 'mine', x: 5, y: 8 }), 'invalid');
+  assert.equal(game.apply(0, { op: 'build', kind: 'mine', x: 7, y: 14 }), 'invalid');
   assert.equal(game.state().mats[0], view.materials);
 });
 
 test('agents can reserve ore by tile and repeated orders preserve cutting progress', () => {
   const game = engine(bytes);
-  const order = { op: 'mine', id: 3, x: 5, y: 8 };
+  const order = { op: 'mine', id: 3, x: 7, y: 14 };
   assert.equal(game.apply(0, { op: 'mine', id: 3, x: 5 }), 'invalid');
   assert.equal(game.apply(0, { ...order, x: 6, y: 17 }), 'not-ore');
   assert.equal(game.apply(0, order), 'ok');
   assert.equal(game.apply(0, { ...order, id: 4 }), 'ore-busy');
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 30; i++) {
     if (i % 10 === 0) assert.equal(game.apply(0, order), 'ok');
     game.step();
   }
   const truck = game.state().units.find((u) => u.id === 3);
-  assert.deepEqual([truck.gx, truck.gy], [5, 8]);
+  assert.deepEqual([truck.gx, truck.gy], [7, 14]);
   assert(truck.work > 10 && truck.work < 30);
   assert.equal(truck.fill, truck.work / 30);
   assert.equal(game.apply(0, { op: 'stop', id: 3 }), 'ok');
@@ -45,7 +45,7 @@ test('agents can reserve ore by tile and repeated orders preserve cutting progre
   assert.equal(game.apply(0, { op: 'mine', id: 3 }), 'ok');
   game.step();
   const next = game.state().units.find((u) => u.id === 3);
-  assert.notDeepEqual([next.gx, next.gy], [5, 8]);
+  assert.notDeepEqual([next.gx, next.gy], [7, 14]);
   assert.equal(next.work, 0);
 });
 
@@ -56,15 +56,15 @@ test('team views never receive other harvests through map data or interpolated o
   const orange = game.observe(0, frame),
     blue = game.observe(1, frame);
   for (const view of [frame, orange, perspective(frame, orange)])
-    assert.equal(mineral(view, 3, 10).remaining, 132);
-  for (const view of [blue, perspective(frame, blue)]) assert.equal(mineral(view, 3, 10).remaining, null);
+    assert.equal(mineral(view, 7, 14).remaining, 220);
+  for (const view of [blue, perspective(frame, blue)]) assert.equal(mineral(view, 7, 14).remaining, null);
   for (const view of [orange, blue]) {
     for (const { x, y, remaining } of view.deposits) {
       assert.equal(remaining, view.fog[x + W * y] === 2 ? mineral(frame, x, y).remaining : null);
     }
   }
   const truck = orange.own.find((u) => u.id === 3);
-  assert.equal(truck.cargo, 12);
+  assert.equal(truck.cargo, 20);
   assert.equal(truck.fill, 1);
   assert.equal(truck.kit, false);
   assert.equal(orange.materials, 225);
@@ -86,7 +86,7 @@ test('ore moves from deposits to cargo to HQ exactly once including automatic re
   assert.equal(mineral(frame, first.gx, first.gy).remaining, 0);
   const reassigned = frame.units.find((u) => u.id === first.id);
   assert.notDeepEqual([reassigned.gx, reassigned.gy], [first.gx, first.gy]);
-  assert(mineral(frame, reassigned.gx, reassigned.gy).remaining < 144);
+  assert(mineral(frame, reassigned.gx, reassigned.gy).remaining < 240);
 });
 
 test('each side can reach all twenty deposits, turn around and deliver with a parked teammate', () => {
@@ -94,14 +94,14 @@ test('each side can reach all twenty deposits, turn around and deliver with a pa
   for (const team of [0, 1]) {
     for (const { x, y } of game.state().deposits) {
       game.reset();
-      const [hauler, parked] = game.observe(team, game.state()).own.filter((u) => u.kind === 'truck');
+      const [hauler, ...parked] = game.observe(team, game.state()).own.filter((u) => u.kind === 'truck');
       const { id } = hauler;
-      assert.equal(game.apply(team, { op: 'stop', id: parked.id }), 'ok');
+      for (const truck of parked) assert.equal(game.apply(team, { op: 'stop', id: truck.id }), 'ok');
       assert.equal(game.apply(team, { op: 'mine', id, x, y }), 'ok');
       let full = false,
         paid = false,
         last = hauler;
-      for (let tick = 1; tick <= 650; tick++) {
+      for (let tick = 1; tick <= 850; tick++) {
         game.step();
         const frame = game.state();
         const u = frame.units.find((v) => v.id === id);
@@ -114,7 +114,7 @@ test('each side can reach all twenty deposits, turn around and deliver with a pa
           assert.deepEqual([u.gx, u.gy], [x, y]);
           full = true;
         } else if (full) {
-          assert.equal(frame.mats[team], 215 + Math.floor(tick / 5) + 12);
+          assert.equal(frame.mats[team], 215 + Math.floor(tick / 5) + 20);
           paid = true;
           break;
         }

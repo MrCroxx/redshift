@@ -1,10 +1,17 @@
+import { flightHeight } from './footprint.js';
 import { animate } from './expedition/rig.js';
 import * as T from 'three';
 import { sprintStride } from '../art/source/pose.js';
-import { aimTurret, drive, liftCovers, machinery, march, vehicles, weld } from './motion.js';
-import { sampleMotion, clamp, arc, mix } from './kinematics.js';
+import { aimSocket, aimTurret, drive, liftCovers, machinery, march, vehicles, weld } from './motion.js';
+import { sampleMotion, clamp, mix } from './kinematics.js';
 import { cycle, releasePoint } from './pulse.js';
 import { aimPoint, weathering } from './damage.js';
+
+// The detailed rifle socket is relative to the rifle bone in guard.js.
+// At long range the rigid rifle keeps the same handedness and elevation.
+const bore = new T.Vector3(0.009 * 0.785, -0.024, (0.431 - 0.054) * 0.88);
+const distantBore = new T.Vector3(0, 0, 0.197);
+const centred = new T.Vector3();
 
 function suspension(body, p, motion, height) {
   const { x, z, hull, aim, down, kick, shock } = p;
@@ -30,8 +37,8 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
   const k = u.kind;
   const { x, z, time, hull, aim, run, down, shock } = p;
   const ground = height(x, z);
-  root.position.set(x, k === 'drone' ? 1.695 + 0.097 * Math.sin(time * 3.7) : ground, z);
-  body.scale.y = body.scale.x * (1 - mix(prior.build || 0, u.build || 0, ratio) / 150);
+  root.position.set(x, k === 'drone' ? flightHeight(time) : ground, z);
+  body.scale.y = body.scale.x * (a.stature ?? 1) * (1 - mix(prior.build || 0, u.build || 0, ratio) / 150);
   if (a.custom) animate(a, p, height);
   else if (k === 'tank' || k === 'truck') {
     suspension(body, p, motion, height);
@@ -60,19 +67,18 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
       }
     }
   } else if (k === 'guard') {
-    body.rotation.set(0, hull, 0);
+    // A running soldier turns the hips when a target crosses behind.
+    // The bounded shoulder twist is continuous over the +/- pi seam.
+    const twist = a.high ? Math.sin(aim - hull) * 0.97 : 0;
+    body.rotation.set(0, aim - twist, 0);
+    const rifle = a.high ? rig.soldiers[0].rifle : pivot;
+    rifle.rotation.set(0, 0, 0, 'YXZ');
     if (a.high) {
-      const stride = sprintStride * body.children[0].scale.x;
-      march(
-        rig,
-        p.distance / stride,
-        run,
-        time,
-        clamp(arc(aim - hull), -1.18, 1.18),
-        p.kick + shock * 0.65,
-        true,
-      );
-    }
+      const stride = sprintStride * body.scale.x;
+      march(rig, p.distance / stride, run, time, twist, p.kick + shock * 0.65, true);
+    } else rifle.position.z = 0.012 - 0.018 * p.kick;
+    if (p.lock && p.weight > 0)
+      aimSocket(rifle, aimPoint(p.lock, height), a.high ? bore : distantBore, p.weight);
   } else if (k === 'drone') {
     const bank = clamp(-p.yawSpeed * 0.69, -0.38, 0.38);
     body.rotation.set(
@@ -85,10 +91,19 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
   } else if (k === 'turret') {
     pivot.rotation.y = aim - body.rotation.y;
   } else if (k === 'hq' || k === 'factory') {
+    if (a.defence) {
+      const { turn, gun } = a.defence;
+      turn.rotation.y = aim - body.rotation.y;
+      gun.rotation.set(0, 0, 0, 'YXZ');
+      gun.position.z = -0.11 * p.kick;
+      if (p.lock && p.weight > 0) {
+        aimSocket(gun, aimPoint(p.lock, height), centred, p.weight);
+      }
+    }
     const power = a.high ? machinery(rig, time) : 1;
     a.power = power;
-    if (a.high && k === 'hq') a.spill.intensity = 0.38 + 1.52 * power;
-    if (a.high && k === 'factory') {
+    if (a.high && k === 'hq' && a.spill) a.spill.intensity = 0.38 + 1.52 * power;
+    if (a.high && k === 'factory' && lights.length) {
       lights[0].position.z = 0.358 + rig.starboard.position.z;
       lights[1].position.z = 0.074 + rig.port.position.z;
     }
@@ -104,8 +119,14 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
 }
 
 export function muzzle(a) {
-  if (a.custom) return a.custom.parts.muzzle?.getWorldPosition(new T.Vector3());
+  if (a.defence) return a.defence.port.getWorldPosition(new T.Vector3());
+  if (a.custom) {
+    const parts = a.custom.parts;
+    const muzzle = parts.muzzle ?? parts['port' + ((a.motion.shot?.salvo ?? 0) % 8)];
+    return muzzle?.getWorldPosition(new T.Vector3());
+  }
   if (a.pulse) return releasePoint(a.pivot);
-  if (a.rig?.soldiers) return a.rig.soldiers[0].rifle.localToWorld(new T.Vector3(0.007, -0.024, 0.332));
+  if (a.rig?.soldiers) return a.rig.soldiers[0].rifle.localToWorld(bore.clone());
+  if (a.motion.u.kind === 'guard') return a.pivot.localToWorld(distantBore.clone());
   if (a.motion.u.kind === 'turret') return a.pivot.localToWorld(new T.Vector3(0, 0.7, 0.78));
 }

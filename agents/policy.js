@@ -29,7 +29,7 @@ function remember(force, prior) {
 // stream crosses this boundary, both in the browser and in a JSONL process.
 export function createPolicy(style, { micro = true } = {}) {
   const heavy = style === 'foundry';
-  let map, costs, states, raiders, attack, evacuating, front;
+  let map, costs, states, raiders, attack, evacuating, front, sortieAt, launches;
   function support(view, board, threats, mirror, send) {
     const { own, enemies, tick } = view;
     const of = (kind) => own.filter((u) => u.kind === kind);
@@ -59,11 +59,25 @@ export function createPolicy(style, { micro = true } = {}) {
       return true;
     }
     if (!factories.length && materials >= costs.factory[0] && precision >= costs.factory[1]) {
-      const site = mirror(6, 21);
-      const occupied = [...own, ...enemies].some(
-        (u) => radius(u) && Math.max(Math.abs(site.x - u.x), Math.abs(site.y - u.y)) < 1.5 + radius(u),
-      );
-      if (!occupied && board.clear(site, site, 1.49) && (!front || front.surveyed(view.fog, site, 1))) {
+      // Prefer the forward apron. Reserve a second site for a rebuild
+      // if a returning column or a disabled hull occupies the first one.
+      const site = [
+        [12, 21],
+        [11, 24],
+        [7, 26],
+        [3, 24],
+        [11, 18],
+      ]
+        .map(([x, y]) => mirror(x, y))
+        .find(
+          (p) =>
+            board.clear(p, p, 1.49) &&
+            (!front || front.surveyed(view.fog, p, 1)) &&
+            ![...own, ...enemies].some(
+              (u) => radius(u) && Math.max(Math.abs(p.x - u.x), Math.abs(p.y - u.y)) < 1.5 + radius(u),
+            ),
+        );
+      if (site) {
         send(home, 'build', { kind: 'factory', ...site });
         materials -= costs.factory[0];
         precision -= costs.factory[1];
@@ -74,7 +88,7 @@ export function createPolicy(style, { micro = true } = {}) {
       !front &&
       canMine &&
       !home.queue.length &&
-      trucks.length < 2 &&
+      trucks.length < 3 &&
       (!trucks.length || factories.length || materials >= costs.truck[0] + costs.factory[0])
     ) {
       const enqueued = buy(home, 'truck');
@@ -145,44 +159,48 @@ export function createPolicy(style, { micro = true } = {}) {
           buy(f, 'tank');
           break;
         }
+        if (!of('drone').length && guards && tanks.length && !threats.length && buy(f, 'drone')) break;
         const tank = heavy ? tanks.length <= guards : guards > tanks.length * 2;
         if (!tank || !buy(f, 'tank')) buy(f, 'guard');
       }
   }
 
-  function scout({ own, team, tick, contacts, enemies }, board, mirror, send) {
+  function scout({ own, tick, contacts, enemies }, board, mirror, send) {
     const of = (kind) => own.filter((u) => u.kind === kind);
     // Direct scouts to uncertain contacts. Only a sighting permits focus fire.
     if (!front)
       for (const d of of('drone')) {
-        if (tick === 0) send(d, 'move', heavy ? mirror(13, 13) : mirror(30, 5));
-        if (!heavy && tick === 70) send(d, 'mimic');
+        // One patrol covers the outer apron. The opposing drone crosses
+        // the mineral approach and mimics a motor beyond optical range.
+        if (!launches.has(d.id)) {
+          launches.set(d.id, tick);
+          send(d, 'move', heavy ? mirror(18, 21) : mirror(46, 26));
+        }
+        if (!heavy && tick - launches.get(d.id) === 70 && !d.recovery) send(d, 'mimic');
         const echo = contacts.find((c) => c.at === tick && c.channel === 'ground' && dist(c, d) < 14);
         if (heavy && echo && !d.recovery) send(d, 'scan');
         const vehicle = contacts.find((c) => c.at === tick && c.channel === 'scan' && c.band === 'vehicle');
         if (heavy && vehicle) send(d, 'move', { x: vehicle.x, y: vehicle.y });
       }
     const flank = own.filter((u) => combat(u) && raiders.has(u.id));
-    if (front) return front.raid({ tick, enemies }, flank, states, board, (id) => raiders.delete(id), send);
-    const ambush =
-      tick >= 200 ||
-      (tick >= 110 &&
-        flank.some(
-          (u) =>
-            states.get(u.id).loss > 0 ||
-            enemies.some((e) => (e.kind === 'truck' || e.kind === 'factory') && board.inRange(u, e)),
-        ));
-    for (const [i, u] of flank.entries()) {
-      const via = (x, y) => (team ? { x, y } : { x: map.width - 1 - x, y: map.height - 1 - y });
-      if (tick === 0) send(u, 'move', via(25 - 1.85 * i, 4.55 + 0.96 * i));
-      if (tick === 90) {
-        send(u, 'silent');
-        send(u, 'move', via(7, 7 + 1.59 * i));
-      }
-      if (ambush) {
+    if (!flank.length) return;
+    const elapsed = tick - sortieAt;
+    if (front)
+      return front.raid({ elapsed, enemies }, flank, states, board, (id) => raiders.delete(id), send);
+    for (const u of flank) {
+      const ore = mirror(52, 23);
+      if (
+        elapsed >= 260 ||
+        states.get(u.id).loss > 0 ||
+        enemies.some((e) => (e.kind === 'truck' || e.kind === 'factory') && board.inRange(u, e))
+      ) {
         if (u.silent) send(u, 'normal');
-        send(u, 'push', via(4, 10));
+        send(u, 'push', ore);
         raiders.delete(u.id);
+      } else if (!elapsed) send(u, 'move', mirror(28, 30));
+      else if (elapsed >= 90 && !u.silent) {
+        send(u, 'silent');
+        send(u, 'move', ore);
       }
     }
   }
@@ -199,13 +217,9 @@ export function createPolicy(style, { micro = true } = {}) {
       costs = view.costs;
       states = new Map();
       evacuating = new Map();
-      raiders = new Set(
-        heavy
-          ? []
-          : of(front ? 'guard' : 'tank')
-              .slice(0, front ? 1 : 2)
-              .map((u) => u.id),
-      );
+      raiders = new Set();
+      sortieAt = null;
+      launches = new Map();
       attack = false;
     }
     const board = field(map, view);
@@ -225,6 +239,15 @@ export function createPolicy(style, { micro = true } = {}) {
     const threats = enemies.filter(
       (e) => combat(e) && (dist(home, e) < 11 || assets.some((v) => dist(v, e) < 7.5)),
     );
+    // Assign the first trained escort to the flank only if home is safe.
+    // Measure infiltration from deployment, not the match clock.
+    if (!heavy && !attack && !threats.length && sortieAt == null) {
+      const scout = force.find((u) => u.kind === 'guard');
+      if (scout) {
+        sortieAt = tick;
+        raiders.add(scout.id);
+      }
+    }
     const army = force.filter((u) => !raiders.has(u.id));
     const closest = (u) => Math.min(...threats.map((e) => dist(u, e)));
     const defense = new Set(
@@ -244,7 +267,7 @@ export function createPolicy(style, { micro = true } = {}) {
               army,
               force.filter((u) => raiders.has(u.id)),
             )
-          : tick >= (heavy ? 240 : 110)))
+          : tick >= 650 || (army.length >= (heavy ? 5 : 3) && army.some((u) => u.kind === 'tank'))))
     )
       attack = true;
 

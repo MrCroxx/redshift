@@ -92,7 +92,7 @@ __CAST_CSS__
     <dt>右键拖动 / 双指旋转</dt><dd>环绕 · 俯仰</dd>
     <dt>Q / E　·　N</dt><dd>旋转 · 朝向复位</dd>
     <dt>点选 / 双击 / F</dt><dd>查单位和矿脉 · 跟随</dd>
-    <dt>选中后按 R</dt><dd>查看单个单位的目视范围</dd>
+    <dt>选中后按 R</dt><dd>单体目视 · 点射程看对地火力</dd>
     <dt>点击或拖动小地图</dt><dd>快速定位</dd>
     <dt>5 / 6 / 7</dt><dd>保存或返回机位</dd>
     <dt>Shift + 5 / 6 / 7</dt><dd>覆盖机位</dd>
@@ -122,7 +122,7 @@ __CAST_CSS__
 <button id="transfer" hidden>离壳接管</button>
 </section>
 <div id="layer-note" hidden></div>
-<div id="review" hidden><button data-tick="80">08s　监听</button><button data-tick="90">09s　扫描</button><button data-tick="110">11s　目视</button></div>
+<div id="review" hidden><button data-report="trace" data-label="侦获"></button><button data-report="scan" data-label="扫描"></button><button data-report="sight" data-label="目视"></button></div>
 <div id="brief" hidden></div>
 <div id="subject" hidden></div>
 <footer>

@@ -42,13 +42,13 @@ pub fn constructible(k: usize) -> bool {
 }
 pub fn radius(kind: usize) -> f32 {
     match kind {
-        TANK | DRONE => 0.68,
-        TRUCK | WARDEN => 0.56,
-        GUARD => 0.405,
-        LISTENER | AUGUR => 0.46,
-        FLAK | FAN | LANCE => 0.61,
-        BULWARK => 0.73,
-        PILOT => 0.275,
+        TANK | DRONE => 0.55,
+        TRUCK | WARDEN => 0.51,
+        GUARD => 0.33,
+        LISTENER | AUGUR => 0.38,
+        FLAK | FAN | LANCE => 0.505,
+        BULWARK => 0.60,
+        PILOT => 0.23,
         _ => 0.,
     }
 }
@@ -95,7 +95,7 @@ pub fn profile(f: usize, k: usize) -> Profile {
         (_, LISTENER) => (68, 1, 3.15, 6.),
         (_, FLAK) => (145, 2, 2.45, 6.5),
         (_, AUGUR) => (74, 1, 2.58, 5.),
-        (_, BULWARK) => (245, 3, 1.98, 5.),
+        (_, BULWARK) => (245, 3, 2.85, 5.),
         (_, FAN) => (82, 1, 2.62, 5.),
         (_, PILOT) => (32, 0, 1.76, 4.5),
         (_, LANCE) => (126, 1, 2.12, 6.),
@@ -106,14 +106,14 @@ pub fn profile(f: usize, k: usize) -> Profile {
     let (range, damage, pen, cycle, air) = match (f, k) {
         (_, HQ) => (6., 10, 0, 10, true),
         (_, GUN) => (6.6, 16, 1, 9, true),
-        (SHELL, GUARD) => (4., 12, 1, 8, true),
+        (SHELL, GUARD) => (4.35, 12, 1, 8, true),
         (ARRAY, GUARD) => (4.65, 10, 0, 7, true),
         (_, GUARD) => (4.25, 8, 0, 6, true),
         (SHELL, TANK) => (5.35, 38, 2, 17, false),
         (ARRAY, TANK) => (5.95, 33, 2, 15, false),
         (_, TANK) => (5.5, 34, 2, 16, false),
         (_, FLAK) => (5.1, 9, 0, 5, true),
-        (_, BULWARK) => (2.75, 23, 2, 10, false),
+        (_, BULWARK) => (1.48, 32, 3, 9, false),
         (_, LANCE) => (6.6, 40, 3, 18, false),
         (_, WARDEN) => (3.75, 13, 1, 8, false),
         _ => (0., 0, 0, 0, false),

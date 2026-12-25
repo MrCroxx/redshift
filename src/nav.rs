@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
-pub const W: usize = 48;
-pub const H: usize = 30;
+pub const W: usize = 60;
+pub const H: usize = 38;
 pub const N: usize = W * H;
 pub type P = (f32, f32);
 pub fn dist(a: P, b: P) -> f32 {
@@ -16,20 +16,20 @@ pub fn cell(p: P) -> usize {
 pub const fn flip(p: P) -> P {
     (W as f32 - 1. - p.0, H as f32 - 1. - p.1)
 }
-pub const HOME: P = (6., 17.);
+pub const HOME: P = (7., 21.);
 // Independent ore faces in three irregular belts. Their bedrock remains
 // impassable after exhaustion. Keep the other half of the map rotationally fair.
 const BELTS: [P; 10] = [
-    (3., 10.),
-    (7., 10.),
-    (5., 8.),
-    (2., 7.),
-    (14., 5.),
-    (12., 3.),
-    (15., 2.),
-    (17., 25.),
-    (16., 27.),
-    (20., 26.),
+    (3., 14.),
+    (7., 14.),
+    (11., 14.),
+    (4., 10.),
+    (16., 7.),
+    (14., 4.),
+    (18., 3.),
+    (19., 33.),
+    (17., 35.),
+    (23., 34.),
 ];
 pub const SEAMS: [P; BELTS.len() * 2] = {
     let mut a = [(0., 0.); BELTS.len() * 2];
@@ -64,40 +64,55 @@ impl Map {
         };
         for i in 0..N / 2 {
             let (x, y) = pos(i);
-            let (x, y) = if x > 23. { flip((x, y)) } else { (x, y) };
+            let (x, y) = if x >= W as f32 * 0.5 {
+                flip((x, y))
+            } else {
+                (x, y)
+            };
             let oval = |a: f32, b: f32, w: f32, h: f32| {
                 ((x - a) / w).powi(2) + ((y - b) / h).powi(2) < 1.0
             };
-            let cliff = oval(21., 10., 4.2, 3.2)
-                || oval(17., 11., 3., 2.)
-                || oval(23., 1., 3., 3.4)
-                || oval(21., 20., 2.4, 2.5)
-                || oval(8., 24., 4., 1.8)
-                || oval(2., 26., 3., 4.1)
-                || oval(8., 3., 3., 2.)
-                || oval(0., 0., 4., 6.)
-                || oval(13., 18., 1.4, 2.4);
-            // A second, rotationally symmetric valley. The upper saddle and
-            // lower pass lead to elevated shoulders on either side of the cut.
-            let h = if rift && (13. ..=23.).contains(&x) {
-                if oval(19., 9., 3.25, 4.4)
-                    || oval(22., 1., 3.4, 2.6)
-                    || oval(22., 19., 1.65, 3.6)
-                    || oval(15., 21., 1.55, 3.2)
-                {
-                    1
-                } else if oval(15.8, 14.5, 3.85, 2.55)
-                    || oval(21., 5., 2.7, 2.1)
-                    || oval(18.5, 23., 2.4, 2.2)
-                {
-                    2
-                } else {
-                    0
-                }
-            } else if cliff {
+            // Both armies have a clear deployment apron, three independent
+            // approach lanes and a continuous central road. Keep the rock
+            // on the flanks of the road, not in the middle of the exit.
+            let edge = oval(0., 0., 5.2, 6.4)
+                || oval(9., 4., 3.4, 2.7)
+                || oval(2., 33., 3.4, 5.1)
+                || oval(10., 30., 4., 2.2)
+                || oval(29., 0., 4., 2.7);
+            let (rock, ridge) = if rift {
+                // Shorter staggered spurs and a pair of long sight ridges.
+                (
+                    oval(23., 11., 2.75, 4.4)
+                        || oval(27.5, 13., 2.4, 2.6)
+                        || oval(27.5, 25., 1.9, 3.)
+                        || oval(18., 25.5, 1.85, 3.1)
+                        || oval(15., 12., 1.7, 2.8),
+                    oval(21., 17., 5.1, 2.8)
+                        || oval(25., 5.4, 4.4, 1.95)
+                        || oval(22.5, 28.4, 2.95, 2.55)
+                        || oval(13.5, 25., 2.5, 1.7),
+                )
+            } else {
+                // Basin: a broad, low centre and sheltered traverses
+                // behind the two plateaux on the approaches.
+                (
+                    oval(26., 12., 4.6, 3.5)
+                        || oval(20., 13., 3.7, 2.25)
+                        || oval(26., 25., 2.65, 2.8)
+                        || oval(15., 26., 1.85, 2.4),
+                    oval(20., 17.5, 4.2, 3.2)
+                        || oval(15., 30., 3.8, 2.6)
+                        || oval(23., 5.5, 3.8, 2.4)
+                        || oval(21., 24., 2.95, 2.4),
+                )
+            };
+            // Keep both shoulders of a two-wide stationary screen passable,
+            // including the half-cell lattice points used by armour.
+            let pass = x >= 21. && !(10.0..=27.0).contains(&y);
+            let h = if edge || (rock && !pass) {
                 1
-            } else if oval(17., 14., 3.6, 2.8) || oval(12., 25., 3.5, 2.7) || oval(18., 4., 3., 2.)
-            {
+            } else if ridge {
                 2
             } else {
                 0

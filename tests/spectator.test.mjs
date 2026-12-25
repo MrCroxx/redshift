@@ -1,3 +1,4 @@
+import { apron, buildFactories } from './muster.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,12 +10,18 @@ const bytes = Buffer.from(readFileSync('index.html', 'utf8').match(/id="core">([
 
 test('the factory clock distinguishes prepaid shells from the next fresh order', () => {
   const g = engine(bytes, formations[0]);
-  const id = g.state().units.find((u) => u.team === 1 && u.kind === 'factory').id;
+  const [{ id }] = buildFactories(g, 1);
+  const start = g.state().tick;
   const order = (kind) => [1, { op: 'train', id, kind }];
-  const tape = playback(g, { orders: [[0, [order('guard'), order('tank')]]] });
+  const tape = playback(g, {
+    orders: [
+      [0, [[1, apron(1)]]],
+      [start, [order('guard'), order('tank')]],
+    ],
+  });
   tape.reset();
   const line = (t) => {
-    tape.seek(t);
+    tape.seek(start + t);
     return tape.stats().teams[1].jobs.find((j) => j.u.id === id);
   };
   const { guard, tank } = g.catalog.shell;

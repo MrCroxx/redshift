@@ -41,6 +41,15 @@ function bounds(geo) {
   cache.set(geo, patches);
   return patches;
 }
+// Setting up bounds includes both poses of every track vertex. Move
+// this work out of the first hit, especially for the two dense chassis.
+export function preparePicking(body) {
+  body.traverse((m) => {
+    if (!m.isMesh || m.isSkinnedMesh) return;
+    const geo = m.geometry;
+    if (geo.index?.count >= run && !cache.has(geo)) bounds(geo);
+  });
+}
 export function nearestHit(body, ray, accept = () => true) {
   let best = ray.far,
     hit;

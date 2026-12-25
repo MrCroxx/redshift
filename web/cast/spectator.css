@@ -137,7 +137,7 @@ time{font:650 24px/1.1 var(--mono);letter-spacing:.02em}
 
 #terrain-map,#transport,#feed{bottom:var(--edge-y)}
 #terrain-map{left:var(--edge-x);width:var(--map);padding:3px;background:#090e16ef;line-height:0}
-#map{width:100%;aspect-ratio:1.6;display:block;background:#18212b}
+#map{width:100%;aspect-ratio:60/38;display:block;background:#18212b}
 #feed{right:var(--edge-x);width:var(--rack);display:grid;gap:3px}
 .incident{width:100%;gap:6px;min-height:30px;font-size:11px;padding:3px 8px;border-left:2px solid var(--team);text-align:left}
 .incident span{overflow:hidden;text-overflow:ellipsis;color:var(--team)}
@@ -493,3 +493,104 @@ main:has(#choice:not([hidden])) #brief{bottom:calc(var(--lower) + 93px)}
 @media(max-width:700px){#choice>.choice-actions{gap:2px}#choice button{padding:3px 6px}}
 @media(min-width:701px){#choice>.choice-actions{gap:3px}#choice button{padding:3px 7px}}
 @media(hover:hover){#show-ui{opacity:0;transition:opacity .2s}#show-ui:hover,#show-ui:focus-visible{opacity:1}}
+
+/* Selection stays in the space between the two team rails. */
+#choice.unit-info{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 13px;
+  width:min(536px,calc(100% - 2 * (var(--rack) + var(--edge-x) + 8px)));
+  padding:10px 12px 7px 10px;align-items:center;z-index:1;
+  background-color:#09111bee;background-image:linear-gradient(105deg,var(--glaze),transparent 44%);
+}
+#choice.unit-info>.traits{min-width:0;gap:5px;line-height:1.35}
+#choice.unit-info .portrait{width:93px;filter:drop-shadow(0 5px 4px #0006)}
+#choice.unit-info .row{display:flex;align-items:center;gap:8px;white-space:nowrap;justify-content:flex-start}
+#choice.unit-info .row b{font-size:14px;color:#faf6ef}
+#choice.unit-info .numbers{margin-left:auto;font:600 12px var(--mono);color:var(--team)}
+#choice.unit-info.critical .numbers,#choice .warning{color:#ffa18d}
+#choice.unit-info .meter{height:4px;position:relative;background-color:#899eb534}
+#choice.unit-info .meter:after{position:absolute;content:"";inset:0;background:repeating-linear-gradient(to right,transparent 0 calc(10% - 1px),#07111dbd calc(10% - 1px) 10%);border-top:1px solid #ffffff3b}
+#choice.unit-info.critical .meter i{background:#ff6454}
+#unit-state{font-size:10px;letter-spacing:.03em;background:var(--glaze);border-radius:2px;color:var(--team);padding:2px 5px}
+#choice .parameters{display:flex;justify-content:space-between;gap:2px 6px;flex-wrap:wrap;font-size:11px;color:var(--silver)}
+#choice .parameters strong{font:600 11px var(--mono);color:white}
+#choice .talents{color:var(--gold);font-size:12px;font-weight:550;letter-spacing:.035em}
+#choice #unit-live{font-size:11px}
+#choice .activity{height:2px;background:#ffffff1f}
+#choice .activity i{height:100%;display:block;background:var(--gold)}
+#choice.unit-info .choice-actions{width:59px}
+#choice.unit-info .choice-actions button{padding:4px 3px}
+#choice .more-info{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-width:0;padding-top:6px;border-top:1px solid var(--edge)}
+#choice .more-info small{color:#b2c3d4;line-height:1.4}
+#choice #skill-info{color:var(--team);background:transparent;padding:2px 4px}
+#skill-info:after{content:"⌃";display:inline-block;margin-left:5px}
+#skill-info[aria-expanded=true]:after{transform:rotate(180deg)}
+#unit-skills{grid-column:1/-1;padding:2px 5px 4px;color:#e3eaf1;font-size:12px;line-height:1.65;max-height:90px;overflow:auto}
+main:has(#choice.unit-info:not([hidden])) #brief{bottom:calc(var(--lower) + 170px)}
+#review button:disabled{opacity:.52}
+@media(max-width:1010px){
+  #choice.unit-info{width:min(480px,calc(100% - 24px));gap:5px 9px;padding:8px 9px 5px}
+  #choice.unit-info .portrait{width:60px}
+  #choice.unit-info>.traits{gap:4px}
+}
+@media(max-width:700px){
+  #choice.unit-info{width:min(462px,calc(100% - 14px));gap:5px 6px}
+  #choice.unit-info .portrait{width:44px}
+  #choice.unit-info .row{gap:4px}
+  #choice.unit-info .row b{font-size:12px}
+  #choice.unit-info .choice-actions{width:51px}
+  #choice.unit-info .choice-actions button{font-size:10px}
+  #choice.unit-info .parameters,#choice.unit-info .parameters strong,#choice.unit-info .numbers,#choice.unit-info small{font-size:10px}
+  #choice.unit-info .talents{font-size:11px;letter-spacing:0}
+  #choice.unit-info .parameters{gap:2px 4px;justify-content:flex-start}
+  main:has(#choice.unit-info:not([hidden])) #brief{bottom:var(--lower)}
+}
+@media(max-width:430px),(max-height:545px){
+  #choice.unit-info{grid-template-columns:minmax(0,1fr) auto}
+  #choice.unit-info .portrait,#choice.unit-info #inspect-art{display:none}
+  #choice.unit-info .parameters{justify-content:space-between}
+  #choice.unit-info .more-info{padding-top:2px}
+}
+@media(max-height:545px){
+  #choice.unit-info{width:min(390px,calc(100% - var(--map) * 2 - 38px));bottom:var(--lower);padding:5px 7px;max-height:calc(100dvh - var(--lower) - var(--line) - 8px);overflow:auto}
+  #choice.unit-info>.traits{gap:3px}
+  #choice.unit-info .choice-actions button{font-size:10px;padding:3px 4px}
+}
+/* Keep the inspected actor and its firing arc visible at the centre of the field. */
+#choice #skill-info{flex:none;white-space:nowrap}
+@media(max-height:680px) and (orientation:landscape){
+  #choice.unit-info{
+    left:auto;right:var(--edge-x);transform:none;bottom:var(--lower);width:min(365px,45vw);
+    grid-template-columns:minmax(0,1fr) auto;overflow:auto;max-height:calc(100dvh - var(--lower) - var(--line) - 8px);
+    padding:6px 8px;gap:4px 6px;
+  }
+  #choice.unit-info .portrait,#choice.unit-info #inspect-art,
+  main:has(#choice.unit-info:not([hidden])) #rail1{display:none}
+  #choice.unit-info .row{gap:4px}
+  #choice.unit-info .row b{font-size:12px}
+  #choice.unit-info .parameters,#choice.unit-info .parameters strong,#choice.unit-info .numbers,#choice.unit-info small{font-size:10px}
+  #choice.unit-info .talents{font-size:11px;letter-spacing:0}
+  #choice.unit-info .choice-actions{width:46px}
+  #choice.unit-info>.traits{gap:3px}
+  #choice #unit-skills{font-size:11px;line-height:1.5}
+  main:has(#choice.unit-info:not([hidden])) #camera-mode{left:var(--edge-x);transform:none}
+  main:has(#choice.unit-info:not([hidden])) #toast{width:max-content;max-width:41vw;top:auto;bottom:var(--lower);left:var(--edge-x);transform:none}
+}
+@media(max-width:700px) and (max-height:750px){
+  main:has(#choice.unit-info:not([hidden])) #terrain-map,
+  main:has(#choice.unit-info:not([hidden])) #pins{display:none}
+  #choice.unit-info{bottom:var(--lower);max-height:calc(100dvh - var(--line) - var(--lower) - 5px);overflow:auto}
+  #choice.unit-info .more-info small{display:none}
+  #choice.unit-info:has(#unit-skills:not([hidden])) .more-info small{display:block}
+  #choice #unit-skills{font-size:11px;line-height:1.4}
+}
+@media(max-width:360px),(orientation:landscape) and (max-width:650px){
+  #choice.unit-info .row small{display:none}
+  #choice.unit-info .row{flex-wrap:wrap}
+}
+@media(max-width:700px) and (max-height:660px) and (orientation:portrait){
+  main:has(#choice.unit-info:not([hidden])) #toast{top:var(--line)}
+  main:has(#choice.unit-info:not([hidden])) #cuts{display:none}
+  #choice.unit-info{bottom:calc(var(--edge-y) + 69px);padding:5px 7px;gap:3px}
+  #choice.unit-info:has(#unit-skills:not([hidden])) .talents{display:none}
+  #choice.unit-info>.traits{gap:2px}
+}

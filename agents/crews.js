@@ -33,7 +33,7 @@ export function crews(view, board, home, raiders, send) {
     // An unclaimed pilot can sit on exposed rock in a flank pass. While
     // moving the pilot cannot pick up a vibration, so let it settle there.
     const { terrain, width, height } = view.map;
-    const anchor = view.team ? { x: width - 1 - 19, y: height - 1 - 22 } : { x: 19, y: 22 };
+    const anchor = view.team ? { x: width - 1 - 22, y: height - 1 - 26 } : { x: 22, y: 26 };
     let site,
       cost = Infinity;
     for (let i = 0; i < terrain.length; i++) {

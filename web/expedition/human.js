@@ -1,3 +1,4 @@
+import { flak } from './flak.js';
 // Field equipment built around a short four-bogie chassis. The acoustic
 // pods use open, shallow cups so their purpose reads from the camera above.
 import { craft, PI, tau, point, add, sides, iron, black, edge, voids, copper, gold, frost } from './craft.js';
@@ -63,7 +64,7 @@ export function human(kind, team, high) {
     disc(mount, inset, [0, r * 0.166, 0], r * 0.27, r * 0.244, r * 0.151);
     ball(mount, gold, [0, 0.301 * r, 0], r * 0.111);
   }
-  function chassis(flak) {
+  function chassis() {
     block(body, inset, [0, 0.186, 0], [0.773, 0.219, 1.034]);
     block(body, hull, [0, 0.309, -0.073], [0.718, 0.204, 0.93]);
     band(body, 0.42, 0.307);
@@ -134,79 +135,14 @@ export function human(kind, team, high) {
         0.022,
         0.024,
       );
-      rod(body, black, [s * 0.226, 0.302, -0.457], [s * 0.257, flak ? 0.746 : 0.694, -0.561], 0.015, 0.006);
-      ball(body, gold, [s * 0.257, flak ? 0.746 : 0.694, -0.561], 0.012);
+      rod(body, black, [s * 0.226, 0.302, -0.457], [s * 0.257, 0.694, -0.561], 0.015, 0.006);
+      ball(body, gold, [s * 0.257, 0.694, -0.561], 0.012);
     }
     ribs(body, [0, 0.416, -0.437], tile, 0.453, 0.165, 5);
   }
 
-  function defence() {
-    chassis(true);
-    const turret = group(body, 'Turret', [0, 0.497, -0.057]);
-    band(turret, 0.006, 0.278);
-    block(turret, hull, [0, 0.12, 0], [0.384, 0.216, 0.561]);
-    const mount = group(turret, 'recoil', [0, 0.149, 0.068], [-0.163, 0, 0]);
-    for (const s of sides) {
-      const arm = group(mount, 'cassette' + s, [s * 0.309, 0.047, 0], [0, s * 0.052, s * 0.179, 'YXZ']);
-      block(arm, black, [0, 0.032, 0], [0.242, 0.312, 0.659]);
-      block(arm, hull, [s * 0.006, 0.086, -0.081], [0.283, 0.284, 0.424]);
-      block(arm, iron, [0, 0.054, 0.175], [0.281, 0.316, 0.229]);
-      // Splayed feed covers, index lamps and a deep split in the cassette.
-      beam(arm, paint, [s * 0.128, 0.169, -0.322], [s * 0.128, 0.169, 0.192], 0.079, 0.138, 0.012);
-      beam(arm, iron, [s * 0.164, 0.019, -0.263], [s * 0.164, 0.04, 0.187], 0.053, 0.127, 0.009);
-      block(arm, black, [s * 0.163, 0.083, -0.045], [0.023, 0.081, 0.342]);
-      box(arm, copper, [s * 0.177, 0.071, -0.062], [0.008, 0.007, 0.252]);
-      block(arm, black, [0, 0.038, 0.304], [0.294, 0.303, 0.081]);
-      block(arm, paint, [0, 0.191, 0.287], [0.308, 0.068, 0.13], [0.294, 0, 0]);
-      box(arm, black, [0, 0.213, 0.131], [0.104, 0.02, 0.146]);
-      if (high) {
-        for (let n = 0; n < 6; n++) {
-          box(arm, n < 2 ? light : tile, [s * 0.179, 0.092, -0.15 + 0.037 * n], [0.011, 0.018, 0.021]);
-          box(arm, iron, [0, 0.226, 0.073 + n * 0.022], [0.086, 0.016, 0.011], [0.33, 0, 0]);
-        }
-        for (const z of [-0.269, -0.167, 0.087, 0.152]) {
-          rod(arm, inset, [s * 0.167, 0.18, z], [s * 0.175, 0.18, z], 0.017, 0.017, 8);
-          rod(arm, edge, [s * 0.168, 0.18, z], [s * 0.178, 0.18, z], 0.011, 0.01, 6);
-        }
-      }
-      ribs(arm, [0, 0.231, -0.127], iron, 0.17, 0.272, 7);
-      for (const side of sides) {
-        box(arm, edge, [side * 0.111, 0.207, 0.189], [0.021, 0.021, 0.198]);
-        box(arm, trim, [s * 0.151, 0.101, side * 0.129], [0.019, 0.286, 0.023]);
-        for (const j of sides) {
-          const p = [side * 0.056, 0.042 + 0.069 * j, 0.324];
-          rod(arm, tile, p, add(p, [0, 0, 0.132]), 0.062, 0.052, 8);
-          if (high) {
-            for (const z of [0.061, 0.082, 0.112])
-              ring(arm, z > 0.1 ? trim : black, add(p, [0, 0, z]), 0.054, 0.007, [0, 0, 0], tau, 8);
-          }
-          rod(arm, voids, p, add(p, [0, 0, 0.14]), 0.033, 0.037, 8);
-          box(arm, j === side ? light : copper, add(p, [0, 0, 0.143]), [0.043, 0.014, 0.01]);
-        }
-      }
-      tube(
-        turret,
-        black,
-        [
-          [0.083 * s, 0.16, -0.226],
-          [0.241 * s, 0.119, -0.362],
-          [0.371 * s, 0.187, -0.32],
-          [0.312 * s, 0.192, -0.145],
-        ],
-        0.026,
-        0.02,
-      );
-      ball(turret, gold, [s * 0.117, 0.153, 0.29], 0.026);
-    }
-    const tracking = group(turret, 'turntable', [0, 0.283, -0.118]);
-    disc(tracking, black, [0, 0, 0], 0.118, 0.117);
-    block(tracking, tile, [0, 0.088, 0], [0.282, 0.107, 0.109]);
-    box(tracking, black, [0, 0.083, 0.062], [0.241, 0.058, 0.036]);
-    box(tracking, light, [0, 0.082, 0.082], [0.153, 0.014, 0.009]);
-    group(mount, 'muzzle', [0, 0.071, 0.511]);
-  }
   function ears(moving) {
-    if (moving) chassis(false);
+    if (moving) chassis();
     else foundation();
     const base = moving ? 0.423 : 0.396;
     const mount = group(body, 'turntable', [0, base, 0]);
@@ -346,6 +282,30 @@ export function human(kind, team, high) {
   else if (kind === 'microphone') ears(false);
   else if (kind === 'jammer') jammer();
   else if (kind === 'turret') sentry();
-  else defence();
+  else flak(c, high);
   return c.finish();
+}
+
+// The lander has its own rotating, roof-mounted defence gun. A hull
+// centre fallback would send its tracers straight through the shutters.
+export function defenceCupola(team, high) {
+  const { body, group, disc, box, rod, light, paint, finish } = craft(team, high);
+  // A raised trunnion clears the octagonal roof and its antennas even
+  // when the short-range gun is depressed against a melee target.
+  disc(body, iron, [0, -0.245, 0], 0.435, 0.452, 0.328, 12);
+  disc(body, black, [0, -0.089, 0], 0.377, 0.129, 0.354, 12);
+  const az = group(body, 'Azimuth');
+  disc(az, black, [0, 0, 0], 0.39, 0.14, 0.312, 16);
+  disc(az, paint, [0, 0.063, 0], 0.304, 0.053, 0.301, 16);
+  const gun = group(az, 'Breech', [0, 0.189, 0]);
+  box(gun, hull, [0, 0, 0], [0.414, 0.23, 0.536], null, 0.04);
+  for (const s of [-1, 1]) box(gun, paint, [0.218 * s, 0.029, -0.01], [0.078, 0.15, 0.35], null, 0.019);
+  rod(gun, iron, [0, 0, 0.19], [0, 0, 0.664], 0.105, 0.076);
+  rod(gun, trim, [0, 0, 0.508], [0, 0, 0.621], 0.117);
+  rod(gun, black, [0, 0, 0.65], [0, 0, 0.74], 0.074);
+  box(gun, light, [0, 0.121, 0.052], [0.081, 0.027, 0.12]);
+  group(gun, 'Port', [0, 0, 0.741]);
+  finish();
+  body.position.y = high ? 3.61 : 3.29;
+  return body;
 }

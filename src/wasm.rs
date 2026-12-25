@@ -126,6 +126,7 @@ pub extern "C" fn view() -> *const f32 {
                     } else {
                         0.
                     },
+                    u.resin as f32,
                 ]);
             }
             for s in &g.shots {
@@ -136,6 +137,9 @@ pub extern "C" fn view() -> *const f32 {
                     s.end.1,
                     s.kind as f32,
                     s.team as f32,
+                    s.source as f32,
+                    s.target as f32,
+                    s.salvo as f32,
                 ]);
             }
             for (i, &(x, y)) in SEAMS.iter().enumerate() {

@@ -278,38 +278,153 @@ export function shell(kind, team, high) {
       13,
     );
   }
+  // A muscular pressure sac terminates in a four-lipped siphon. Its
+  // attachment and the flexing aperture share one local firing axis.
+  const sap = [0xc3d978, 0.1, 0.21, 0.48];
   function emitter(t, p, r) {
-    const gun = group(t, 'recoil', p);
-    ball(gun, voids, [0, 0, 0], [r * 0.88, r * 0.86, r * 0.85]);
-    for (let i = 0; i < 3; i++)
-      ring(gun, i ? copper : ash, [0, 0, r * (0.33 + i * 0.31)], r * (0.86 - 0.14 * i), r * 0.089, [0, 0, 0]);
-    for (const s of sides) {
-      tube(
-        gun,
-        ash,
-        [
-          [s * r * 0.44, 0, r * 0.62],
-          [s * r * 0.45, r * 0.06, r * 1.33],
-          [s * r * 0.3, r * 0.043, r * 2.16],
-          [s * r * 0.13, 0, r * 2.58],
-        ],
-        r * 0.229,
-        r * 0.055,
-      );
-      tube(
-        gun,
-        light,
-        [
-          [s * r * 0.2, 0, r * 0.79],
-          [s * r * 0.286, 0, r * 1.32],
-          [s * r * 0.132, 0.03 * r, r * 2.11],
-        ],
-        r * 0.07,
-        r * 0.03,
-      );
+    const gland = group(t, 'recoil', p);
+    const valve = group(gland, 'siphon');
+    const profile = (u, v) => {
+      const a = u * tau;
+      const flutes = 0.08 * Math.cos(a * 4) * v;
+      const w = r * (0.73 + 0.36 * Math.sin(v * PI * 1.35) + flutes);
+      return [
+        Math.cos(a) * w,
+        Math.sin(a) * w * 0.85,
+        v * r * 2.35,
+        0.69 + 0.27 * Math.sin(v * PI) - 0.17 * Math.cos(a * 4),
+      ];
+    };
+    sheet(valve, scar, high ? 32 : 16, high ? 13 : 6, profile);
+    ball(gland, muscle, [0, 0, 0], [r * 0.91, r * 0.89, r * 0.77]);
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6;
+      const points = path(9, (v) => profile(a + 0.041 * Math.sin(PI * v), v));
+      tube(valve, i % 3 ? lip : ivory, points, r * 0.148, r * 0.045, high ? 6 : 4, 10);
+      if (i % 2 === 0)
+        tube(
+          valve,
+          sap,
+          path(6, (v) => profile(a + 0.073, 0.15 + 0.79 * v)),
+          0.026 * r,
+          0.044 * r,
+          4,
+          7,
+        );
     }
-    group(gun, 'muzzle', [0, 0, r * 2.53]);
+    ring(valve, bone, [0, 0, r * 2.23], 0.368 * r, r * 0.091, [0, 0, 0]);
+    ball(valve, muscle, [0, 0, 2.317 * r], [0.345 * r, 0.3 * r, 0.113 * r]);
+    ball(valve, sap, [0, 0, r * 2.4], [0.193 * r, 0.193 * r, 0.146 * r]);
+    group(valve, 'muzzle', [0, 0, 2.545 * r]);
   }
+  // Two independent, ribbed valves hinge from a common ligament. Their
+  // cutting lips meet in front of the animal rather than emitting a shot.
+  function shieldShell(t) {
+    ball(t, muscle, [0, 0.121, -0.04], [0.579, 0.366, 0.756]);
+    for (const side of sides) {
+      const wing = group(t, 'valve' + side, [side * 0.046, 0.022, -0.54]);
+      const shape = (u, v, layer = 0) => {
+        const a = u * 1.67;
+        const l = 1.245 - 0.206 * u + 0.056 * Math.cos(u * 7 * PI);
+        const furrow = (0.5 + 0.5 * Math.cos(u * 14 * PI + 0.23 * Math.sin(v * 8))) ** 2;
+        const width = 0.64 * (0.21 + 0.79 * Math.sin(PI * (0.046 + 0.85 * v)));
+        const swell = width * (1 + 0.145 * furrow) + layer;
+        return [
+          side * (Math.sin(a) * swell + 0.009),
+          Math.cos(a) * swell * 0.96 + 0.165 * v + 0.066,
+          v * l - 0.071 * u,
+          0.6 + 0.28 * furrow + 0.11 * Math.sin(v * 12),
+        ];
+      };
+      sheet(wing, bone, high ? 63 : 29, high ? 28 : 14, shape, [2, 2], side > 0);
+      sheet(wing, lip, high ? 32 : 18, 16, (u, v) => shape(u, v, -0.059), [2, 2], side < 0);
+      for (let i = 0; i <= 7; i++) {
+        const u = i / 7;
+        const base = shape(u, 0.92, 0.009),
+          end = shape(u, 1, 0.02);
+        tube(
+          wing,
+          i % 3 ? ivory : ash,
+          path(9, (v) => shape(u, 0.04 + v * 0.94, 0.009)),
+          0.026,
+          0.013,
+          5,
+          10,
+        );
+        rod(wing, i % 2 ? lip : ivory, base, add(end, [side * 0.038, 0.062, 0.156]), 0.073, 0.004, 8);
+      }
+      for (const [v, m, r] of [
+        [1, ivory, 0.035],
+        [0.825, paint, 0.045],
+        [0.79, light, 0.011],
+        [0.14, copper, 0.019],
+      ])
+        tube(
+          wing,
+          m,
+          path(32, (u) => shape(u, v, 0.014)),
+          r,
+          r * 0.7,
+          6,
+          high ? 40 : 22,
+        );
+      // Collapsed barbed feeding appendage. Only the muscular section
+      // telescopes. The ivory hook and its teeth stay rigid during a bite.
+      const joint = group(t, 'socket' + side, [side * 0.281, -0.034, 0.361]);
+      const neck = group(joint, 'tendon' + side);
+      rod(neck, muscle, [0, 0, 0], [0, 0, 1], 0.107, 0.075);
+      for (let i = 0; i < 6; i++)
+        ring(
+          neck,
+          i % 2 ? scar : lip,
+          [0, 0, (i + 0.4) / 6],
+          0.104 - 0.005 * i,
+          0.012,
+          [0, 0, 0],
+          tau,
+          high ? 12 : 6,
+        );
+      neck.scale.z = 0.045;
+      const claw = group(joint, 'mandible' + side, [0, 0, 0.045]);
+      group(claw, 'hook' + side, [-side * 0.15, 0.051, 0.546]);
+      tube(
+        claw,
+        scar,
+        [
+          [0, 0, 0],
+          [side * 0.109, 0.052, 0.179],
+          [side * 0.072, 0.062, 0.31],
+          [-side * 0.031, 0.019, 0.391],
+        ],
+        0.117,
+        0.063,
+      );
+      tube(
+        claw,
+        ivory,
+        [
+          [side * 0.106, 0.053, 0.231],
+          [side * 0.11, 0.009, 0.357],
+          [0, 0.027, 0.481],
+          [-side * 0.15, 0.051, 0.546],
+        ],
+        0.09,
+        0.009,
+      );
+      for (let i = 0; i < 4; i++)
+        rod(
+          claw,
+          ash,
+          [0, 0.051, 0.196 + i * 0.06],
+          [-side * (0.086 + i * 0.019), 0.084, 0.225 + i * 0.063],
+          0.033,
+          0.003,
+        );
+    }
+    eyes(t, [0, 0.041, 0.557], 0.149);
+    group(t, 'muzzle', [0, 0.053, 0.925]);
+  }
+
   function spire(g, p, r, h, m, twist = 3) {
     const f = (u, v, dr = 0) => {
       const a = tau * u,
@@ -452,9 +567,37 @@ export function shell(kind, team, high) {
     const top = group(body, 'mantle', [0, r * 0.59, 0]);
     const turret = group(top, 'Turret');
     if (soldier) {
-      spire(turret, [0, 0.011, -0.032], 0.291, 0.692, bone, 3.45);
+      // A swept, fluted auger silhouette with bristled keels.
+      const cone = group(turret, 'spire', [0, 0, -0.006], [-0.29, 0, 0.065]);
+      spire(cone, [0, 0.01, 0], 0.254, 0.858, bone, 4.25);
+      for (const s of sides) {
+        tube(
+          cone,
+          ash,
+          [
+            [s * 0.19, 0.036, 0.06],
+            [s * 0.16, 0.223, 0.036],
+            [s * 0.105, 0.436, 0.024],
+            [s * 0.024, 0.75, 0.008],
+          ],
+          0.029,
+          0.005,
+        );
+        for (let j = 0; j < 3; j++) {
+          const h = 0.119 + j * 0.106;
+          rod(
+            cone,
+            ivory,
+            [s * (0.154 - j * 0.023), h, -0.057],
+            [s * (0.346 - j * 0.053), h + 0.095, -0.144],
+            0.039,
+            0.004,
+            7,
+          );
+        }
+      }
       eyes(turret, [0, -0.009, 0.226], 0.089);
-      emitter(turret, [0.123, 0.059, 0.19], 0.066);
+      emitter(turret, [0.1, 0.051, 0.197], 0.081);
       ring(turret, paint, [0, 0.087, -0.052], 0.262, 0.022);
       ring(turret, light, [0, 0.111, -0.056], 0.255, 0.009);
     } else if (augur) {
@@ -478,19 +621,56 @@ export function shell(kind, team, high) {
         );
       }
       eyes(top, [0, 0.004, 0.286], 0.118);
+    } else if (shield) {
+      shieldShell(turret);
     } else {
       mantle(
         turret,
         [0, r * 0.114, tank ? 0.151 : 0],
-        r * (shield ? 1.07 : 0.917),
+        r * 0.917,
         r * (tank ? 1.083 : 0.877),
         r * 1.91,
         !tank,
       );
       eyes(turret, [0, 0.066, r * 0.857], r * 0.31);
       if (tank) {
-        whorl(turret, [0, 0.774, -0.211], 1.022);
-        emitter(turret, [0.457, 0.32, 0.544], 0.17);
+        // A heavy off-axis ammonite carries two throbbing resin bladders.
+        const spiral = group(turret, 'coil', [-0.087, 0.777, -0.157], [0.026, 0.236, -0.11]);
+        whorl(spiral, [0, 0, 0], 1.034, 2.18);
+        emitter(turret, [0.395, 0.253, 0.502], 0.181);
+        for (const s of sides) {
+          const sac = group(turret, 'bladder' + s, [0.443 * s, 0.266, 0.174]);
+          ball(sac, scar, [0.102 * s, 0.043, 0], [0.158, 0.226, 0.299]);
+          for (let i = 0; i < 4; i++) {
+            const z = 0.139 * i - 0.198;
+            const r = 1 - 0.85 * z * z;
+            tube(
+              sac,
+              i === 1 ? sap : lip,
+              [
+                [s * 0.117, -0.133, z],
+                [s * 0.238 * r, -0.007, z - 0.012],
+                [s * 0.231 * r, 0.144, z + 0.013],
+                [s * 0.151, 0.23, z],
+              ],
+              0.025,
+              0.014,
+            );
+          }
+          for (let i = 0; i < 4; i++) {
+            const a = 1.22 + i * 0.381;
+            const pt = [s * 0.285, 0.685 + 0.62 * Math.sin(a), -0.146 + 0.643 * Math.cos(a)];
+            rod(
+              turret,
+              ivory,
+              pt,
+              add(pt, [s * 0.095, 0.143 * Math.sin(a), 0.163 * Math.cos(a)]),
+              0.061,
+              0.004,
+              7,
+            );
+          }
+        }
         for (const s of sides) {
           tube(
             turret,
@@ -505,17 +685,24 @@ export function shell(kind, team, high) {
           );
           ball(turret, copper, [s * 0.455, 0.183, 0.425], [0.064, 0.076, 0.06]);
         }
-      } else if (shield) {
-        const plate = group(turret, 'crest', [0, 0.059, 0.412], [-0.61, 0, 0]);
-        mantle(plate, [0, 0.012, 0], 0.727, 0.61, 0.812, 1);
-        for (let i = -3; i <= 3; i++) {
-          const a = i * 0.35;
-          rod(plate, ivory, point(0.56, a, 0.227), point(0.85, a, 0.415), 0.079, 0.006);
-        }
-        emitter(turret, [0, 0.105, 0.641], 0.129);
       } else if (armed) {
-        spire(turret, [0, 0.223, -0.063], 0.318, 0.614, ivory, 2.72);
-        emitter(turret, [0.338, 0.155, 0.329], 0.092);
+        // Conversion retains the worker's flat back and unfolds a line
+        // of overlapping scutes. It cannot be mistaken for a tall scout.
+        for (let i = 0; i < 5; i++) {
+          const z = 0.233 - i * 0.144;
+          const r = 0.401 - i * 0.024;
+          ball(
+            turret,
+            i === 1 ? paint : bone,
+            [0, 0.188 + i * 0.012, z],
+            [r, 0.291 - i * 0.018, 0.195],
+            [0.32, 0, 0],
+            high ? 19 : 10,
+          );
+          for (const s of sides)
+            rod(turret, ivory, [s * r * 0.67, 0.245, z], [s * r * 1.26, 0.349, z - 0.129], 0.059, 0.008);
+        }
+        emitter(turret, [0.266, 0.134, 0.314], 0.094);
       } else {
         const cutters = group(top, 'cutters', [0, -0.077, 0.385]);
         for (const s of sides)
@@ -632,10 +819,10 @@ export function shell(kind, team, high) {
       ball(pool, bone, p, [0.143, 0.17, 0.182], null, 11);
       ring(pool, gold, p, 0.142, 0.015, [0.78, a, 0]);
     }
-    // The inner ring tracks targets beneath the fixed arches.
+    // The rotating inner ring holds the aperture beyond the vaults.
     const gun = group(body, 'Turret', [0, 0.61, 0]);
-    ring(gun, copper, [0, 0, 0], 1.36, 0.031);
-    emitter(gun, [0, 0.03, 1.475], 0.139);
+    ring(gun, copper, [0, 0, 0], 1.475, 0.031);
+    emitter(gun, [0, 0.03, 1.599], 0.139);
   }
 
   function hatchery() {

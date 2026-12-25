@@ -66,7 +66,7 @@ export function terrainReplay(game) {
       if (![6, 8, 13].includes(hit.k)) continue;
       const { team, bx, by } = hit;
       const friends = previous.units.filter((u) => u.team === team);
-      const shooter = friends.find((u) => u.kind !== 'drone' && u.x === hit.x && u.y === hit.y);
+      const shooter = friends.find((u) => u.id === hit.source);
       if (!shooter) continue;
       const indirect = hit.k === 8;
       const blocked = indirect && !game.terrain.clear(shooter, { x: bx, y: by });
@@ -79,7 +79,9 @@ export function terrainReplay(game) {
       if (!eyes.length || eyes.some((u) => u.id === shooter.id)) continue;
       const high = eyes.every((u) => u.boosted);
       if (!high && !blocked) continue;
-      const score = 10 * high + 6 * blocked + 2 * indirect + 1 / eyes.length;
+      // Prefer the visible arc over a ridge when a match contains both
+      // a plain high-ground sighting and an otherwise impossible shot.
+      const score = 10 * blocked + 6 * high + 2 * indirect + 1 / eyes.length;
       if (score <= rank) continue;
       rank = score;
       // Show at most two witnesses, preserving the count used for the proof.

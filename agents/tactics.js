@@ -110,6 +110,14 @@ export function tactics(view, field, states, force, home, order) {
       if (!available.has(u)) continue;
       const m = mem(u),
         pressure = guns.filter((e) => field.inRange(e, u, e, 0.45));
+      // If the last step already put solid cover between us and a nearby
+      // gun, keep it. Do not mistake a hit from the last decision window
+      // for a reason to run around the corner and expose the unit again.
+      if (
+        !pressure.length &&
+        guns.some((e) => !e.siege && gap(e, u) <= range(e) + 0.45 && !field.clear(e, u, 0))
+      )
+        continue;
       const burst = pressure.reduce((n, e) => n + harm(e), 0);
       // Leave the line only when a second burst may be lethal or reserves
       // can take over. Isolated units keep firing through chip damage.

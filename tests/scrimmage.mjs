@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { engine, HZ, INTERVAL } from '../engine.js';
+import { radius } from '../roster.js';
 import { createPolicy } from '../agents/policy.js';
 
 const arg = process.argv[2];
@@ -17,7 +18,6 @@ const opponent = await loadReference(arg);
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const game = engine(Buffer.from(html.match(/id="core">([^<]+)/)[1], 'base64'));
 const styles = ['foundry', 'vanguard'];
-const radius = { guard: 0.405, tank: 0.68, truck: 0.56 };
 const stats = ['current', arg === '--macro-only' ? 'macro-only' : 'reference'].map((version) => ({
   version,
   wins: 0,
@@ -69,6 +69,7 @@ function measure() {
           (v) =>
             v.team === u.team &&
             v.id !== u.id &&
+            v.kind !== 'drone' &&
             radius[v.kind] &&
             (v.x - u.x) * dx + (v.y - u.y) * dy > 0 &&
             Math.hypot(v.x - u.x, v.y - u.y) < radius[u.kind] + radius[v.kind] + 0.66,
@@ -85,11 +86,8 @@ function measure() {
     prior = now;
     fired.clear();
   }
-  function shots(units, events) {
-    for (const s of events) {
-      const u = units.find((v) => v.team === s.team && v.x === s.x && v.y === s.y && v.kind !== 'drone');
-      if (u) fired.add(u.id);
-    }
+  function shots(events) {
+    for (const s of events) fired.add(s.source);
   }
   return { sample, shots };
 }
@@ -99,6 +97,7 @@ function play(ours, theirs, current, delay) {
   const roles = current ? [theirs, ours] : [ours, theirs];
   const players = roles.map((style, t) => (t === current ? createPolicy : opponent)(style));
   const meter = measure();
+  const depart = [];
   let frame = game.state(),
     replies = [[], []];
   while (frame.result < 0) {
@@ -107,9 +106,10 @@ function play(ours, theirs, current, delay) {
       const commands = players.map((decide, t) => {
         const orders = decide(game.observe(t, frame, replies[t]));
         if (orders.length > 64) throw Error('Too many orders');
-        // Apply the same perturbation to each side at its usual opening.
-        const start = roles[t] === 'foundry' ? 24 * HZ : 11 * HZ;
-        if (frame.tick < start || frame.tick >= start + delay * HZ) return orders;
+        // Start the perturbation at each participant's first actual sortie.
+        // The original fixed times now fall inside construction/training.
+        if (orders.some((a) => a.op === 'push')) depart[t] ??= frame.tick;
+        if (depart[t] == null || frame.tick >= depart[t] + delay * HZ) return orders;
         return orders.filter((a) => a.op !== 'push');
       });
       ({ replies } = game.resolve(frame, commands));
@@ -119,10 +119,9 @@ function play(ours, theirs, current, delay) {
         side.rejected += statuses.filter((s) => s !== 'ok').length;
       }
     }
-    const before = frame.units;
     game.step();
     frame = game.state();
-    meter.shots(before, frame.shots);
+    meter.shots(frame.shots);
   }
   if (frame.result === 2) return 'D';
   const won = frame.result === current;

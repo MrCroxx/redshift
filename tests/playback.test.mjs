@@ -37,7 +37,7 @@ test('presentation buffer never advances team intel, end state or orders at the 
     assert.deepEqual(item.frame.units, frame.units);
     assert.deepEqual(item.frame.kills, frame.kills);
     assert.deepEqual(
-      item.frame.shots.map(({ x, y, bx, by, k, team }) => ({ x, y, bx, by, k, team })),
+      item.frame.shots.map(({ tick, kind, ...shot }) => shot),
       frame.shots,
     );
     for (const team of [0, 1]) {

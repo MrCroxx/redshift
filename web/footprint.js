@@ -1,0 +1,61 @@
+import { large, radius } from '../roster.js';
+
+// Horizontal reach at unit scale in the authored models. Includes rotating
+// tools, the spread of the tracks, feet in mid-stride and landing struts.
+// Structures are bounded by their square footprint. Mobile units turn freely
+// inside a disk. Measurements use the indices of each moving mesh only.
+const reach = {
+  human: {
+    hq: 3.82,
+    factory: 2.17,
+    turret: 0.76,
+    truck: 1.19,
+    guard: 0.48,
+    tank: 1.38,
+    drone: 1.1,
+    listener: 0.84,
+    flak: 0.82,
+    microphone: 0.59,
+    jammer: 0.59,
+  },
+  shell: {
+    hq: 2.11,
+    factory: 2.06,
+    turret: 0.76,
+    truck: 1.01,
+    guard: 0.52,
+    tank: 1.16,
+    drone: 1.12,
+    augur: 0.6,
+    bulwark: 1.26,
+    warden: 0.78,
+    well: 0.88,
+    reef: 0.71,
+    pilot: 0.5,
+  },
+  array: {
+    hq: 1.76,
+    factory: 1.79,
+    turret: 0.69,
+    truck: 0.91,
+    guard: 0.58,
+    tank: 1.01,
+    drone: 1.23,
+    fan: 1.03,
+    lance: 1.05,
+    beacon: 0.64,
+    prism: 0.64,
+  },
+};
+export function fieldScale(u, high = true) {
+  let extent = reach[u.faction ?? 'human'][u.kind];
+  if (!extent) return 1;
+  if (!high && (!u.faction || u.faction === 'human')) {
+    extent = { guard: 0.255, drone: 0.74, truck: 1.08 }[u.kind] ?? extent;
+  }
+  return (radius[u.kind] ?? (large(u) ? 1.5 : 0.5)) / extent;
+}
+
+// Even a banked rotor must clear the highest antenna on a raised platform.
+export const flightLevel = 3.13;
+export const flightHeight = (time) => flightLevel + 0.097 * Math.sin(time * 3.7);

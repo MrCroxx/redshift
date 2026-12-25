@@ -382,20 +382,14 @@ export function model(kind, team, mat) {
       strip(s * 0.181, 0.563, 0.511, 0.123);
     }
   } else if (kind === 'guard') {
-    for (let [x, z] of [
-      [-0.19, -0.16],
-      [0.18, -0.19],
-      [0.022, 0.169],
-    ])
-      a(x, 0, z, 0, () => {
-        for (let s of signs) rod([s * 0.039, 0.019, s * 0.04], [s * 0.024, 0.159, 0], 0.03, coal, 5);
-        b(0, 0.199, 0, 0.129, 0.141, 0.101, plate, 0.014, 0.85);
-        b(0, 0.226, -0.056, 0.104, 0.132, 0.064, c);
-        cyl(0, 0.311, 0, 0.061, 0.091, ceramic, 8, 0.78);
-        b(0, 0.308, 0.053, 0.075, 0.036, 0.016, coal);
-        rod([-0.061, 0.196, 0], [0.075, 0.226, 0.142], 0.024, ash);
-        rod([0.063, 0.229, 0], [0.063, 0.229, 0.217], 0.021, coal);
-      });
+    for (let s of signs) rod([s * 0.039, 0.019, s * 0.04], [s * 0.024, 0.159, 0], 0.03, coal, 5);
+    b(0, 0.199, 0, 0.129, 0.141, 0.101, plate, 0.014, 0.85);
+    b(0, 0.226, -0.056, 0.104, 0.132, 0.064, c);
+    cyl(0, 0.311, 0, 0.061, 0.091, ceramic, 8, 0.78);
+    b(0, 0.308, 0.053, 0.075, 0.036, 0.016, coal);
+    arm.rod([0.11, -0.022, 0], [0, 0, 0.114], 0.024, ash);
+    arm.rod([0, 0, 0], [0, 0, 0.197], 0.021, coal);
+    arm.box(0, 0, 0.067, 0.056, 0.047, 0.102, plate);
   } else {
     for (let s of signs) {
       p.tri([0, 0, 0.581], [0.576 * s, 0, -0.411], [0, 0.096, -0.259], plate);
@@ -409,6 +403,10 @@ export function model(kind, team, mat) {
   if (arm.vertices.length) {
     root.joint = arm.finish(mat);
     root.add(root.joint);
+    if (kind === 'guard') {
+      root.joint.name = 'Rifle';
+      root.joint.position.set(-0.043, 0.225, 0.012);
+    }
     if (kind === 'tank') {
       const turret = root.joint;
       turret.name = 'Turret';

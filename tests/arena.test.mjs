@@ -1,3 +1,4 @@
+import { advance, muster } from './muster.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -21,14 +22,21 @@ test('observations mask enemy positions, orders and economy', () => {
     assert(!('mats' in view));
     const enemy = frame.units.find((u) => u.team !== team);
     assert.equal(g.apply(team, { id: enemy.id, op: 'train', kind: 'truck' }), 'invalid');
-    assert.equal(
-      g.apply(team, { id: view.own.find((u) => u.kind === 'guard').id, op: 'focus', target: enemy.id }),
-      'invalid',
+    assert.deepEqual(
+      view.own.map((u) => u.kind),
+      ['hq', 'truck', 'truck', 'truck'],
     );
+    assert.equal(g.apply(team, { op: 'train', id: view.own[0].id, kind: 'guard' }), 'invalid');
   }
-  const drone = frame.units.find((u) => u.team === 0 && u.kind === 'drone');
-  g.apply(0, { id: drone.id, op: 'move', x: 41, y: 12 });
-  for (let i = 0; i < 61; i++) g.step();
+  const army = muster(g, ['drone', 'guard'], ['guard']);
+  for (const team of [0, 1]) {
+    const guard = army.find((u) => u.team === team && u.kind === 'guard');
+    const enemy = army.find((u) => u.team !== team);
+    assert.equal(g.apply(team, { id: guard.id, op: 'focus', target: enemy.id }), 'invalid');
+  }
+  const drone = army.find((u) => u.kind === 'drone');
+  assert.equal(g.apply(0, { id: drone.id, op: 'move', x: 46, y: 13 }), 'ok');
+  advance(g, 100);
   const seen = g.observe(0, g.state()).enemies;
   assert(seen.length > 0);
   assert(seen.every((u) => !('queue' in u || 'order' in u || 'gx' in u)));
@@ -49,7 +57,7 @@ test('invalid and foreign orders do not spend resources', () => {
 });
 // Check the published replay coordinates independently of the Rust solver.
 function checkFootprints({ units, tick }, land) {
-  const radius = { guard: 0.405, truck: 0.56, tank: 0.68, drone: 0.68 };
+  const radius = { guard: 0.33, truck: 0.51, tank: 0.55, drone: 0.55 };
   const mobile = units.filter((u) => radius[u.kind]);
   for (const [i, u] of mobile.entries()) {
     const r = radius[u.kind],
@@ -107,7 +115,10 @@ test('external two-process match replays identically at every simulation tick', 
     const entries = new Map(replay.orders);
     assert(replay.combat.tick > 0 && replay.combat.tick < replay.tick);
     assert(replay.damage.tick < replay.damage.end && replay.damage.end < replay.tick);
-    assert(replay.repair.tick < replay.repair.end && replay.repair.end < replay.tick);
+    // An accepted salvage order must not create a bookmark unless the
+    // truck actually completed the repair before the wreck was destroyed.
+    let recovered;
+    const disabled = new Set();
     assert(replay.mining.tick < replay.mining.end && replay.mining.end < replay.combat.tick);
     const cue = replay.tactics;
     assert(cue.tick < cue.end && cue.end < replay.tick);
@@ -161,6 +172,10 @@ test('external two-process match replays identically at every simulation tick', 
         assert.deepEqual([truck.gx, truck.gy], [replay.mining.x, replay.mining.y]);
       }
       if (frame.tick === replay.mining.end) assert.equal(miner(frame).cargo, 0);
+      for (const u of frame.units) {
+        if (u.down) disabled.add(u.id);
+        else if (disabled.delete(u.id)) recovered ??= { id: u.id, tick: frame.tick };
+      }
       if (frame.tick === replay.damage.tick) {
         const u = frame.units.find((u) => u.id === replay.damage.id);
         assert.ok(u.down);
@@ -179,6 +194,9 @@ test('external two-process match replays identically at every simulation tick', 
       checkFootprints(frame, a.land);
       assert.deepEqual(b.state(), frame);
     }
+    assert.equal(replay.repair?.id, recovered?.id);
+    assert.equal(replay.repair?.end, recovered?.tick);
+    assert([...entries.values()].some((list) => list.some(([, cmd]) => cmd.op === 'repair')));
     assert([0, 1].includes(replay.result));
     assert.equal(replay.result, b.state().result);
     assert.deepEqual(replay.kills, b.state().kills);

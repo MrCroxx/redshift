@@ -116,7 +116,7 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
     chosen = target.id;
     tracking = follow;
     const aspect = field.clientWidth / field.clientHeight;
-    const span = large(target) ? 11.3 : follow ? 6.4 : 9;
+    const span = large(target) ? 10.8 : follow ? 5.9 : 8.6;
     centre(target.x, target.y, span * clamp(aspect / 1.75, 0.76, 1.5), instant);
     ui();
   }
@@ -159,7 +159,11 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
     enter();
     glide = null;
     const prev = manual.width;
-    manual.width = clamp(prev * factor, 3.25, Math.max(58, (field.clientWidth / field.clientHeight) * 34));
+    manual.width = clamp(
+      prev * factor,
+      3.25,
+      Math.max(W + 10, (field.clientWidth / field.clientHeight) * (H + 7)),
+    );
     if (!tracking) translate(manual, x, y, (prev - manual.width) / field.clientWidth);
     limit(manual);
     change();

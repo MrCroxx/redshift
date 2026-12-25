@@ -1,4 +1,5 @@
 // Optional offline WebGL check. Uses the same browser installation as smoke.cjs.
+const { verifyRigs } = require('./rig-browser.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const assert = require('node:assert/strict');
 const { mkdtempSync, rmSync } = require('node:fs');
@@ -24,6 +25,7 @@ async function check(dir) {
     ],
   });
   try {
+    await verifyRigs(browser, path.join(dir, output));
     const page = await browser.newPage({ viewport: { width: 1200, height: 760 }, offline: true });
     page.setDefaultTimeout(13000);
     const errors = [];

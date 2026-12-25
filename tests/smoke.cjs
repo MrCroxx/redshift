@@ -9,8 +9,7 @@ const { tmpdir } = require('node:os');
 
 (async () => {
   const root = path.join(__dirname, '..');
-  // The historical cues at 80/90/110 and tracked repairs belong to the
-  // original human mirror. Never pick up a different pair from a local export.
+  // Keep the live and recorded classic openings independent of local exports.
   const dir = mkdtempSync(path.join(tmpdir(), 'redshift-smoke-'));
   process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
   const { output: replay } = JSON.parse(
@@ -34,6 +33,7 @@ const { tmpdir } = require('node:os');
   });
   try {
     const page = await browser.newPage({ viewport: { width: 840, height: 548 }, offline: true });
+    page.setDefaultTimeout(20000);
     const errors = [];
     page.on('request', (r) => {
       if (/^https?:/.test(r.url())) errors.push('Unexpected remote request ' + r.url().slice(0, 120));
@@ -55,19 +55,28 @@ const { tmpdir } = require('node:os');
       if (file === 'index.html') {
         assert.equal(await page.locator('#tactics').isVisible(), false);
         await page.click('#moments');
-        for (const [tick, pattern] of [
-          [80, /未知动静/],
-          [90, /飞行器.*车辆/],
-          [110, /目视 2.*直射车/],
+        assert.equal(await page.locator('#review button:disabled').count(), 3);
+        await page.click('#speed');
+        await page.click('#speed');
+        await page.waitForSelector('#review [data-report=sight]:enabled');
+        await page.click('#pause');
+        let previous = 0;
+        for (const [report, pattern] of [
+          ['trace', /未知动静/],
+          ['scan', /混合回波/],
+          ['sight', /目视 1.*警戒兵/],
         ]) {
-          await page.click('[data-tick="' + tick + '"]');
+          await page.click('[data-report="' + report + '"]');
           await page.waitForFunction(
             (p) => new RegExp(p).test(document.querySelector('#brief').textContent),
             pattern.source,
           );
+          const current = Number(await page.locator('#progress').inputValue());
+          assert(current > previous);
+          previous = current;
           assert.equal(await page.locator('#intel').isVisible(), true);
         }
-        await page.click('[data-tick="90"]');
+        await page.click('[data-report="scan"]');
         await page.click('[data-team="1"]');
         await page.waitForFunction(() => document.querySelector('#brief').textContent.includes('扫描源'));
         await page.click('[data-team="-1"]');
@@ -141,8 +150,11 @@ const { tmpdir } = require('node:os');
       assert(await page.locator('#close.on').count());
       await page.click('#auto');
       assert.equal(await page.locator('time').textContent(), clock);
-      await page.click('#speed');
-      await page.click('#speed');
+      // The user-selected speed survives a rewind. Do not accidentally
+      // drop from 4x to 0.5x when testing the second half of the live game.
+      for (let n = 0; n < 5 && (await page.locator('#speed').textContent()) !== '4×'; n++)
+        await page.click('#speed');
+      assert.equal(await page.locator('#speed').textContent(), '4×');
       await page.click('#pause');
       await page.waitForSelector('#result:not([hidden])', { timeout: 100000 });
       assert.equal(await page.locator('#result span').textContent(), match.names[match.result] + ' 获胜');

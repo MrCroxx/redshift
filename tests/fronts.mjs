@@ -59,15 +59,11 @@ function run(setup, styles) {
         }
         if (!u.sources[1]) continue;
         const p = previous.units.find((p) => p.id === u.id);
-        const shot = f.shots.find(
-          (s) => s.team === p.team && s.x === p.x && s.y === p.y && [6, 13].includes(s.k),
-        );
+        const shot = f.shots.find((s) => s.source === u.id);
         if (!shot) continue;
         details.locks++;
         if (u.relays.some(Boolean)) details.relayed++;
-        const target = previous.units.find(
-          (v) => v.team !== p.team && v.x === shot.bx && v.y === shot.by && v.kind !== 'drone',
-        );
+        const target = previous.units.find((v) => v.id === shot.target);
         const margin = ['hq', 'factory'].includes(target?.kind) ? 1 : 0;
         const d = Math.hypot(
           Math.max(0, Math.abs(p.x - shot.bx) - margin),

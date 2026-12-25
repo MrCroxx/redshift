@@ -1,5 +1,5 @@
-// Delaying the armour push by one second gives the opposing truck
-// time to complete a rescue during a real two-process match.
+// Keep the vanguard tanks back while a scout shadows the enemy ore line.
+// This alternate opening gives the defenders time to complete a real rescue.
 import { createInterface } from 'node:readline';
 import { createPolicy } from '../../agents/policy.js';
 const decide = createPolicy('vanguard');
@@ -7,6 +7,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   const view = JSON.parse(line);
   const orders = decide(view);
   const hold = (cmd) =>
-    view.tick < 120 && cmd.op === 'push' && view.own.some((u) => u.id === cmd.id && u.kind === 'tank');
+    view.tick < 670 && cmd.op === 'push' && view.own.some((u) => u.id === cmd.id && u.kind === 'tank');
+  for (const cmd of orders) {
+    if (cmd.op === 'move' && view.own.some((u) => u.id === cmd.id && u.kind === 'drone')) {
+      cmd.x = 12;
+      cmd.y = 13;
+    }
+  }
   console.log(JSON.stringify(orders.filter((cmd) => !hold(cmd))));
 }

@@ -1,3 +1,4 @@
+import { flightHeight } from './footprint.js';
 import { nearestHit } from './picking.js';
 import * as T from 'three';
 import { HZ } from '../engine.js';
@@ -7,20 +8,20 @@ import { rng } from './geometry.js';
 // Aim at the near face of the target. A round hitting the roof of the
 // factory or an airborne scout should not end beneath it at ground level.
 const profiles = {
-  tank: [0.42, 0.41],
-  truck: [0.36, 0.36],
-  guard: [0.15, 0.29],
-  turret: [0.28, 0.69],
-  hq: [1.21, 1.17],
-  factory: [1.08, 0.81],
+  tank: [0.282, 0.25],
+  truck: [0.278, 0.23],
+  guard: [0.1, 0.313],
+  turret: [0.19, 0.45],
+  hq: [0.788, 0.873],
+  factory: [0.865, 0.65],
   drone: [0.16, 0],
-  listener: [0.35, 0.41],
-  flak: [0.42, 0.45],
-  augur: [0.29, 0.39],
-  bulwark: [0.43, 0.61],
-  fan: [0.18, 0.79],
-  lance: [0.21, 0.66],
-  warden: [0.29, 0.33],
+  listener: [0.22, 0.26],
+  flak: [0.275, 0.337],
+  augur: [0.22, 0.28],
+  bulwark: [0.34, 0.395],
+  fan: [0.15, 0.48],
+  lance: [0.144, 0.34],
+  warden: [0.216, 0.32],
   microphone: [0.22, 0.63],
   well: [0.29, 0.36],
   reef: [0.31, 0.39],
@@ -30,7 +31,13 @@ const profiles = {
 };
 // Use the same world-space parabola for the 3D afterglow, the incoming
 // direction of the armour strike and the spectator's terrain diagram.
-const rise = (s) => Math.max(2.025, 0.42 * (Math.hypot(s.bx - s.x, s.by - s.y) - 0.68));
+export const arcs = (s) => s.k === 8 || (s.faction === 'shell' && s.k !== 11);
+const rise = (s) => {
+  const distance = Math.hypot(s.bx - s.x, s.by - s.y);
+  return s.k === 8
+    ? Math.max(2.025, 0.42 * (distance - 0.68))
+    : Math.min(1.04, distance * (s.k === 6 ? 0.175 : 0.074));
+};
 export function barragePath(shot, a, b) {
   const control = a.clone().lerp(b, 0.5);
   control.y += 2 * rise(shot);
@@ -40,18 +47,21 @@ export function barragePath(shot, a, b) {
 // four times the mid-span lift. This also holds on unequal ground heights.
 export function aimPoint(shot, height) {
   const v = contact(shot, height);
-  if (shot.k === 8) v.y += 4 * rise(shot);
+  if (arcs(shot)) v.y += 4 * rise(shot);
   return v;
 }
 export function contact(shot, height) {
-  const { x, y, bx, by, kind, tick } = shot;
+  const { x, y, bx, by, kind, hitTick: tick = shot.tick } = shot;
   const [radius, elevation] = profiles[kind] || [0, 0.32];
   const distance = Math.hypot(x - bx, y - by);
   const inset =
     shot.k === 8
       ? 0
-      : Math.min(radius, Math.max(0, distance - (shot.k >= 6 ? 1.12 : 0.44))) / (distance || 1);
-  const h = kind === 'drone' ? 1.695 + 0.097 * Math.sin(tick * 0.37) : height(bx, by) + elevation;
+      : shot.k === 11 && (kind === 'hq' || kind === 'factory')
+        ? 1.21 / Math.max(1.21, Math.abs(x - bx), Math.abs(y - by))
+        : Math.min(radius, Math.max(0, distance - (shot.k === 11 ? 0.6 : shot.k >= 6 ? 1.12 : 0.44))) /
+          (distance || 1);
+  const h = kind === 'drone' ? flightHeight(tick / HZ) : height(bx, by) + elevation;
   // Different emitters address different plates on the same vehicle.
   // The offset is part of the aim solution as well as the visible strike.
   const offset = kind === 'tank' && shot.source ? Math.sin(shot.source * 47 + tick * 1.23) * 0.16 : 0;

@@ -59,6 +59,8 @@ pub struct Entity {
     stalled: u8,
     revision: u32,
     cd: u32,
+    resin: u32,
+    salvo: u32,
     face: f32,
     aim: f32,
     work: u32,
@@ -153,7 +155,10 @@ impl Entity {
             return true;
         };
         let d = dist(q, self.p);
-        let step = (profile(self.faction, self.kind).speed * if self.silent { 0.55 } else { 1. }
+        let traction = if self.resin > 0 { 0.65 } else { 1. };
+        let step = (profile(self.faction, self.kind).speed
+            * traction
+            * if self.silent { 0.55 } else { 1. }
             / HZ as f32)
             .min(d);
         let (x, y) = (self.p.0, self.p.1);
@@ -221,6 +226,9 @@ impl Entity {
 }
 #[derive(Clone, Copy)]
 pub struct Shot {
+    pub source: u32,
+    pub target: u32,
+    pub salvo: u32,
     pub src: P,
     pub end: P,
     pub kind: usize,
@@ -280,22 +288,12 @@ impl Game {
         for t in 0..2 {
             for (k, p) in [
                 (HQ, HOME),
-                (FACTORY, (10., 13.)),
-                (TRUCK, (4., 14.)),
-                (TRUCK, (6., 12.)),
-                (GUARD, (9.81, 15.45)),
-                (GUARD, (10.74, 15.43)),
-                (GUARD, (11.56, 15.78)),
-                (TANK, (9.34, 18.46)),
-                (TANK, (10.74, 18.83)),
-                (TANK, (9.68, 16.82)),
-                (DRONE, (8., 15.)),
+                (TRUCK, (4., 18.)),
+                (TRUCK, (7., 17.)),
+                (TRUCK, (10., 18.)),
             ] {
                 g.spawn(t, k, if t == 0 { p } else { flip(p) }, false);
             }
-        }
-        if expedition {
-            g.equip();
         }
         g.see();
         g.dispatch();
@@ -361,6 +359,8 @@ impl Game {
             stalled: 0,
             revision: 0,
             cd: 0,
+            resin: 0,
+            salvo: 0,
             face,
             aim: face,
             work: 0,
@@ -695,6 +695,7 @@ impl Game {
         let snapshot = self.units.clone();
         let mut dmg = vec![0; snapshot.len()];
         let mut patch = vec![0; snapshot.len()];
+        let mut coated = vec![false; snapshot.len()];
         let mut repairs = vec![];
         let mut births = vec![];
         for u in &mut self.units {
@@ -953,6 +954,17 @@ impl Game {
                         (n - (arm - pen).max(0)).max(1)
                     };
                     dmg[i] += hit(e, amount);
+                    // A direct hit from a coiled shell gums up ground locomotion.
+                    // Apply it after both sides move, so turn order cannot
+                    // change the duration. Further hits refresh the coating.
+                    if k == TANK
+                        && u.faction == SHELL
+                        && !u.siege
+                        && mobile(e.kind)
+                        && e.kind != DRONE
+                    {
+                        coated[i] = true;
+                    }
                     if u.siege {
                         for (j, v) in snapshot.iter().enumerate() {
                             if j != i && v.kind != DRONE && dist(v.p, e.p) < 1.8 {
@@ -961,12 +973,16 @@ impl Game {
                         }
                     }
                     self.shots.push(Shot {
+                        source: u.id,
+                        target: e.id,
+                        salvo: u.salvo,
                         src: u.p,
                         end: e.p,
                         kind: if u.siege { 8 } else { k },
                         team: t,
                     });
                     u.cd = cool;
+                    u.salvo += 1;
                 }
                 if u.order != MOVE && (u.order != FOCUS || e.id == u.target) {
                     continue;
@@ -1051,6 +1067,11 @@ impl Game {
         }
         let mut dead = [false; 2];
         for (i, (u, damage)) in self.units.iter_mut().zip(dmg).enumerate() {
+            u.resin = if coated[i] {
+                25
+            } else {
+                u.resin.saturating_sub(1)
+            };
             if u.p == snapshot[i].p {
                 u.still = u.still.saturating_add(1);
             } else {
@@ -1126,6 +1147,82 @@ mod tests {
         assert!(!map.traversable((8.5, 3.), b, r));
     }
     #[test]
+    fn each_faction_starts_with_only_a_base_and_three_independent_miners() {
+        for (expedition, rift) in [(false, false), (true, false), (true, true)] {
+            for faction in [HUMAN, SHELL, ARRAY] {
+                let mut g = Game::configured([faction; 2], expedition, rift);
+                for t in 0..2 {
+                    let own: Vec<_> = g.units.iter().filter(|u| u.team == t).collect();
+                    assert_eq!(
+                        own.iter().map(|u| u.kind).collect::<Vec<_>>(),
+                        [HQ, TRUCK, TRUCK, TRUCK]
+                    );
+                    assert_eq!(own[0].p, home(t));
+                    let mut claims = std::collections::BTreeSet::new();
+                    for u in &own[1..] {
+                        assert_eq!(u.order, HARVEST);
+                        assert!(u.target > 0 && claims.insert(u.target));
+                        assert!(g.map.fits(u.p, radius(u.kind)));
+                    }
+                    assert!(own.iter().all(|u| u.queue.is_empty() && u.build == 0));
+                    let id = own[0].id;
+                    assert_ne!(g.order(t, id, 5, HOME, TANK as u32), 0);
+                }
+                for _ in 0..160 {
+                    g.step()
+                }
+                assert_eq!(g.units.len(), 8);
+                assert_eq!(g.mats[0], g.mats[1]);
+            }
+        }
+    }
+
+    #[test]
+    fn columns_pass_two_parked_tanks_on_all_three_approaches() {
+        for rift in [false, true] {
+            for lane in [6., 18.5, 31.] {
+                let mut g = Game::configured([HUMAN; 2], true, rift);
+                g.units.clear();
+                let r = radius(TANK);
+                let mut add = |p: P| {
+                    assert!(g.map.fits(p, r), "bad test fixture {p:?}");
+                    g.spawn(0, TANK, p, false);
+                };
+                for dy in [-0.61, 0.61] {
+                    add((29.5, lane + dy));
+                }
+                for col in 0..3 {
+                    for dy in [-0.68, 0.68] {
+                        add((25. - col as f32 * 1.45, lane + dy));
+                    }
+                }
+                let start = g.units.clone();
+                for (i, u) in start[2..].iter().enumerate() {
+                    let to = (37.5 - (i / 2) as f32 * 1.55, u.p.1);
+                    assert_eq!(g.order(0, u.id, MOVE, to, 0), 0);
+                }
+                for _ in 0..162 {
+                    let before = g.units.clone();
+                    g.step();
+                    for (i, u) in g.units.iter().enumerate() {
+                        assert!(g.map.traversable(before[i].p, u.p, r));
+                        assert!(g.units[..i].iter().all(|v| dist(u.p, v.p) >= 2. * r - 1e-4));
+                        if i < 2 {
+                            assert_eq!(u.p, start[i].p);
+                        }
+                    }
+                }
+                for u in &g.units[2..] {
+                    assert!(
+                        u.p.0 > 32.,
+                        "rift {rift}, lane {lane}, stopped at {:?}",
+                        u.p
+                    );
+                }
+            }
+        }
+    }
+    #[test]
     fn moving_around_a_parked_vehicle_keeps_clearance_on_smoothed_segments() {
         let mut map = Map::new();
         map.block.fill(false);
@@ -1150,16 +1247,16 @@ mod tests {
     #[test]
     fn building_snaps_charges_once_and_forces_detour() {
         let mut g = Game::new();
-        let target = (10.6, 20.85);
-        let tank = 7;
-        g.units[tank].p = (6., 20.);
+        let target = (12.6, 24.35);
+        let tank = g.units.len();
+        g.spawn(0, TANK, (6., 24.), false);
         assert_eq!(g.order(0, g.units[tank].id, MOVE, target, 0), 0);
         g.step();
         assert_eq!(g.units[tank].path, vec![target]);
         let cost = g.mats[0];
-        let request = (9.34, 19.8);
+        let request = (9.34, 23.8);
         assert_eq!(g.order(0, 0, 6, request, GUN as u32), 0);
-        assert_eq!(g.units.last().unwrap().p, (9., 20.));
+        assert_eq!(g.units.last().unwrap().p, (9., 24.));
         assert_ne!(g.order(0, 0, 6, request, GUN as u32), 0);
         assert_eq!(g.mats[0], cost - PRICE[GUN]);
         for _ in 0..50 {
@@ -1185,8 +1282,8 @@ mod tests {
     #[test]
     fn cliff_detour_ends_on_clicked_subtile() {
         let m = Map::new();
-        let mut p = (10., 18.);
-        let b = (16.2, 18.1);
+        let mut p = (11., 26.);
+        let b = (19.2, 26.1);
         assert!(!m.traversable(p, b, radius(TANK)));
         for q in m.route(p, b, radius(TANK)).into_iter().rev() {
             assert!(m.traversable(p, q, radius(TANK)));
@@ -1198,22 +1295,22 @@ mod tests {
     fn indirect_fire_needs_sight_and_hits_nearby_friend() {
         let mut g = Game::new();
         g.units.clear();
-        g.spawn(0, TANK, (10., 18.), false);
+        g.spawn(0, TANK, (11., 26.), false);
         g.units[0].siege = true;
-        g.spawn(1, TRUCK, (16., 18.), false);
+        g.spawn(1, TRUCK, (19., 26.), false);
         g.units[1].order = IDLE;
         g.see();
         assert!(!g.map.los(g.units[0].p, g.units[1].p));
         assert_ne!(g.fog[0][cell(g.units[1].p)], 2);
         g.step();
         assert!(g.shots.is_empty());
-        g.spawn(0, DRONE, (13., 18.), false);
+        g.spawn(0, DRONE, (15., 26.), false);
         g.see();
         g.step();
         assert_eq!(g.shots[0].kind, 8);
         assert_eq!(g.units[2].hp, profile(HUMAN, DRONE).hp);
         g.units[0].cd = 0;
-        g.spawn(0, TRUCK, (16., 19.), false);
+        g.spawn(0, TRUCK, (19., 27.), false);
         g.step();
         let friendly = g.units.last().unwrap();
         assert_eq!(
@@ -1224,31 +1321,36 @@ mod tests {
     #[test]
     fn only_one_truck_can_recover_a_tank() {
         let mut g = Game::new();
-        g.units[7].down = true;
-        g.units[7].saved = true;
-        let id = g.units[7].id;
+        let dead = g.units.len();
+        g.spawn(0, TANK, (11., 20.), false);
+        g.units[dead].down = true;
+        g.units[dead].saved = true;
+        let id = g.units[dead].id;
         assert_eq!(g.order(0, 3, REPAIR, HOME, id), 0);
         assert_eq!(g.order(0, 4, REPAIR, HOME, id), 10);
         assert_eq!(g.mats[0], 215 - 24);
         for _ in 0..150 {
             g.step();
         }
-        assert!(!g.units[7].down);
-        assert_eq!(g.units[7].hp, profile(HUMAN, TANK).hp * 3 / 5);
+        assert!(!g.units[dead].down);
+        assert_eq!(g.units[dead].hp, profile(HUMAN, TANK).hp * 3 / 5);
     }
 
     #[test]
     fn production_refund_preserves_first_order_and_rally() {
         let mut g = Game::new();
+        let factory = g.units.len();
+        g.spawn(0, FACTORY, (12., 21.), false);
+        let id = g.units[factory].id;
         let start = g.mats[0];
         let rally = (16., 18.);
-        assert_eq!(g.order(0, 2, 10, rally, 0), 0);
-        assert_eq!(g.order(0, 2, 5, HOME, GUARD as u32), 0);
+        assert_eq!(g.order(0, id, 10, rally, 0), 0);
+        assert_eq!(g.order(0, id, 5, HOME, GUARD as u32), 0);
         g.step();
-        assert_eq!(g.order(0, 2, 5, HOME, TANK as u32), 0);
-        assert_eq!(g.order(0, 2, 11, HOME, 0), 0);
+        assert_eq!(g.order(0, id, 5, HOME, TANK as u32), 0);
+        assert_eq!(g.order(0, id, 11, HOME, 0), 0);
         assert_eq!(g.mats[0], start - PRICE[GUARD]);
-        assert_eq!(g.units[1].left, TIME[GUARD] - 1);
+        assert_eq!(g.units[factory].left, TIME[GUARD] - 1);
         for _ in 1..TIME[GUARD] {
             g.step();
         }

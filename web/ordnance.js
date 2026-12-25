@@ -1,0 +1,237 @@
+import { resinStreams } from './resin.js';
+import * as T from 'three';
+import { clamp, ease } from './kinematics.js';
+
+import { HZ } from '../engine.js';
+import { munition } from './weapon.js';
+
+const V = T.Vector3,
+  up = new V(0, 1, 0);
+function bank(scene, geometry, material, capacity) {
+  const mesh = new T.InstancedMesh(geometry, material, capacity);
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  // Upload the instanced colours and material variant during the
+  // renderer's initial warm-up. Every normal draw starts with reset().
+  mesh.count = 1;
+  mesh.setColorAt(0, new T.Color());
+  scene.add(mesh);
+  const pen = new T.Object3D(),
+    d = new V(),
+    color = new T.Color();
+  return {
+    reset() {
+      mesh.count = 0;
+      mesh.visible = false;
+    },
+    segment(a, b, r, tint, gain = 1) {
+      if (r < 0.0001 || mesh.count >= capacity) return;
+      const len = d.subVectors(b, a).length();
+      if (len < 0.00001) return;
+      pen.position.lerpVectors(a, b, 0.5);
+      pen.quaternion.setFromUnitVectors(up, d.divideScalar(len));
+      pen.scale.set(r, len, r);
+      pen.updateMatrix();
+      mesh.setMatrixAt(mesh.count, pen.matrix);
+      mesh.setColorAt(mesh.count++, color.setHex(tint).multiplyScalar(gain));
+    },
+    upload() {
+      if (!mesh.count) return;
+      mesh.visible = true;
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+    },
+  };
+}
+
+// Bounded batches for the whole battlefield, including the individual
+// drops, chips and casings. No geometry, textures or materials per round.
+export function ordnance(scene) {
+  const bright = new T.MeshBasicMaterial({
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const ray = bank(scene, new T.CylinderGeometry(0.78, 1, 1, 6), bright, 512);
+  const solid = bank(
+    scene,
+    new T.SphereGeometry(1, 8, 6).scale(1, 0.5, 1),
+    new T.MeshPhongMaterial({ specular: 0xffefd6, shininess: 48 }),
+    960,
+  );
+  const shard = bank(scene, new T.ConeGeometry(1, 1, 5), new T.MeshBasicMaterial(), 384);
+  const liquid = resinStreams(scene);
+  const pools = [ray, solid, shard, liquid],
+    shots = [];
+  const p = new V(),
+    q = new V(),
+    r = new V(),
+    s = new V(),
+    d = new V();
+  function emit(shot, a, b, path, time) {
+    const type = munition(shot);
+    const flight = (shot.hitTick - shot.tick) / HZ;
+    const duration =
+      flight +
+      ({ pulse: 0.163, pincer: 0.26, resin: 0.19, spine: 0.095 }[type] ?? (shot.k === 8 ? 0.16 : 0.054));
+    const delta = b.clone().sub(a);
+    const side = new V(-delta.z, 0, delta.x).normalize();
+    shots.push({
+      a,
+      b,
+      side,
+      type,
+      path,
+      time,
+      duration,
+      mount: type === 'pulse' ? shot : null,
+      trail: Math.min(
+        0.25,
+        (shot.k === 6 || shot.k === 8 ? 0.93 : type === 'flak' ? 0.54 : 0.42) /
+          Math.max(0.01, delta.length()),
+      ),
+      arrival: flight / duration,
+      span: Math.min(0.55, (type === 'spine' ? 0.35 : 1.37) / Math.max(0.01, delta.length())),
+      sideSign: shot.salvo % 2 ? -1 : 1,
+      seed: shot.source * 21.39 + shot.tick,
+      heavy: [6, 8, 13].includes(shot.k),
+      mortar: shot.k === 8,
+      team: shot.team,
+    });
+  }
+  function pathPoint(e, t, v) {
+    if (e.path) return e.path.getPoint(clamp(t), v);
+    return v.lerpVectors(e.a, e.b, clamp(t));
+  }
+  function animate(e, t) {
+    const { a, b, type, side, heavy, seed } = e;
+    const fade = 1 - ease((t - 0.48) / 0.52);
+    if (type === 'pulse') {
+      // A precise, full-length baseline and two collapsing parallel rails.
+      const hue = e.team ? 0xb7eaff : 0xff6450;
+      const size = (heavy ? 0.026 : 0.012) * fade;
+      ray.segment(a, b, size, 0xf6faff, 1.34 * fade);
+      for (const sign of [-1, 1]) {
+        const x = 0.052 * sign * (1 - t);
+        p.copy(a).addScaledVector(side, x);
+        q.copy(b).addScaledVector(side, x * 0.34);
+        ray.segment(p, q, 0.46 * size, hue, 1.75 * fade);
+        p.lerpVectors(a, b, t);
+        q.copy(p).addScaledVector(side, sign * 0.132 * fade);
+        ray.segment(p, q, 0.63 * size, hue);
+      }
+      return;
+    }
+    if (type === 'pincer') {
+      // Two inward cuts at the point of contact. No projectile or ray.
+      for (const sign of [-1, 1]) {
+        p.copy(b).addScaledVector(side, sign * (0.193 - 0.22 * ease(t)));
+        p.y += 0.182 - 0.291 * t;
+        q.copy(b).addScaledVector(side, sign * (0.14 - 0.24 * ease(t)));
+        q.y += 0.065 - 0.19 * t;
+        shard.segment(p, q, 0.018 * fade, 0xffedbb);
+      }
+      return;
+    }
+    if (type === 'resin' || type === 'spine') {
+      const needle = type === 'spine';
+      const size = needle ? 0.037 : heavy ? 0.089 : 0.063;
+      const flight = e.arrival;
+      const h = flight ? t / flight : 2;
+      if (needle) {
+        // One calcified spine with a dark barb and a short, wet wake.
+        pathPoint(e, h - e.span, p);
+        pathPoint(e, h, q);
+        shard.segment(p, q, size, 0xffe9b1, 1.4);
+        pathPoint(e, h - e.span * 0.63, q);
+        solid.segment(p, q, size * 0.82, 0x864927);
+      } else liquid.strand(e, h, size);
+      // Detached beads peel away from the string; they neither lead
+      // the projectile nor remain attached to the moving attacker.
+      for (let j = 0; j < (needle ? 3 : 9); j++) {
+        const lag = 0.34 + 0.104 * j + 0.057 * Math.sin(seed + j * 7.9);
+        const v = h - e.span * lag;
+        if (v <= 0 || v >= 1) continue;
+        const phi = seed + j * 2.399;
+        const w = size * (0.13 + 0.057 * (j % 4));
+        pathPoint(e, v, p);
+        p.addScaledVector(side, size * Math.cos(phi) * lag * 1.79);
+        p.y += size * lag * (1.36 * Math.sin(phi) - lag);
+        q.copy(p).addScaledVector(d.subVectors(b, a).normalize(), w * (2.32 + lag));
+        solid.segment(p, q, w, needle ? 0xe6be7f : 0x92ae40, 1.23);
+      }
+      const landing = (t - flight) / (1 - flight);
+      if (landing < 0) return;
+      for (let j = 0; j < (needle ? 5 : 12); j++) {
+        const theta = seed + 2.4 * j;
+        const speed = (0.19 + (j % 5) * 0.098) * (heavy ? 1.3 : 0.76);
+        d.set(Math.cos(theta) * speed, 0.42 + 0.058 * (j % 4), Math.sin(theta) * speed);
+        p.copy(b).addScaledVector(d, landing);
+        p.y -= 0.61 * landing * landing;
+        q.copy(p).addScaledVector(d, 0.097);
+        q.y -= landing * 0.083;
+        solid.segment(p, q, size * (1 - landing) * 0.53, j % 4 ? 0xcbde64 : 0x88452a, 1.3);
+      }
+      return;
+    }
+    // Short, incandescent tracer only behind the moving projectile.
+    const f = e.arrival ? t / e.arrival : 1 + t,
+      flak = type === 'flak',
+      w = heavy ? 0.043 : flak ? 0.021 : 0.015;
+    const color = heavy ? 0xff6723 : flak ? 0xff9229 : 0xffab49;
+    // World-length trail with a copper dart at the front. Successive
+    // sections thin and cool, so even the longest shot is a short streak.
+    const tail = e.trail;
+    pathPoint(e, f - 0.28 * tail, p);
+    pathPoint(e, f, q);
+    shard.segment(p, q, w * 1.22, 0xffdf9a, 1.17);
+    pathPoint(e, f - 0.63 * tail, r);
+    pathPoint(e, f - tail, s);
+    ray.segment(s, r, w * 0.19 * fade, color, 0.44 * fade);
+    ray.segment(r, p, w * 0.42 * fade, color, 0.92 * fade);
+    ray.segment(p, q, w * 0.61 * fade, 0xffac53, 1.42 * fade);
+    if (e.mortar) {
+      for (let j = 0; j < 10; j++) {
+        pathPoint(e, f - 0.065 * j, s);
+        pathPoint(e, f - 0.065 * j - 0.029, q);
+        ray.segment(q, s, 0.017 * fade, 0xffab58, (1 - j * 0.08) * fade);
+      }
+    }
+    // Eject a case outside the active breech as it recoils.
+    if (flak) {
+      p.copy(a)
+        .lerp(b, -0.19 / Math.max(1, a.distanceTo(b)))
+        .addScaledVector(side, (0.09 + 0.27 * t) * e.sideSign);
+      p.y += 0.74 * t - 1.03 * t * t;
+      q.copy(p).addScaledVector(side, 0.067 * e.sideSign);
+      q.y += 0.077 * Math.sin(t * 13);
+      solid.segment(p, q, 0.012, 0xb47832);
+    }
+  }
+  return {
+    emit,
+    reset() {
+      shots.length = 0;
+      for (const p of pools) p.reset();
+    },
+    draw(time, socket) {
+      for (const p of pools) p.reset();
+      for (let i = shots.length - 1; i >= 0; i--) {
+        const e = shots[i],
+          t = (time - e.time) / e.duration;
+        if (t >= 1) {
+          shots.splice(i, 1);
+          continue;
+        }
+        if (t >= 0) {
+          if (e.mount && socket) {
+            const point = socket(e.mount);
+            if (point) e.a.copy(point);
+          }
+          animate(e, t);
+        }
+      }
+      for (const p of pools) p.upload();
+    },
+  };
+}

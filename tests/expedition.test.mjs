@@ -1,3 +1,5 @@
+import { terrainReplay } from '../signal-replay.mjs';
+import { advance, buildFactories, muster } from './muster.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -9,6 +11,7 @@ import { formations, factions, specialty, radius } from '../roster.js';
 import { createPolicy } from '../agents/policy.js';
 import { field } from '../agents/field.js';
 import { playback } from '../web/playback.js';
+import { advanceMotion, sampleFormation } from '../web/kinematics.js';
 import { perspective } from '../web/intel.js';
 import { inspectTile } from '../web/expedition/probe.js';
 import { catalogText } from '../web/expedition/lexicon.js';
@@ -56,17 +59,21 @@ test('validated setups, per-side costs, catalogue, order permissions and resets 
       assert.equal(s.radius, radius[kind] ?? 0);
       assert(s.hp > 0 && s.sight > 0);
     }
-    const of = (k) => v.own.find((u) => u.kind === k);
-    const factory = of('factory').id;
+    assert.deepEqual(
+      v.own.map((u) => u.kind),
+      ['hq', 'truck', 'truck', 'truck'],
+    );
+    const [{ id: factory }] = buildFactories(game, 0);
+    const built = game.state();
     const wrong = specialty[factions[(i + 1) % 3]];
     assert.equal(game.apply(0, { id: factory, op: 'train', kind: wrong.fighter }), 'invalid');
     assert.equal(game.apply(0, { op: 'build', kind: wrong.post, x: 10, y: 16 }), 'invalid');
     assert.equal(game.apply(0, { id: factory, op: 'train', kind: 'warden' }), 'invalid');
-    assert.deepEqual(game.state(), before);
+    assert.deepEqual(game.state(), built);
     assert.equal(game.apply(0, { id: factory, op: 'train', kind: specialty[f].observer }), 'ok');
     assert.equal(game.apply(0, { id: factory, op: 'train', kind: specialty[f].fighter }), 'ok');
-    for (let tick = 0; tick < 140; tick++) game.step();
-    assert.equal(game.state().units.filter((u) => u.team === 0 && u.kind === specialty[f].fighter).length, 2);
+    advance(game, v.roster[f][specialty[f].observer].time + v.roster[f][specialty[f].fighter].time);
+    assert.equal(game.state().units.filter((u) => u.team === 0 && u.kind === specialty[f].fighter).length, 1);
     game.reset();
     assert.deepEqual(game.state(), before);
     assert.deepEqual(game.observe(0, game.state()), v);
@@ -83,7 +90,11 @@ test('all 18 openers are rotationally symmetric and both maps expose 20 workable
         assert.equal(f.deposits.length, 20);
         const a = f.units.filter((u) => u.team === 0),
           b = f.units.filter((u) => u.team === 1);
-        assert.equal(a.length, b.length);
+        for (const side of [a, b])
+          assert.deepEqual(
+            side.map((u) => u.kind),
+            ['hq', 'truck', 'truck', 'truck'],
+          );
         for (const [i, u] of a.entries())
           assert(Math.abs(u.x + b[i].x - W + 1) + Math.abs(u.y + b[i].y - H + 1) < 0.0001);
         assert(a.every((u) => u.faction === left) && b.every((u) => u.faction === right));
@@ -96,8 +107,15 @@ test('all 18 openers are rotationally symmetric and both maps expose 20 workable
   assert.notDeepEqual(initial('shell').land, initial('shell', 'rift').land);
 });
 
-function checkPositions(frame, land) {
-  const moving = frame.units.filter((u) => radius[u.kind]);
+function checkPositions(frame, land, poses) {
+  // A smoothed position may rest exactly on a cell edge after clamping.
+  const edge = poses ? 1e-8 : 0;
+  const moving = [];
+  for (const u of frame.units) {
+    if (!radius[u.kind]) continue;
+    const p = poses?.get(u.id);
+    moving.push(poses ? { id: u.id, kind: u.kind, x: p.x, y: p.z } : u);
+  }
   for (const [i, u] of moving.entries()) {
     const r = radius[u.kind];
     for (let j = 0; j < i; j++) {
@@ -109,8 +127,8 @@ function checkPositions(frame, land) {
       );
     }
     if (u.kind === 'drone') continue;
-    for (let x = Math.round(u.x - r); x <= Math.round(u.x + r); x++)
-      for (let y = Math.round(u.y - r); y <= Math.round(u.y + r); y++) {
+    for (let x = Math.round(u.x - r + edge); x <= Math.round(u.x + r - edge); x++)
+      for (let y = Math.round(u.y - r + edge); y <= Math.round(u.y + r - edge); y++) {
         const t = land[x + W * y];
         assert(
           x >= 0 && x < W && y >= 0 && y < H && (t === 0 || t === 2),
@@ -127,6 +145,85 @@ function checkPositions(frame, land) {
       }
   }
 }
+
+// Check what a 60 Hz camera sees between the 10 Hz simulation steps.
+// Separation must never push a moving shooter away from the release point.
+function checkTransition(frame, land, replay, states) {
+  const paths = replay.paths(-1),
+    cues = replay.cues(-1);
+  const actors = frame.units.map((u) => {
+    const motion = advanceMotion(
+      states.get(u.id),
+      u,
+      frame.tick,
+      cues.get(u.id),
+      null,
+      -1,
+      paths.get(u.id),
+    );
+    states.set(u.id, motion);
+    return { motion };
+  });
+  for (let i = 0; i < 6; i++) {
+    const poses = sampleFormation(actors, i / 6, 0, land);
+    checkPositions(frame, land, poses);
+    if (i !== 0) continue;
+    for (const [id, cue] of cues) {
+      if (cue.tick !== frame.tick || !poses.has(id)) continue;
+      const pose = poses.get(id);
+      assert(Math.hypot(pose.x - cue.x, pose.z - cue.y) < 0.0001, 'shot drift ' + id + ' at ' + frame.tick);
+    }
+  }
+}
+
+test('a paid spotter on the ridge enables an indirect shot through rock, then loses it on leaving the ridge', () => {
+  const g = engine(bytes, { factions: ['shell', 'human'] });
+  const units = muster(g, ['tank', 'guard']);
+  const of = (team, k) => units.find((u) => u.team === team && u.kind === k);
+  const gun = of(0, 'tank'),
+    eye = of(0, 'guard'),
+    truck = of(1, 'truck');
+  function move(u, x, y) {
+    assert.equal(g.apply(u.team, { op: 'move', id: u.id, x, y }), 'ok');
+  }
+  move(gun, 19, 18);
+  move(eye, 16, 17);
+  move(truck, 15, 10);
+  advance(g, 70);
+  assert.equal(g.apply(0, { op: 'deploy', id: gun.id }), 'ok');
+  const highlights = terrainReplay(g);
+  let seen;
+  for (let i = 0; i < 170; i++) {
+    const before = g.state();
+    g.step();
+    const f = g.state();
+    highlights.advance(before, f);
+    const hit = f.shots.find((s) => s.source === gun.id && s.target === truck.id);
+    if (!hit) continue;
+    const c = highlights.best.ridge;
+    assert.equal(c.shot, f.tick);
+    assert(c.high && c.blocked && c.indirect);
+    assert.equal(hit.k, 8);
+    assert.deepEqual(
+      c.observers.map((u) => u.id),
+      [eye.id],
+    );
+    assert(c.observers[0].d > eye.sight);
+    const tile = { x: Math.round(hit.bx), y: Math.round(hit.by) };
+    const shooter = before.units.find((u) => u.id === gun.id);
+    assert(!tileSight(g, shooter, tile).seen);
+    assert(!g.clear(shooter, { x: hit.bx, y: hit.by }));
+    assert.equal(f.units.find((u) => u.id === truck.id).hp, truck.hp - 56);
+    seen = tile;
+    break;
+  }
+  assert(seen);
+  move(eye, 10, 20);
+  advance(g, 70);
+  const after = g.state();
+  assert.notEqual(g.observe(0, after).fog[seen.y * W + seen.x], 2);
+  assert.equal(after.units.find((u) => u.id === truck.id).hp, truck.hp - 56);
+});
 
 test('all six recorded matches exactly reproduce live orders, intelligence, bookmarks and collisions', () => {
   const dir = mkdtempSync(join(tmpdir(), 'redshift-triangle-'));
@@ -166,12 +263,40 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
       const orders = new Map(log.orders);
       const marks = [log.sound, log.tremor].filter(Boolean);
       let previous;
+      const states = new Map(),
+        pending = new Map(),
+        rounds = new Map();
       for (let t = 0; t <= log.tick; t++) {
         const f = g.state();
         assert.equal(shown.frame.tick, t);
         assert.deepEqual(shown.frame.units, f.units);
         assert.deepEqual(shown.frame.deposits, f.deposits);
         checkPositions(f, g.land);
+        checkTransition(f, g.land, replay, states);
+        for (const [id, cue] of replay.cues(-1)) {
+          if (cue.tick !== t) continue;
+          assert(!pending.has(id));
+          const actor = previous.units.find((u) => u.id === id);
+          assert(actor && !actor.down && !actor.vacant && !actor.build);
+          assert.equal(cue.salvo, rounds.get(id) ?? 0);
+          assert.equal(cue.faction, actor.faction);
+          assert.deepEqual([cue.x, cue.y], [actor.x, actor.y]);
+          assert(cue.hitTick >= t && cue.hitTick - t <= 4);
+          if (cue.k === 11 || cue.faction === 'array') assert.equal(cue.hitTick, t);
+          pending.set(id, cue);
+          rounds.set(id, cue.salvo + 1);
+        }
+        for (const hit of f.shots) {
+          const cue = pending.get(hit.source);
+          assert(cue);
+          assert.equal(cue.hitTick, t);
+          assert.deepEqual(
+            [hit.k, hit.team, hit.target, hit.bx, hit.by, hit.salvo],
+            [cue.k, cue.team, cue.target, cue.bx, cue.by, cue.salvo],
+          );
+          pending.delete(hit.source);
+        }
+        if (f.result >= 0) assert.equal(pending.size, 0);
         for (const u of f.units) {
           deployed.add(u.kind);
           if (u.kind === 'truck' && u.sources[0]) effects.add('link');
@@ -229,7 +354,6 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
           }
           if (c.high) effects.add('high');
           if (c.blocked) effects.add('blocked');
-          if (c.blocked && c.high) effects.add('ridge');
         }
         if (log.cross?.shot === t) {
           const shot = shown.frame.shots.find((s) => s.source === log.cross.id);
@@ -355,7 +479,6 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
       'relay',
       'high',
       'blocked',
-      'ridge',
     ])
       assert(effects.has(k), k);
     for (const actual of Object.values(specialty))
@@ -381,4 +504,19 @@ test('map probe measures the same optical cells as the decision fog and never co
       assert(probe.rays.every((r) => r.points.every((p) => !('team' in p) || p.team === t)));
     }
   }
+});
+
+test('separately trained human riflemen take independent orders and positions', () => {
+  const g = initial('human');
+  const [a, b] = muster(g, ['guard', 'guard']).filter((u) => u.kind === 'guard');
+  assert.notEqual(a.id, b.id);
+  const get = (id) => g.state().units.find((u) => u.id === id);
+  assert.equal(g.apply(0, { op: 'move', id: a.id, x: 14, y: 15 }), 'ok');
+  assert.equal(get(a.id).order, 'move');
+  assert.equal(get(b.id).order, b.order);
+  assert.equal(g.apply(0, { op: 'move', id: b.id, x: 14, y: 26 }), 'ok');
+  advance(g, 36);
+  assert(get(a.id).y + 5 < get(b.id).y);
+  assert.equal(g.apply(0, { op: 'stop', id: a.id }), 'ok');
+  assert.equal(get(b.id).hp, b.hp);
 });

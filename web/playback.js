@@ -1,31 +1,23 @@
+import { flightTicks, longestFlight } from './weapon.js';
 import { mobile } from '../roster.js';
 import { INTERVAL } from '../engine.js';
 import { scorebook } from './cast/records.js';
 import { createPolicy } from '../agents/policy.js';
 
-// Shots use the centres at the start of the tick. Resolve them before anything
-// moves, dies or switches targets. Do not add replay metadata to agent views.
+// Source id, target id and the firing port sequence come from the event
+// that dealt damage, even for coincident air and ground targets. Only the
+// previous snapshot is guaranteed to contain a lethal hit's target.
 function shotsAt(frame, previous) {
-  return frame.shots.map((shot) => {
-    const source = previous.units.find(
-      (u) => u.team === shot.team && u.x === shot.x && u.y === shot.y && u.kind !== 'drone',
-    );
-    const target = previous.units.find(
-      (u) =>
-        u.team !== shot.team &&
-        u.x === shot.bx &&
-        u.y === shot.by &&
-        !([6, 8, 11, 13, 14].includes(shot.k) && u.kind === 'drone'),
-    );
-    return { ...shot, tick: frame.tick, source: source?.id, target: target?.id, kind: target?.kind };
-  });
+  const byId = new Map(previous.units.map((u) => [u.id, u.kind]));
+  return frame.shots.map((shot) => ({ ...shot, tick: frame.tick, kind: byId.get(shot.target) }));
 }
 
 // A blocked mover sometimes alternates between two avoidance directions
 // on consecutive steps. Absorb that chatter only in the visual path. Its
 // endpoints, rests, firing positions and impact positions remain exact.
-function waypoints(before, frame, after) {
+function waypoints(before, frame, after, releases) {
   const fixed = new Set(after?.shots.flatMap((s) => [s.source, s.target]));
+  for (const s of releases ?? []) fixed.add(s.source);
   return frame.units
     .filter((u) => mobile(u.kind))
     .map((u) => {
@@ -50,6 +42,35 @@ export function playback(game, log) {
   const archive = [],
     decoded = new Map();
   const horizon = 8;
+  function schedule(shot) {
+    // A rendered interval starts at the previous authoritative pose. A
+    // newly trained, uncrewed or transforming attacker cannot pre-fire.
+    let tick = shot.tick,
+      x = shot.x,
+      y = shot.y;
+    const limit = flightTicks(shot);
+    for (let i = 0; i < limit; i++) {
+      const units = at(tick - 2)?.frame.units;
+      const u = units?.find((u) => u.id === shot.source);
+      if (
+        !u ||
+        u.silent ||
+        u.build ||
+        u.down ||
+        u.vacant ||
+        u.deploy ||
+        u.refit ||
+        (u.kind === 'tank' && !!u.siege !== (shot.k === 8)) ||
+        !units.some((u) => u.id === shot.target)
+      )
+        break;
+      x = u.x;
+      y = u.y;
+      tick--;
+    }
+    const cue = { ...shot, tick, x, y, hitTick: shot.tick };
+    (archive[tick].releases ??= []).push(cue);
+  }
   function append() {
     const previous = latest;
     const jobs = new Map(previous?.jobs);
@@ -95,6 +116,7 @@ export function playback(game, log) {
     const score = scores.append(frame);
     const decision = views === previous?.views ? previous.decision : score;
     archive.push({ raw, shots: frame.shots, views, jobs, collapse, score, decision });
+    for (const shot of frame.shots) schedule(shot);
     latest = { frame, views, jobs, collapse, score, decision };
     remember(latest);
   }
@@ -106,14 +128,14 @@ export function playback(game, log) {
   function at(t) {
     if (t < 0 || t >= archive.length) return;
     if (decoded.has(t)) return decoded.get(t);
-    const { raw, shots, ...item } = archive[t];
+    const { raw, shots, releases, ...item } = archive[t];
     const frame = game.state(raw);
     frame.shots = shots;
     return remember({ frame, ...item });
   }
   function seek(tick) {
     if (!latest) reset();
-    while (archive.length < tick + horizon && latest.frame.result < 0) append();
+    while (archive.length < tick + horizon + longestFlight && latest.frame.result < 0) append();
     cursor = Math.max(0, Math.min(tick, archive.length - 1));
     return at(cursor);
   }
@@ -141,7 +163,7 @@ export function playback(game, log) {
     const next = new Map();
     if (pov !== -1) return next;
     for (let t = cursor; t < cursor + horizon && t < archive.length; t++) {
-      for (const shot of archive[t].shots) {
+      for (const shot of archive[t].releases ?? []) {
         if (shot.source && !next.has(shot.source)) next.set(shot.source, shot);
       }
     }
@@ -156,7 +178,12 @@ export function playback(game, log) {
       const points =
         t === cursor + horizon - 1
           ? waypoints(null, item.frame)
-          : (item.points ??= waypoints(at(t - 1)?.frame, item.frame, at(t + 1)?.frame));
+          : (item.points ??= waypoints(
+              at(t - 1)?.frame,
+              item.frame,
+              at(t + 1)?.frame,
+              archive[t + 1]?.releases,
+            ));
       for (const u of points) {
         if (!paths.has(u.id)) paths.set(u.id, []);
         paths.get(u.id).push(u);

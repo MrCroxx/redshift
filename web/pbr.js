@@ -188,18 +188,5 @@ export function atmosphere(scene, intensity) {
   scene.environmentIntensity = intensity;
 }
 
-export function squad(source) {
-  const group = new T.Group();
-  group.name = 'Squad';
-  for (const [x, z] of [
-    [0, 0.216],
-    [-0.228, -0.177],
-    [0.228, -0.177],
-  ]) {
-    const soldier = cloneRig(source);
-    soldier.scale.setScalar(0.875);
-    soldier.position.set(x, 0, z);
-    group.add(soldier);
-  }
-  return group;
-}
+// Each infantry id owns one independently posed skeleton.
+export const infantry = (source) => cloneRig(source);

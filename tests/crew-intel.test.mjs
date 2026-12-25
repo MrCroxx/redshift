@@ -1,3 +1,4 @@
+import { buildFactories, muster } from './muster.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,6 +20,7 @@ test('opposing production cannot leave holes in friendly serials, even if a unit
   const a = match(),
     b = match();
   const train = (g, t, kind) => g.apply(t, { op: 'train', id: unit(g, t, 'factory').id, kind });
+  for (const g of [a, b]) buildFactories(g, 0, 1);
   assert.equal(train(a, 1, 'augur'), 'ok');
   for (const g of [a, b]) {
     assert.equal(train(g, 0, 'tank'), 'ok');
@@ -36,11 +38,12 @@ test('opposing production cannot leave holes in friendly serials, even if a unit
 test('only current local optical tracks are legal focus targets, irrespective of debug reads and rewinds', () => {
   const a = match(),
     b = match();
+  for (const g of [a, b]) muster(g, ['drone', 'guard']);
   const drone = unit(a, 0, 'drone'),
     guard = unit(a, 0, 'guard');
   const focus = (g, target) => g.apply(0, { id: guard.id, op: 'focus', target });
-  for (const g of [a, b]) assert.equal(g.apply(0, { op: 'move', id: drone.id, x: 37, y: 12 }), 'ok');
-  for (let t = 1; t <= 50; t++) {
+  for (const g of [a, b]) assert.equal(g.apply(0, { op: 'move', id: drone.id, x: 46, y: 18 }), 'ok');
+  for (let t = 1; t <= 100; t++) {
     a.step();
     b.step();
     observe(a);
@@ -49,26 +52,27 @@ test('only current local optical tracks are legal focus targets, irrespective of
   const view = observe(a);
   assert.deepEqual(view, observe(b));
   assert(view.enemies.length > 1);
-  const e = view.enemies[0];
+  const e = view.enemies.find((v) => v.kind === 'hq');
   const actual = a.state().units.find((u) => u.team === 1 && u.kind === e.kind && u.x === e.x && u.y === e.y);
   assert.notEqual(actual.id, e.id);
   assert.equal(focus(a, actual.id), 'invalid');
   assert.equal(focus(a, e.id), 'ok');
   assert.equal(a.apply(0, { id: guard.id, op: 'stop' }), 'ok');
   assert.equal(a.apply(0, { id: drone.id, op: 'move', x: 6, y: 17 }), 'ok');
-  step(a, 60);
+  step(a, 100);
   assert.equal(observe(a).enemies.length, 0);
   assert.equal(focus(a, e.id), 'invalid');
-  assert.equal(a.apply(0, { id: drone.id, op: 'move', x: 37, y: 12 }), 'ok');
-  step(a, 50);
+  assert.equal(a.apply(0, { id: drone.id, op: 'move', x: 46, y: 18 }), 'ok');
+  step(a, 100);
   assert(observe(a).enemies.some((u) => u.id === e.id && u.kind === e.kind));
   a.reset();
   assert.equal(focus(a, e.id), 'invalid');
 });
 
 test('the wire format preserves the shell, pilot and ownership across two crew changes', () => {
-  const g = match(),
-    hull = unit(g, 1, 'tank'),
+  const g = match();
+  muster(g, ['tank'], ['tank']);
+  const hull = unit(g, 1, 'tank'),
     before = observe(g, 1);
   const leave = (t, id) => g.apply(t, { op: 'leave', id });
   assert.equal(leave(0, unit(g, 0, 'tank').id), 'invalid');

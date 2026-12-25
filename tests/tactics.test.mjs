@@ -83,19 +83,19 @@ test('a fresh hit triggers a safe retreat, chip damage and a ready kill do not',
 test('a retreat cannot be cancelled by the push clock and repeated hits delay re-entry', () => {
   const decide = start([guard]);
   const wounded = { ...guard, hp: 19 };
-  const [exit] = decide(view(240, [wounded], [enemy]));
+  const [exit] = decide(view(650, [wounded], [enemy]));
   assert.equal(exit.intent, 'withdraw');
   const moving = { ...wounded, order: 'move', x: guard.x - 1, gx: exit.x, gy: exit.y };
-  assert.deepEqual(decide(view(250, [moving], [enemy])), []);
+  assert.deepEqual(decide(view(660, [moving], [enemy])), []);
   const safe = { ...wounded, x: exit.x, y: exit.y };
-  assert.deepEqual(decide(view(260, [safe])), []);
-  assert.equal(decide(view(270, [safe]))[0].op, 'push');
+  assert.deepEqual(decide(view(670, [safe])), []);
+  assert.equal(decide(view(680, [safe]))[0].op, 'push');
   const hit = { ...safe, hp: 11 };
-  const [again] = decide(view(280, [hit], [{ ...enemy, x: safe.x + 3 }]));
+  const [again] = decide(view(690, [hit], [{ ...enemy, x: safe.x + 3 }]));
   assert.equal(again.intent, 'withdraw');
   const sheltered = { ...hit, x: again.x, y: again.y };
-  for (let tick = 290; tick < 330; tick += 10) assert.deepEqual(decide(view(tick, [sheltered])), []);
-  assert.equal(decide(view(330, [sheltered]))[0].op, 'push');
+  for (let tick = 700; tick < 740; tick += 10) assert.deepEqual(decide(view(tick, [sheltered])), []);
+  assert.equal(decide(view(740, [sheltered]))[0].op, 'push');
 });
 
 test('a pursuit that catches up to a retreating unit prompts a safer second leg without another hit', () => {
@@ -155,7 +155,13 @@ test('movement respects terrain, disabled hulls and reserved destinations', () =
   const [exit] = start([guard], { map: behind })(view(10, [hit], [{ ...enemy, x: 24.5 }]));
   assert.equal(exit.intent, 'withdraw');
   assert(board.clear(guard, exit, radius(guard)));
-  assert.equal(exit.x, guard.x);
+  // The smaller footprint can cut diagonally past the corner. Check the
+  // actual swept square at the ore face, including between the endpoints.
+  for (let i = 0; i <= 20; i++) {
+    const x = guard.x + ((exit.x - guard.x) * i) / 20,
+      y = guard.y + ((exit.y - guard.y) * i) / 20;
+    assert(Math.max(Math.abs(19 - x), Math.abs(10 - y)) >= 0.5 + radius(guard));
+  }
   assert(dist(exit, { x: 24.5, y: 10 }) > 5.5);
 });
 
@@ -206,7 +212,12 @@ test('the last miner is replaced before spending passive income on more guards w
 });
 
 test('an intact infantry screen saves up for lost armour unless the base is under attack', () => {
-  const force = [guard, unit(5, 'truck', 5, 9, { order: 'mine' }), unit(6, 'truck', 4, 9, { order: 'mine' })];
+  const force = [
+    guard,
+    unit(5, 'truck', 5, 9, { order: 'mine' }),
+    unit(6, 'truck', 4, 9, { order: 'mine' }),
+    unit(7, 'truck', 7, 10, { order: 'mine' }),
+  ];
   const decide = start(force);
   assert.deepEqual(decide(view(10, force, [], { materials: 45, precision: 5 })), []);
   const buy = (orders) => orders.find((a) => a.op === 'train')?.kind;

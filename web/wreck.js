@@ -78,14 +78,14 @@ export function wreck(actor, now, height, burst, land) {
   const { kind } = motion.u;
   const tank = kind === 'tank',
     drone = kind === 'drone',
-    squad = kind === 'guard';
+    infantry = kind === 'guard';
   const building = ['hq', 'factory'].includes(kind);
   const incoming = motion.hit?.angle ?? body.rotation.y;
   const side = Math.sin(incoming - body.rotation.y) > 0 ? -1 : 1;
   const base = root.position.clone(),
     rest = body.rotation.clone(),
     start = body.position.clone();
-  const duration = building ? 2.44 : squad ? 1.81 : tank ? 4.3 : 2.86;
+  const duration = building ? 2.44 : infantry ? 1.81 : tank ? 4.3 : 2.86;
   actor.wear ??= weathering(body);
   actor.pulse?.dispose();
   actor.pulse = null;
@@ -102,8 +102,16 @@ export function wreck(actor, now, height, burst, land) {
     const loose = building
       ? [b.vault1, b.crest, b.pier1, b.hoist, b.vault2]
       : [
-          b.recoil || b.aperture || b.cutters || b.turntable || b.crest || b.ear1,
-          b.hip1 || b.tendril2 || b['bogie11'],
+          b.valve1 ||
+            b.coil ||
+            b.spire ||
+            b.recoil ||
+            b.aperture ||
+            b.cutters ||
+            b.turntable ||
+            b.crest ||
+            b.ear1,
+          b['valve-1'] || b.hip1 || b.tendril2 || b['bogie11'],
         ];
     let index = 0;
     for (const piece of loose.filter(Boolean)) {
@@ -151,9 +159,8 @@ export function wreck(actor, now, height, burst, land) {
         -11.5 * loose,
       );
     separate(pivot, new T.Vector3(0, 0.064, 0.025), incoming - 0.31 * loose, 1.86, 2.64, 4.73 * loose);
-  } else if (squad && rig) {
-    for (const [i, bones] of rig.soldiers.entries())
-      parts.push(fall(body.children[i], bones, i === 1 ? -side : side, i * 0.068));
+  } else if (infantry && rig) {
+    parts.push(fall(body, rig.soldiers[0], side, 0));
   }
   const bursts = [];
   if (building) {
@@ -167,7 +174,7 @@ export function wreck(actor, now, height, burst, land) {
       [1.16, 0.17, roof * 0.38, 0.44, 1.6],
     );
   } else if (!drone) {
-    bursts.push([0, 0, squad ? 0.24 : 0.41, 0, squad ? 0.23 : tank ? 1.02 : 0.72]);
+    bursts.push([0, 0, infantry ? 0.24 : 0.41, 0, infantry ? 0.23 : tank ? 1.02 : 0.72]);
     if (tank) bursts.push([0.31, Math.sin(incoming) * 0.35, 0.32, Math.cos(incoming) * 0.35, 0.52]);
   }
   let grounded = false,
@@ -198,12 +205,12 @@ export function wreck(actor, now, height, burst, land) {
           grounded = true;
           burst(root.position.clone(), 0.76, time);
         }
-      } else if (!squad || !rig) {
+      } else if (!infantry || !rig) {
         const shock = Math.sin(age * 15) * Math.exp(-age * 5.53);
         body.position.y =
-          start.y - (squad ? 0.17 : tank ? 0.027 : 0.086) * settle + (tank ? 0.095 * shock : 0);
+          start.y - (infantry ? 0.17 : tank ? 0.027 : 0.086) * settle + (tank ? 0.095 * shock : 0);
         body.rotation.x =
-          rest.x + (squad ? 1.43 : tank ? 0.066 * Math.cos(incoming - rest.y) : -0.115) * settle;
+          rest.x + (infantry ? 1.43 : tank ? 0.066 * Math.cos(incoming - rest.y) : -0.115) * settle;
         body.rotation.z = rest.z + side * ((tank ? 0.081 : 0.35) * settle + 0.13 * shock);
       }
       for (const animate of parts) animate(age);
@@ -219,7 +226,7 @@ export function wreck(actor, now, height, burst, land) {
         });
         noShadow = true;
       }
-      actor.wear.update(actor.marks, time, squad ? 0.67 : 1.15, squad ? 0.51 : 1, fade);
+      actor.wear.update(actor.marks, time, infantry ? 0.67 : 1.15, infantry ? 0.51 : 1, fade);
       return age < duration;
     },
   };

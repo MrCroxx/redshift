@@ -32,18 +32,18 @@ export const specialty = {
   array: { observer: 'fan', fighter: 'lance', post: 'beacon', support: 'prism' },
 };
 export const radius = {
-  truck: 0.56,
-  guard: 0.405,
-  tank: 0.68,
-  drone: 0.68,
-  listener: 0.46,
-  flak: 0.61,
-  augur: 0.46,
-  bulwark: 0.73,
-  fan: 0.61,
-  lance: 0.61,
-  warden: 0.56,
-  pilot: 0.275,
+  truck: 0.51,
+  guard: 0.33,
+  tank: 0.55,
+  drone: 0.55,
+  listener: 0.38,
+  flak: 0.505,
+  augur: 0.38,
+  bulwark: 0.6,
+  fan: 0.505,
+  lance: 0.505,
+  warden: 0.51,
+  pilot: 0.23,
 };
 export const mobile = (k) => Object.hasOwn(radius, k);
 export const fighter = (k) => ['guard', 'tank', 'flak', 'bulwark', 'lance', 'warden'].includes(k);

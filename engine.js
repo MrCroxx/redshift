@@ -4,11 +4,14 @@ import { config, kinds, readCatalog, factions } from './roster.js';
 export { kinds };
 // Both spectators and the headless arena use this ABI. Only observe() crosses
 // the boundary to an agent. Positions are measured in tiles, time in ticks.
-export const W = 48,
-  H = 30,
+export const W = 60,
+  H = 38,
   HZ = 10,
   LIMIT = 6000,
   INTERVAL = 10;
+
+export const base = [7, 21];
+export const bases = [base, [W - 1 - base[0], H - 1 - base[1]]];
 
 export const ops = [
   'idle',
@@ -97,12 +100,12 @@ export function engine(bytes, options) {
   const terrain = setup ? { ...propagation(land, W), clear } : null;
   // The output region belongs to the next WASM call. Copy it only when a
   // spectator keeps a compressed frame beyond this turn of the simulation.
-  const stride = 45;
+  const stride = 46;
   function packet() {
     const ptr = w.view(),
       mem = w.memory.buffer;
     const head = new Float32Array(mem, ptr, 11);
-    return new Float32Array(mem, ptr, 11 + stride * head[6] + 6 * head[7] + 4 * head[10]);
+    return new Float32Array(mem, ptr, 11 + stride * head[6] + 9 * head[7] + 4 * head[10]);
   }
   function state(a = packet()) {
     const [tick, result, m0, p0, m1, p1, n, s, k0, k1, count] = a;
@@ -157,6 +160,7 @@ export function engine(bytes, options) {
         vacant,
         boarded,
         boarding,
+        resin,
       ] = a.subarray(i, i + stride);
       units.push({
         id,
@@ -189,6 +193,7 @@ export function engine(bytes, options) {
         gx,
         gy,
         cd,
+        resin,
         build,
         left,
         cargo,
@@ -206,9 +211,9 @@ export function engine(bytes, options) {
         queue: [q1, q2, q3, q4, q5].filter(Boolean).map((v) => kinds[v]),
       });
     }
-    for (let j = 0; j < s; j++, i += 6) {
-      const [x, y, bx, by, k, team] = a.subarray(i, i + 6);
-      shots.push({ x, y, bx, by, k, team });
+    for (let j = 0; j < s; j++, i += 9) {
+      const [x, y, bx, by, k, team, source, target, salvo] = a.subarray(i, i + 9);
+      shots.push({ x, y, bx, by, k, team, source, target, salvo, faction: sides[team] });
     }
     for (let j = 0; j < count; j++, i += 4) {
       const [x, y, remaining, capacity] = a.subarray(i, i + 4);
@@ -347,10 +352,7 @@ export function engine(bytes, options) {
               width: W,
               height: H,
               terrain: Array.from(land),
-              bases: [
-                [6, 17],
-                [41, 12],
-              ],
+              bases: bases.map((p) => p.slice()),
             },
             costs: costs[team],
             mining,
@@ -434,6 +436,7 @@ export function engine(bytes, options) {
   return {
     setup,
     catalog,
+    mining,
     capacity: w.capacity(),
     clear,
     terrain,

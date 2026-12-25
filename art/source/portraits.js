@@ -55,8 +55,11 @@ window.bake = async () => {
       tmp.makeEmpty();
       const position = obj.geometry.attributes.position;
       const p = new T.Vector3();
-      for (let v = 0; v < position.count; v++)
-        tmp.expandByPoint(obj.getVertexPosition(v, p).applyMatrix4(obj.matrixWorld));
+      // Rigid pieces share vertex arrays. Fit the indices actually drawn
+      // by this piece, not every other part transformed around its hinge.
+      const index = obj.geometry.index;
+      for (let v = 0; v < (index ?? position).count; v++)
+        tmp.expandByPoint(obj.getVertexPosition(index ? index.getX(v) : v, p).applyMatrix4(obj.matrixWorld));
       box.union(tmp);
     });
     const center = box.getCenter(new T.Vector3()),

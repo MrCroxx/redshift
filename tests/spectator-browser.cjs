@@ -108,16 +108,16 @@ async function test(dir) {
       await $('.job').count(),
       tape.stats().teams.reduce((n, t) => n + t.jobs.length, 0),
     );
-    assert.equal(await $('.job[data-unit="3"] .eta').textContent(), '6.6s');
-    assert.equal(await $('.job[data-unit="3"] .meter i').evaluate((el) => el.style.width), '27%');
+    assert.equal(await $('.job[data-unit="9"] .eta').textContent(), '9.6s');
+    assert.equal(await $('.job[data-unit="9"] .meter i').evaluate((el) => el.style.width), '20%');
     assert.match(
       await $('.job .portrait')
         .first()
         .evaluate((e) => getComputedStyle(e).backgroundImage.slice(0, 23)),
       /data:image\/webp/,
     );
-    await click('.job[data-unit="3"]');
-    assert.match(await text('#choice'), /装配车间.*#3/s);
+    await click('.job[data-unit="9"]');
+    assert.match(await text('#choice'), /装配车间.*#9/s);
     await click('#inspect-art');
     assert.equal(await text('#model-title'), '装配车间');
     await key('Escape');
@@ -130,15 +130,15 @@ async function test(dir) {
     assert(await $('#choice').isHidden());
     await key('Escape');
     assert(await $('#auto.on').isVisible());
-    // Click the same ore bed (30,4) from the fixed overview in both
+    // Click the same ore bed (40,4) from the fixed overview in both
     // perspectives. Only the real-time observer has its remaining amount.
     await click('#wide');
     for (const pov of [-1, 0]) {
       if (pov === 0) await key('z');
-      await page.mouse.click(803, 182);
+      await page.mouse.click(845, 163);
       await draw();
       assert.match(await text('#choice'), /天然矿脉/);
-      assert.equal(await text('#choice .numbers'), pov === -1 ? '144 / 144' : '? / 144');
+      assert.equal(await text('#choice .numbers'), pov === -1 ? '240 / 240' : '? / 240');
     }
     await key('x');
     await click('#auto');
@@ -182,18 +182,33 @@ async function test(dir) {
     await click('#auto');
     await key('2');
     assert.match(await text('#rail0'), /编制占用/);
-    await click('#rail0 [data-cycle="tank"]');
-    const before = await text('#choice b');
-    assert.equal(before.trim(), '直射车');
+    await seek(720);
+    await click('#rail0 [data-cycle="guard"]');
+    assert.equal((await text('#choice b')).trim(), '警戒兵');
     const first = await text('#choice .traits .row:first-child small');
-    await click('#rail0 [data-cycle="tank"]');
+    await click('#rail0 [data-cycle="guard"]');
     assert.notEqual(await text('#choice .traits .row:first-child small'), first);
+    await click('#rail0 [data-cycle="flak"]');
+    assert.match(await text('#choice .talents'), /轮射.*防空/);
+    assert.match(await text('#choice .parameters'), /装甲.*伤害.*射程/);
+    assert.match(await text('#unit-live'), /就绪|装填/);
+    await click('#skill-info');
+    assert.equal(await $('#skill-info').getAttribute('aria-expanded'), 'true');
+    assert(await $('#unit-skills').isVisible());
+    await click('#fire-zone');
+    assert.equal(await $('#fire-zone').getAttribute('aria-pressed'), 'true');
+    await key('r');
+    assert.equal(await $('#fire-zone').getAttribute('aria-pressed'), 'false');
+    assert.equal(await $('#solo').getAttribute('aria-pressed'), 'true');
+    await click('#rail0 [data-cycle="tank"]');
+    assert.equal(await $('#solo').getAttribute('aria-pressed'), 'false');
+    assert.equal((await text('#choice b')).trim(), '直射车');
     await page.waitForTimeout(760);
     await click('#deselect');
     await page.mouse.dblclick(640, 400);
     await page.waitForSelector('#follow.on');
     await click('#pause');
-    await page.waitForFunction(() => +document.querySelector('#progress').value > 315);
+    await page.waitForFunction(() => +document.querySelector('#progress').value > 725);
     await pause();
     assert.match(await text('#choice'), /直射车/);
     console.log(
@@ -255,6 +270,8 @@ async function test(dir) {
     await draw();
     assert(await $('#solo').isHidden());
     assert.match(await text('#choice'), /仅目视/);
+    assert(await $('#fire-zone').isHidden());
+    assert.doesNotMatch(await text('#choice .more-info'), /待产|货舱|装填中/);
     await key('f');
     await seek(80);
     assert(await $('#choice').isHidden());

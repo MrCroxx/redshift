@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) const CAPACITY: i32 = 144;
-pub(super) const PAYLOAD: i32 = 12;
+pub(super) const CAPACITY: i32 = 240;
+pub(super) const PAYLOAD: i32 = 20;
 pub(super) const CUT: u32 = 30;
 pub(super) const DISCHARGE: u32 = 6;
 const TURN: f32 = 0.32; // radians per tick, independent wheel motors
@@ -362,13 +362,16 @@ mod tests {
                 if u.cargo > 0 && (u.face - prev.face).abs() > 0.1 {
                     turning += 1;
                 }
-                if u.team == 0 && (12.5..12.9).contains(&u.p.1) {
+                if u.team == 0 && u.goal.0 != HOME.0 && (16.21..16.53).contains(&u.p.1) {
                     let lane = if u.cargo > 0 {
                         &mut inbound
                     } else {
                         &mut outbound
                     };
-                    lane[u.id as usize - 3] = u.p.0;
+                    let side = usize::from(u.goal.0 > HOME.0);
+                    if lane[side] == 0. {
+                        lane[side] = u.p.0;
+                    }
                 }
             }
         }
@@ -379,7 +382,7 @@ mod tests {
             );
         }
         assert!(turning > 12);
-        assert_eq!(g.mats, [215 + 26 + 2 * PAYLOAD; 2]);
+        assert_eq!(g.mats, [215 + 26 + 3 * PAYLOAD; 2]);
     }
 
     #[test]
@@ -387,7 +390,8 @@ mod tests {
         let mut g = Game::new();
         let start = g.mats[0];
         g.ore.remaining[0] = 5;
-        let id = g.units[2].id;
+        assert_eq!(g.order(0, 3, 4, HOME, 0), 0);
+        let id = g.units[1].id;
         let other = g.units[3].id;
         assert_eq!(g.order(0, other, HARVEST, SEAMS[0], 1), 13);
         assert_eq!(g.order(0, id, HARVEST, HOME, 1), 3);
@@ -395,7 +399,7 @@ mod tests {
         let mut loaded = false;
         for _ in 0..120 {
             g.step();
-            let truck = &g.units[2];
+            let truck = &g.units[1];
             if truck.cargo > 0 {
                 assert_eq!(truck.cargo, 5);
                 assert_eq!(g.ore.remaining[0], 0);
@@ -409,9 +413,9 @@ mod tests {
         assert!(loaded);
         assert_eq!(g.mats[0], start + (g.tick / 5) as i32 + 5);
         g.step();
-        assert_ne!(g.units[2].goal, SEAMS[0]);
+        assert_ne!(g.units[1].goal, SEAMS[0]);
         assert_eq!(g.order(0, id, HARVEST, SEAMS[3], 1), 0);
-        assert_eq!(g.units[2].goal, SEAMS[3]);
+        assert_eq!(g.units[1].goal, SEAMS[3]);
         for _ in 0..200 {
             g.step();
         }
@@ -422,9 +426,10 @@ mod tests {
     #[test]
     fn six_miners_find_distinct_rocks_and_get_past_a_parked_tank() {
         let mut g = Game::new();
+        g.spawn(0, TANK, (5.3, 18.4), false);
         let mut delivered = std::collections::BTreeSet::new();
         for tick in 0..900 {
-            if tick < 280 && tick % 70 == 0 {
+            if tick < 210 && tick % 70 == 0 {
                 assert_eq!(g.order(0, 1, 5, HOME, TRUCK as u32), 0);
             }
             let before = g.units.clone();
@@ -451,22 +456,24 @@ mod tests {
     fn parked_truck_blocks_one_face_but_not_the_entire_rock() {
         let mut g = Game::new();
         let seam = SEAMS[0];
-        let initial = g.units[2].bay.unwrap();
+        g.order(0, 3, 4, HOME, 0);
+        let initial = g.units[1].bay.unwrap();
         g.order(0, 4, 4, HOME, 0);
         g.units[3].p = initial;
+        g.see();
         g.step();
-        assert_ne!(g.units[2].bay, Some(initial));
+        assert_ne!(g.units[1].bay, Some(initial));
         let mut cut = false;
         for _ in 0..180 {
             g.step();
-            if g.units[2].cargo > 0 {
-                assert_eq!(g.units[2].goal, seam);
+            if g.units[1].cargo > 0 {
+                assert_eq!(g.units[1].goal, seam);
                 cut = true;
             } else if cut {
                 break;
             }
         }
-        assert!(cut && !g.units[2].loaded());
+        assert!(cut && !g.units[1].loaded());
         assert_eq!(g.mats[0], 215 + PAYLOAD + (g.tick / 5) as i32);
     }
 
@@ -475,13 +482,16 @@ mod tests {
         for cancel in [false, true] {
             let mut g = Game::new();
             g.order(0, 4, 4, HOME, 0);
+            g.order(0, 2, 4, HOME, 0);
+            let dead = g.units.len();
+            g.spawn(0, TANK, (11., 20.), false);
             for _ in 0..50 {
                 g.step();
             }
             assert_eq!(g.units[2].cargo, PAYLOAD);
-            g.units[7].down = true;
-            g.units[7].saved = true;
-            let id = g.units[7].id;
+            g.units[dead].down = true;
+            g.units[dead].saved = true;
+            let id = g.units[dead].id;
             assert_eq!(g.order(0, 3, REPAIR, HOME, id), 0);
             assert!(g.units[2].kit);
             assert_eq!(g.units[2].cargo, PAYLOAD);
@@ -496,7 +506,7 @@ mod tests {
             }
             assert_eq!(g.units[2].cargo, 0);
             assert!(!g.units[2].kit);
-            assert_eq!(g.units[7].down, cancel);
+            assert_eq!(g.units[dead].down, cancel);
             assert_eq!(
                 g.mats[0],
                 215 + (g.tick / 5) as i32 + PAYLOAD - if cancel { 0 } else { KIT_PRICE }

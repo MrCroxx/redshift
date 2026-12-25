@@ -1,3 +1,4 @@
+import { muster } from './muster.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -49,7 +50,9 @@ test('quiet movement suppresses passive contacts while an active sweep still see
 });
 test('scan and mimic share a cooldown, silent troops cannot fire or deploy, reset clears sensors', () => {
   const g = engine(bytes),
-    obs = g.observe(0, g.state());
+    start = g.observe(0, g.state());
+  muster(g, ['tank', 'drone']);
+  const obs = g.observe(0, g.state());
   const d = obs.own.find((u) => u.kind === 'drone'),
     tank = obs.own.find((u) => u.kind === 'tank');
   assert.equal(g.apply(0, { op: 'scan', id: d.id }), 'ok');
@@ -61,12 +64,13 @@ test('scan and mimic share a cooldown, silent troops cannot fire or deploy, rese
   for (let i = 0; i < 120; i++) g.step();
   assert.equal(g.apply(0, { op: 'mimic', id: d.id }), 'ok');
   g.reset();
-  assert.deepEqual(g.observe(0, g.state()), obs);
+  assert.deepEqual(g.observe(0, g.state()), start);
 });
 test('spectator and agent agree at the three bookmarked decisions, without hidden shots or units', () => {
   const g = engine(bytes);
   const controllers = [createPolicy('foundry'), createPolicy('vanguard')];
-  for (let i = 0; i <= 110; i++) {
+  const marks = [];
+  for (let i = 0; i <= 600 && marks.length < 3; i++) {
     if (i % 10 === 0) {
       const f = g.state(),
         views = [0, 1].map((t) => g.observe(t, f)),
@@ -77,30 +81,36 @@ test('spectator and agent agree at the three bookmarked decisions, without hidde
         a.enemies.map((u) => u.id),
       );
       assert.deepEqual(shown.shots, []);
-      if (i === 80) {
-        assert.equal(a.contacts[0].quality, 'presence');
+      const fresh = a.contacts.filter((c) => c.at === a.tick);
+      if (!marks.length && fresh.length) {
+        assert.equal(fresh[0].channel, 'ground');
+        assert.equal(fresh[0].quality, 'presence');
         assert.equal(a.enemies.length, 0);
-      } else if (i === 90) {
-        assert.deepEqual(
-          a.contacts.map((c) => c.band),
-          ['air', 'vehicle'],
-        );
+        assert(b.own.some((u) => u.mimic));
+        marks.push(i);
+      } else if (marks.length === 1 && fresh.some((c) => c.channel === 'scan')) {
         assert.equal(b.contacts[0].channel, 'emission');
         assert.equal(a.enemies.length, 0);
+        assert.deepEqual(
+          fresh.map((c) => c.band),
+          ['mixed'],
+        );
         assert.equal(
           g.apply(0, {
             op: 'focus',
             id: a.own.find((u) => u.kind === 'guard').id,
-            target: b.own.find((u) => u.kind === 'tank').id,
+            target: b.own.find((u) => u.kind === 'guard').id,
           }),
           'invalid',
         );
-      } else if (i === 110) {
+        marks.push(i);
+      } else if (marks.length === 2 && a.enemies.length) {
         assert.deepEqual(
           a.enemies.map((u) => u.kind),
-          ['tank', 'tank'],
+          ['guard'],
         );
-        assert.equal(b.own.filter((u) => u.silent).length, 2);
+        assert(!a.enemies.some((u) => u.kind === 'drone'));
+        marks.push(i);
       }
       g.resolve(
         f,
@@ -109,4 +119,7 @@ test('spectator and agent agree at the three bookmarked decisions, without hidde
     }
     g.step();
   }
+  assert.equal(marks.length, 3);
+  assert.equal(marks[1] - marks[0], 10);
+  assert(marks[2] > marks[1]);
 });

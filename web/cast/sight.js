@@ -15,12 +15,27 @@ export function sightTiles(game, u) {
   return pixels;
 }
 
+// Tile centres in the current firing envelope, independent of fog. No
+// target queries. The siege dead zone and cliffs are both visible.
+export function fireTiles(game, u, reach) {
+  const pixels = new Uint8Array(W * H);
+  if (!reach) return pixels;
+  const r = Math.ceil(reach);
+  for (let y = Math.max(0, Math.round(u.y) - r); y <= Math.min(H - 1, Math.round(u.y) + r); y++)
+    for (let x = Math.max(0, Math.round(u.x) - r); x <= Math.min(W - 1, Math.round(u.x) + r); x++) {
+      const d = Math.hypot(x - u.x, y - u.y);
+      if (d > reach || (u.siege ? d < 2.5 : !game.clear(u, { x, y }))) continue;
+      pixels[y * W + x] = 255;
+    }
+  return pixels;
+}
+
 // Share the displaced terrain mesh so the outline bends over a ridge and
 // disappears behind vehicles, structures and rocks at grazing angles.
 export function sightLayer(scene, ground) {
   const mask = new T.DataTexture(new Uint8Array(W * H), W, H, T.RedFormat);
   const material = new T.ShaderMaterial({
-    uniforms: { mask: { value: mask }, size: { value: new T.Vector2(W, H) } },
+    uniforms: { fire: { value: false }, mask: { value: mask }, size: { value: new T.Vector2(W, H) } },
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -32,6 +47,7 @@ export function sightLayer(scene, ground) {
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader: `uniform sampler2D mask;
+      uniform bool fire;
       uniform vec2 size;
       varying vec2 cell;
       float spot(vec2 p){
@@ -48,15 +64,16 @@ export function sightLayer(scene, ground) {
         vec2 difference=abs(borders-here)*(1.-smoothstep(.15,1.8,gap));
         float line=max(difference.x,difference.y);
         float grid=1.-smoothstep(0.,1.,min(gap.x,gap.y));
-        vec3 tint=mix(vec3(.005,.016,.028),vec3(.02,.47,.35),here);
-        gl_FragColor=vec4(mix(tint,vec3(.28,1.,.83),line),.16+here*(grid*.14-.05)+line*.68);
+        vec3 tint=mix(vec3(.005,.016,.028),fire?vec3(.68,.29,.042):vec3(.02,.47,.35),here);
+        gl_FragColor=vec4(mix(tint,fire?vec3(1.,.73,.23):vec3(.28,1.,.83),line),.16+here*(grid*.14-.05)+line*.68);
         #include <colorspace_fragment>
       }`,
   });
   const overlay = new T.Mesh(ground, material);
   overlay.visible = false;
   scene.add(overlay);
-  return (pixels) => {
+  return (pixels, lens) => {
+    material.uniforms.fire.value = lens === 'fire';
     overlay.visible = !!pixels;
     if (pixels && pixels !== mask.image.data) {
       mask.image.data = pixels;

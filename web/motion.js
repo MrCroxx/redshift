@@ -94,12 +94,7 @@ export function mechanism(body) {
     mast: part('mast'),
     boom: part('boom'),
     wand: part('wand'),
-    soldiers:
-      body.name === 'Squad' || body.isSkinnedMesh
-        ? (body.isSkinnedMesh ? [body] : body.children.filter((m) => m.isSkinnedMesh)).map((m) =>
-            Object.fromEntries(m.skeleton.bones.map((b) => [b.name, b])),
-          )
-        : null,
+    soldiers: body.isSkinnedMesh ? [Object.fromEntries(body.skeleton.bones.map((b) => [b.name, b]))] : null,
   };
 }
 export function machinery(parts, t) {
@@ -204,6 +199,19 @@ export function vehicles(
   }
 }
 
+// Solve a barrel whose aperture can sit off the mount's centre axis.
+// Both the target and the offset are in the joint's parent frame at rest.
+// Dressing the mount with a lookAt would only line up its centre tube.
+export function aimSocket(joint, world, socket, weight) {
+  const dir = joint.parent.worldToLocal(world).sub(joint.position);
+  const flat = Math.max(0.001, Math.hypot(dir.x, dir.z));
+  const parallax = Math.asin(clamp(socket.x / flat, -1, 1));
+  const yaw = Math.atan2(dir.x, dir.z) - parallax;
+  const forward = Math.max(0.001, flat * Math.cos(parallax));
+  const pitch = Math.asin(clamp(socket.y / Math.hypot(dir.y, forward), -1, 1)) - Math.atan2(dir.y, forward);
+  const r = joint.rotation;
+  r.set(mix(r.x, pitch, weight), r.y + arc(yaw - r.y) * weight, r.z, 'YXZ');
+}
 // Keep the firing axis stable while the suspension pitches and banks.
 // Ease only the parallax correction into the servo's yaw curve. Blending
 // toward the full target angle a second time makes the turret snap early.
@@ -219,7 +227,9 @@ export function aimTurret(turret, hull, pose, contact) {
     yaw += arc(Math.atan2(local.x, local.z) - Math.atan2(direction.x, direction.z)) * weight;
     const elevation = Math.atan2(local.y, Math.hypot(local.x, local.z));
     const offset = Math.asin(clamp((aperture[1] - pivot[1]) / local.length(), -1, 1));
-    pitch = mix(pitch, clamp(offset - elevation, lock.k === 8 ? -1.49 : -0.32, 0.34), weight);
+    // The hull can already be pitched by a steep ramp. Leave enough
+    // depression and elevation for a level shot across the slope.
+    pitch = mix(pitch, clamp(offset - elevation, lock.k === 8 ? -1.49 : -0.54, 0.48), weight);
   }
   const sag = down * (1 - weight);
   const side = pose.failure?.jaw ?? 1;

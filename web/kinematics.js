@@ -1,4 +1,4 @@
-import { HZ } from '../engine.js';
+import { HZ, W, H } from '../engine.js';
 
 export const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 export function ease(v) {
@@ -9,7 +9,7 @@ export const mix = (a, b, t) => a + (b - a) * t;
 export const arc = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // Same tile-space disks as radius() in src/lib.rs. Air and ground
 // movements use separate collision planes.
-import { radius } from '../roster.js';
+import { radius, large } from '../roster.js';
 const yaw = (angle) => Math.PI / 2 - angle;
 const bearing = (shot) => Math.atan2(shot.bx - shot.x, shot.by - shot.y);
 const hold = (angle) => ({ end: angle, speed: 0 });
@@ -26,7 +26,10 @@ function steer(last, goal, rate, limit, remaining, locked) {
   const target = locked ? last.target : start + arc(goal - start);
   const error = target - start;
   let end, speed;
-  if (remaining > 1 && (locked ? last.cruise : Math.abs(error) > 0.37 * remaining)) {
+  // At mid-traverse the Hermite velocity is 1.5 * displacement / time
+  // minus a quarter of the incoming velocity. Braking against a previous
+  // turn can exceed the speed limit even when the new target is nearby.
+  if (remaining > 1 && (locked ? last.cruise : Math.abs((1.5 * error) / remaining - initial * 0.25) > 0.55)) {
     // A long traverse needs a cruise phase. Reserve one tick for spinning
     // up and one for braking, integrating the initial velocity exactly.
     speed = locked ? last.cruise : (error - 0.5 * initial) / (remaining - 1);
@@ -296,20 +299,51 @@ export function sampleMotion(m, ratio, tail = 0) {
   };
 }
 
-// Both ends of a step are collision checked by the simulator. Between
-// them two independently eased paths can graze one another. Correct the
-// sampled poses only, keeping stopped units and all shot sockets fixed.
-export function sampleFormation(actors, ratio, tail = 0) {
+// A smoothed corner can cut a footprint that neither simulation endpoint
+// touches. Resolve against the squares in the presented view only. This
+// constraint also applies after two passing movers push one another apart.
+function outside(p, x, y, span) {
+  const dx = p.x - x,
+    dz = p.z - y;
+  if (Math.abs(dx) >= span || Math.abs(dz) >= span) return false;
+  if (Math.abs(dx) > Math.abs(dz)) p.x = x + Math.sign(dx) * span;
+  else p.z = y + (Math.sign(dz) || 1) * span;
+  return true;
+}
+
+function constrain(a, buildings, land) {
+  if (a.air) return false;
+  const { pose: p, r } = a;
+  let changed = false;
+  for (const v of buildings) if (outside(p, v.x, v.y, (large(v) ? 1.5 : 0.5) + r)) changed = true;
+  if (land) {
+    const x0 = Math.max(0, Math.round(p.x - r)),
+      x1 = Math.min(W - 1, Math.round(p.x + r));
+    const z0 = Math.max(0, Math.round(p.z - r)),
+      z1 = Math.min(H - 1, Math.round(p.z + r));
+    for (let z = z0; z <= z1; z++)
+      for (let x = x0; x <= x1; x++) {
+        const cell = land[x + z * W];
+        if ((cell === 1 || cell === 3) && outside(p, x, z, 0.5 + r)) changed = true;
+      }
+  }
+  return changed;
+}
+
+export function sampleFormation(actors, ratio, tail = 0, land) {
   const samples = new Map(),
-    mobile = [];
+    mobile = [],
+    buildings = [];
   for (const { motion } of actors) {
-    const { u, travel, restricted } = motion;
+    const { u, travel } = motion;
     const pose = sampleMotion(motion, ratio, tail);
     samples.set(u.id, pose);
     const r = radius[u.kind];
-    if (r && !restricted && ratio > 0 && ratio < 1) mobile.push({ pose, r, travel, air: u.kind === 'drone' });
+    if (r) mobile.push({ pose, r, travel, air: u.kind === 'drone' });
+    else buildings.push(u);
   }
-  for (let pass = 0; pass < 3; pass++) {
+  for (const a of mobile) if (a.travel) constrain(a, buildings, land);
+  for (let pass = 0; pass < 10; pass++) {
     let corrected = false;
     for (let i = 1; i < mobile.length; i++)
       for (let j = 0; j < i; j++) {
@@ -320,12 +354,14 @@ export function sampleFormation(actors, ratio, tail = 0) {
           z = a.pose.z - b.pose.z,
           min = a.r + b.r;
         const d2 = x * x + z * z;
-        if (d2 >= min * min || d2 === 0) continue;
+        if (d2 >= min * min - 1e-7 || d2 === 0) continue;
         const push = (min / Math.sqrt(d2) - 1) / (a.travel + b.travel);
         a.pose.x += x * push * a.travel;
         a.pose.z += z * push * a.travel;
         b.pose.x -= x * push * b.travel;
         b.pose.z -= z * push * b.travel;
+        if (a.travel) constrain(a, buildings, land);
+        if (b.travel) constrain(b, buildings, land);
         corrected = true;
       }
     if (!corrected) break;

@@ -1,22 +1,23 @@
-import { nearestHit } from './picking.js';
+import { flightHeight } from './footprint.js';
+import { models } from './actors.js';
+import { nearestHit, preparePicking } from './picking.js';
 import { quality as renderQuality } from './quality.js';
 import { sightLayer } from './cast/sight.js';
 import { selectionRing } from './cast/ring.js';
-import { special, buildBody, joints } from './expedition/rig.js';
+import { special } from './expedition/rig.js';
 import { HZ, W, H } from '../engine.js';
 import { crown, ramStroke } from '../art/source/truck.js';
-import { emitter } from './pulse.js';
-import { mechanism } from './motion.js';
 import { advanceMotion, clamp, sampleFormation, sampleMotion, ease, arc } from './kinematics.js';
 import { poseActor, muzzle } from './pose.js';
-import { debris, impact, contact, strike, weldSite, barragePath } from './damage.js';
+import { ordnance } from './ordnance.js';
+import { munition } from './weapon.js';
+import { weathering, debris, impact, contact, strike, weldSite, barragePath, arcs } from './damage.js';
 import { wreck } from './wreck.js';
 import { weather } from './weather.js';
 import { plumes } from './plumes.js';
-import { atmosphere, detailed, hasDetail, squad } from './pbr.js';
+import { atmosphere, hasDetail } from './pbr.js';
 import * as T from 'three';
 import { materials, rng } from './geometry.js';
-import { model } from './models.js';
 import { terrain } from './terrain.js';
 
 const V = T.Vector3;
@@ -95,11 +96,12 @@ export function renderer(canvas, land, setup) {
     depthWrite: false,
     color: 0x090810,
   });
-  const cache = new Map(),
+  const modelsOfMatch = models(mat),
     actors = new Map(),
     barrages = new Map(),
+    inFlight = new Map(),
     embers = [];
-  const beamMesh = new T.CylinderGeometry(1, 1, 1, 5);
+  const rounds = ordnance(scene);
   // Keep the light count fixed during salvos. The strongest nearby flashes
   // illuminate the ground, other vehicles and the airborne debris.
   const bounce = [new T.PointLight(0, 0, 4.8), new T.PointLight(0, 0, 4.8)];
@@ -136,29 +138,10 @@ export function renderer(canvas, land, setup) {
     g.position.set(x, y, z);
     return g;
   }
-  function actor(u, high) {
-    const k = u.kind,
-      custom = special(u),
-      key = u.faction + k + u.team + high;
-    if (!cache.has(key))
-      cache.set(key, custom ? buildBody(u, high) : high ? detailed(k, u.team) : model(k, u.team, mat));
-    const body = !custom && high && k === 'guard' ? squad(cache.get(key)) : cache.get(key).clone(),
-      pivot = custom
-        ? body.getObjectByName('Turret') || body
-        : high
-          ? body.getObjectByName('Turret')
-          : body.children[0],
-      root = new T.Group();
-    // Arena scale aligns the load-bearing hull with the simulation disk.
-    const scale = custom
-      ? u.faction === 'shell'
-        ? { tank: 0.918, bulwark: 0.914, guard: 0.936, hq: 0.945, drone: 0.888 }[k] || 1
-        : u.faction === 'human' && k === 'listener'
-          ? 0.834
-          : 1
-      : ({ tank: 0.718, truck: 0.77, drone: 0.91, hq: 0.84, factory: 0.86 }[k] ?? 1);
-    body.scale.setScalar(scale);
-    root.add(body);
+  function actor(u, high, exhibit = false) {
+    const actor = modelsOfMatch.create(u, high, exhibit);
+    const { body, scale, root, custom, lights } = actor;
+    const k = u.kind;
     const footSize = {
       hq: 5.49,
       factory: 4.5,
@@ -173,7 +156,6 @@ export function renderer(canvas, land, setup) {
       sh.scale.setScalar((footSize ?? 1.556) * scale);
       root.add(sh);
     }
-    const lights = [];
     let spill;
     function light(...args) {
       const g = glow(...args);
@@ -217,73 +199,117 @@ export function renderer(canvas, land, setup) {
           else if (high) light(0xffb458, 0.14, s * 0.206, 0.162, 0.919);
           else light(0xffbe70, 0.34, s * 0.211, 0.29, k === 'tank' ? 0.71 : 0.632);
     }
-    // Centre the rear landing strut between the two receiving grates.
-    // The opposing base is a half-turn of the same layout.
-    const dir =
-      k === 'hq' ? u.team * Math.PI : k === 'factory' ? (u.team ? -0.45 : 0.4) : Math.PI / 2 - u.face;
-    body.rotation.y = dir;
     scene.add(root);
-    return {
-      body,
-      root,
-      pivot,
-      lights,
-      spill,
-      high,
-      custom: custom ? joints(body) : null,
-      rig: !custom && high ? mechanism(body) : null,
-      pulse: !custom && k === 'tank' ? emitter(pivot, u.team) : null,
-    };
+    actor.spill = spill;
+    return actor;
   }
-  function spark(v, size, tint, life, drift, energy = 0) {
+  // Compile the shared material variants before the simulation clock
+  // starts. Only prepare the two public rosters, independent of orders.
+  function prepare(catalog) {
+    const previews = new T.Group();
+    const coats = new Set();
+    for (const [team, faction] of (setup?.factions ?? ['human', 'human']).entries()) {
+      for (const kind of Object.keys(catalog[faction])) {
+        for (const high of [false, true]) {
+          const unit = { team, faction, kind, face: 0 };
+          const template = modelsOfMatch.prepare(unit, high);
+          previews.add(template);
+          if (high) preparePicking(template);
+          // Keep one compiled damage variant per shader family. Otherwise
+          // hitting a skinned soldier or a tank with morphing tracks for
+          // the first time stalls playback to link a new shader.
+          const family = special(unit)
+            ? 'expedition'
+            : !high
+              ? 'far'
+              : kind === 'guard' || kind === 'tank'
+                ? kind
+                : 'rigid';
+          if (!coats.has(family)) {
+            coats.add(family);
+            const primer = modelsOfMatch.create(unit, high);
+            weathering(primer.body);
+            previews.add(primer.body);
+          }
+        }
+      }
+    }
+    // A compile alone leaves the first upload of indexed buffers, skin
+    // and track morph textures on the frame where a unit first arrives.
+    // Keep the real lights, fog and output colour space, but rasterise at
+    // postage-stamp resolution under the loading screen. The simulation
+    // hasn't started and no actors, orders or positions have been read.
+    const original = gl.getViewport(new T.Vector4());
+    const lens = new T.OrthographicCamera(-5, 5, 5, -5, 0.1, 24);
+    lens.position.set(0, 1, 9);
+    scene.add(previews);
+    gl.setViewport(0, 0, 2, 2);
+    gl.render(scene, lens);
+    gl.setViewport(original);
+    previews.removeFromParent();
+    previews.clear();
+    rounds.reset();
+  }
+  // Projectiles keep their original release point. Only the live
+  // discharge and bore light follow the moving, recoiling mount.
+  function socket(shot) {
+    const actor = actors.get(shot.source);
+    return actor?.root.visible && actor.motion.shot === shot ? muzzle(actor) : null;
+  }
+  function spark(v, size, tint, life, drift, energy = 0, mount = null) {
     const g = glow(tint, size, ...v.toArray());
     scene.add(g);
-    embers.push({ g, life, origin: v.clone(), v: drift, birth, size, energy });
+    embers.push({ g, life, origin: v.clone(), v: drift, birth, size, energy, mount });
   }
-  function attack(shot, muzzle, victim) {
-    const { x, y, bx, by, k, team } = shot;
-    const big = [6, 8, 11, 13].includes(k),
-      a = new V(x, height(x, y) + (k === 0 ? 1.17 : big ? 0.63 : 0.24), y);
-    const b = contact(shot, height),
-      delta = b.clone().sub(a);
-    a.addScaledVector(delta.clone().normalize(), Math.min(delta.length() * 0.31, big ? 0.94 : 0.31));
-    if (muzzle) a.copy(muzzle);
-    const path = k === 8 ? barragePath(shot, a, b) : null;
-    if (victim) strike(victim, shot, path?.v1 ?? a, b);
-    // The contact vector is shared with the curve. Keep the exact endpoints
-    // after the trail fades for the frozen firing diagram.
-    if (path) barrages.set(shot.source + '/' + shot.tick, { tick: shot.tick, path });
-    delta.subVectors(b, a);
-    const tint = team ? 0x86d7ff : 0xffba68;
-    spark(a, big ? 1.24 : 0.52, big ? tint : 0xffb14c, 0.19, new V(), big ? 2.1 : 0);
-    spark(b, big ? 1.61 : 0.63, 0xff9e48, 0.27, new V(0, 0.24, 0), big ? 3.75 : 0.65);
-    const g = new T.Mesh(
-      path ? new T.TubeGeometry(path, 30, 0.027, 6, false) : beamMesh,
-      new T.MeshBasicMaterial({
-        color: tint,
-        transparent: true,
-        blending: T.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    if (!path) g.quaternion.setFromUnitVectors(new V(0, 1, 0), delta.clone().normalize());
-    scene.add(g);
-    embers.push({
-      g,
-      beam: true,
-      path,
-      a,
-      b,
-      birth,
-      pulse: big,
-      size: big ? 0.028 : 0.009,
-      life: path ? 0.29 : big ? 0.16 : 0.111,
-    });
-    fragments.burst(b, Math.atan2(x - bx, y - by), big ? 14 : 4, big ? 1.06 : 0.63, big ? 2 : 0);
-    if (big) {
-      particles.fire(a, path?.v1 ?? b);
-      particles.hit(b.x, b.z);
+  function launch(shot, actor) {
+    // Capture the animated joint, including suspension, traverse and the
+    // active feed. Its world position must stay fixed after the vehicle moves.
+    poseActor(actor, 0, height);
+    const a = muzzle(actor);
+    if (!a) return;
+    const { k, team } = shot;
+    const b = contact(shot, height);
+    const path = arcs(shot) ? barragePath(shot, a, b) : null;
+    inFlight.set(shot.source, { a, b, path });
+    if (k === 8) barrages.set(shot.source + '/' + shot.hitTick, { tick: shot.hitTick, path });
+    const type = munition(shot);
+    rounds.emit(shot, a, b, path, birth);
+    if (type === 'pincer') return;
+    const big = [6, 8, 13].includes(k);
+    if (shot.faction === 'shell') {
+      spark(a, big ? 0.39 : 0.18, 0xbdb554, 0.13, new V(), 0.19, shot);
+      return;
     }
+    const optical = type === 'pulse';
+    const tint = optical ? (team ? 0x9adeff : 0xff5342) : 0xffac54;
+    spark(a, big ? 0.83 : 0.35, tint, 0.113, new V(), big ? 1.66 : 0.27, shot);
+    if (!optical && (big || type === 'flak')) particles.fire(a, path?.v1 ?? b);
+  }
+  function arrive(shot, victim) {
+    const { x, y, bx, by, k, team } = shot;
+    const flight = inFlight.get(shot.source);
+    inFlight.delete(shot.source);
+    // A perspective change can put the cursor in the middle of a flight.
+    // Only the impact is then known. Never invent a second muzzle flash.
+    const b = flight?.b ?? contact(shot, height);
+    const from = flight?.path?.v1 ?? flight?.a ?? new V(x, height(x, y) + 0.42, y);
+    if (victim) strike(victim, shot, from, b);
+    const type = munition(shot),
+      big = [6, 8, 13].includes(k);
+    if (type === 'pincer') {
+      fragments.burst(b, Math.atan2(x - bx, y - by), 8, 0.52, 0);
+      particles.hit(b.x, b.z);
+      return;
+    }
+    if (shot.faction === 'shell') {
+      spark(b, big ? 0.67 : 0.24, 0xcee274, 0.315, new V(0, 0.067, 0), 0.26);
+      if (k === 8) particles.hit(b.x, b.z);
+      return;
+    }
+    const tint = type === 'pulse' ? (team ? 0x9adeff : 0xff5342) : 0xff9e48;
+    spark(b, big ? 1.16 : 0.5, tint, 0.255, new V(0, 0.24, 0), big ? 2.7 : 0.56);
+    fragments.burst(b, Math.atan2(x - bx, y - by), big ? 12 : 4, big ? 0.91 : 0.57, big ? 2 : 0);
+    if (big) particles.hit(b.x, b.z);
   }
   function rupture(origin, power, time) {
     eventTime(time);
@@ -302,7 +328,6 @@ export function renderer(canvas, land, setup) {
   function remove(e) {
     scene.remove(e.g);
     e.g.material.dispose();
-    if (e.path) e.g.geometry.dispose();
   }
   let lastShadow = -Infinity,
     shadowSpan = 0;
@@ -324,9 +349,11 @@ export function renderer(canvas, land, setup) {
     for (const a of actors.values()) removeActor(a);
     actors.clear();
     barrages.clear();
+    inFlight.clear();
     for (const w of wrecks) removeActor(w.actor);
     wrecks.clear();
     fragments.clear();
+    rounds.reset();
     particles.clear();
     random = rng(58);
     lastShadow = -Infinity;
@@ -382,12 +409,13 @@ export function renderer(canvas, land, setup) {
             impact(a.motion.u, null, shots, tick),
           );
       }
+      for (const [id, cue] of cues) {
+        if (cue.tick === tick && actors.has(id)) launch(cue, actors.get(id));
+      }
       for (const shot of shots) {
-        const a = actors.get(shot.source);
         const victim = actors.get(shot.target);
-        if (a) poseActor(a, 0, height);
         if (victim) poseActor(victim, 0, height);
-        attack(shot, a && muzzle(a), victim);
+        arrive(shot, victim);
       }
     }
     for (const [id, a] of actors) {
@@ -484,7 +512,7 @@ export function renderer(canvas, land, setup) {
       const step = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
       if (!prev || step > 0.12) {
         if (step > 0.12 && step < 3.1 && (observer === -1 || u.team === observer))
-          particles.drive(x, z, Math.atan2(z - prev.z, x - prev.x), k === 'tank', step);
+          particles.drive(x, z, Math.atan2(z - prev.z, x - prev.x), k === 'tank', step, a.scale);
         a.stamp = { x, z };
       }
     }
@@ -549,7 +577,7 @@ export function renderer(canvas, land, setup) {
     scene.fog.far = 73 + far * 51;
     air.update(time, far);
     const d = Math.max(9, half * 1.26, vertical * 1.7);
-    const samples = sampleFormation(actors.values(), ratio, tail);
+    const samples = sampleFormation(actors.values(), ratio, tail, land);
     for (const current of actors.values()) {
       const u = current.motion.u;
       const p = samples.get(u.id);
@@ -559,7 +587,7 @@ export function renderer(canvas, land, setup) {
       const pad = u.kind === 'hq' || u.kind === 'factory' ? 5.5 : 2.9;
       if (Math.abs(cameraSpace.x) > half + pad || Math.abs(cameraSpace.y) > vertical + pad) {
         current.root.visible = false;
-        current.root.position.set(p.x, u.kind === 'drone' ? 1.695 : height(p.x, p.z), p.z);
+        current.root.position.set(p.x, u.kind === 'drone' ? flightHeight(time) : height(p.x, p.z), p.z);
         continue;
       }
       const a = atDetail(u, width);
@@ -586,6 +614,7 @@ export function renderer(canvas, land, setup) {
     ring(actors.get(selected), width / w);
     settle(time);
     fragments.draw(time);
+    rounds.draw(time, socket);
     particles.draw(gl, time, far);
 
     for (const light of bounce) light.intensity = light.userData.score = 0;
@@ -599,28 +628,23 @@ export function renderer(canvas, land, setup) {
         embers.splice(i, 1);
         continue;
       }
-      g.material.opacity = (1 - f) * (e.beam ? 0.96 : 0.91);
-      if (e.path) continue;
-      if (e.beam) {
-        const p = e.pulse ? e.a : e.a.clone().lerp(e.b, f),
-          q = e.pulse ? e.b : e.a.clone().lerp(e.b, Math.min(1, f + 0.55));
-        g.position.lerpVectors(p, q, 0.5);
-        g.scale.set(e.size, p.distanceTo(q), e.size);
-      } else {
-        g.scale.setScalar(e.size * (1 - f * 0.37));
+      g.material.opacity = (1 - f) * 0.91;
+      g.scale.setScalar(e.size * (1 - f * 0.37));
+      if (e.mount) g.position.copy(socket(e.mount) ?? e.origin);
+      else {
         g.position.copy(e.origin).addScaledVector(e.v, elapsed);
         g.position.y -= 1.35 * elapsed * elapsed;
-        if (e.energy > 0) {
-          const light = bounce[0].userData.score < bounce[1].userData.score ? bounce[0] : bounce[1];
-          const intensity = e.energy * (1 - f) ** 2;
-          const score = intensity / (1 + g.position.distanceToSquared(target) / 35);
-          if (score > light.userData.score) {
-            light.userData.score = score;
-            light.color.copy(g.material.color);
-            light.intensity = intensity;
-            light.position.copy(g.position);
-            light.position.y += 0.31;
-          }
+      }
+      if (e.energy > 0) {
+        const light = bounce[0].userData.score < bounce[1].userData.score ? bounce[0] : bounce[1];
+        const intensity = e.energy * (1 - f) ** 2;
+        const score = intensity / (1 + g.position.distanceToSquared(target) / 35);
+        if (score > light.userData.score) {
+          light.userData.score = score;
+          light.color.copy(g.material.color);
+          light.intensity = intensity;
+          light.position.copy(g.position);
+          light.position.y += 0.31;
         }
       }
     }
@@ -709,7 +733,7 @@ export function renderer(canvas, land, setup) {
     return picked ?? fallback;
   }
   function specimen(u) {
-    const a = actor(u, hasDetail(u.kind) || special(u));
+    const a = actor(u, hasDetail(u.kind) || special(u), true);
     a.root.removeFromParent();
     if (a.spill) a.body.add(a.spill);
     const flat = () => 0;
@@ -729,6 +753,7 @@ export function renderer(canvas, land, setup) {
   }
   return {
     quality,
+    prepare,
     present,
     draw,
     reset,

@@ -9,28 +9,6 @@ pub(super) struct FireSolution {
 }
 
 impl Game {
-    pub(super) fn equip(&mut self) {
-        for t in 0..2 {
-            // Trade one heavy slot for a specialist. Keep the two sides on
-            // identical starting footprints and give each a mobile observer.
-            let (scout, heavy) = match self.factions[t] {
-                SHELL => (AUGUR, BULWARK),
-                ARRAY => (FAN, LANCE),
-                _ => (LISTENER, FLAK),
-            };
-            let slot = self
-                .units
-                .iter_mut()
-                .rev()
-                .find(|u| u.team == t && u.kind == TANK)
-                .unwrap();
-            slot.kind = heavy;
-            slot.hp = profile(self.factions[t], heavy).hp;
-            let p = (12.6, 14.);
-            self.spawn(t, scout, if t == 0 { p } else { flip(p) }, false);
-        }
-    }
-
     pub(super) fn convert(&mut self, i: usize) -> i32 {
         let u = &self.units[i];
         if u.faction != SHELL || !matches!(u.kind, TRUCK | WARDEN) {
@@ -278,7 +256,7 @@ mod tests {
         g.see();
         assert_eq!(g.fog[0][cell(p)], 2);
         assert_eq!(g.place(0, GUN, p), 4);
-        g.spawn(1, TANK, (14.1, 10.), false);
+        g.spawn(1, TANK, (14.03, 10.), false);
         assert_eq!(g.place(0, GUN, p), 4);
         let q = (14., 11.);
         assert_eq!(g.place(0, MICROPHONE, q), 4);
@@ -482,6 +460,52 @@ mod tests {
             assert_eq!(g.order(0, id, MOVE, HOME, 0), 0);
         }
     }
+    #[test]
+    fn mandibles_must_close_to_contact_and_cannot_hit_air() {
+        let mut g = open(SHELL);
+        g.spawn(0, BULWARK, (10., 10.), false);
+        g.spawn(1, DRONE, (10.8, 10.), false);
+        g.spawn(1, TRUCK, (12., 10.), false);
+        g.units[2].order = IDLE;
+        g.see();
+        g.step();
+        assert!(g.shots.is_empty());
+        g.units[2].p = (11.4, 10.);
+        g.step();
+        let shot = g.shots[0];
+        assert_eq!(
+            (shot.source, shot.target, shot.salvo),
+            (g.units[0].id, g.units[2].id, 0)
+        );
+        assert_eq!(g.units[2].hp, profile(HUMAN, TRUCK).hp - 32);
+        for _ in 0..profile(SHELL, BULWARK).cycle {
+            g.step();
+        }
+        assert_eq!(g.shots[0].salvo, 1);
+    }
+
+    #[test]
+    fn resin_reduces_ground_speed_for_exactly_twenty_five_steps_and_never_stacks() {
+        let mut g = open(SHELL);
+        g.spawn(0, TANK, (10., 10.), false);
+        g.spawn(1, GUARD, (14., 10.), false);
+        g.see();
+        g.step();
+        assert_eq!(g.units[1].resin, 25);
+        g.units[0].cd = 0;
+        g.step();
+        assert_eq!(g.units[1].resin, 25);
+        g.units[0].silent = true;
+        let id = g.units[1].id;
+        assert_eq!(g.order(1, id, MOVE, (25., 10.), 0), 0);
+        let speed = profile(HUMAN, GUARD).speed / HZ as f32;
+        for n in 0..26 {
+            let p = g.units[1].p;
+            g.step();
+            assert!((dist(g.units[1].p, p) - speed * if n < 25 { 0.65 } else { 1. }).abs() < 1e-5);
+        }
+    }
+
     #[test]
     fn flak_tracks_aircraft_and_shields_have_a_real_flank() {
         let mut g = open(HUMAN);

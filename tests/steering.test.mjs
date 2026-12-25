@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { radius, large } from '../roster.js';
 import { engine } from '../engine.js';
 import { playback } from '../web/playback.js';
 import { advanceMotion, sampleMotion, sampleFormation } from '../web/kinematics.js';
@@ -11,9 +12,10 @@ const wasm = Buffer.from(readFileSync('index.html', 'utf8').match(/id="core">([^
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' differs from ' + b);
 
 test('intermediate formations remain separated and team cameras cannot preview a collapse', () => {
-  const tape = playback(engine(wasm)),
+  const game = engine(wasm);
+  const tape = playback(game),
     states = new Map();
-  const radius = { guard: 0.405, truck: 0.56, tank: 0.68, drone: 0.68 };
+
   const collapses = new Set();
   const observed = new Set();
   let structures = [];
@@ -30,7 +32,7 @@ test('intermediate formations remain separated and team cameras cannot preview a
     const paths = tape.paths(-1),
       cues = tape.cues(-1);
     const mobile = frame.units.filter((u) => radius[u.kind]);
-    const actors = mobile.map((u) => {
+    const actors = frame.units.map((u) => {
       const motion = advanceMotion(
         states.get(u.id),
         u,
@@ -44,9 +46,18 @@ test('intermediate formations remain separated and team cameras cannot preview a
       return { motion };
     });
     for (let k = 1; k <= 6; k++) {
-      const poses = sampleFormation(actors, k / 6);
+      const poses = sampleFormation(actors, k / 6, 0, game.land);
       for (const [i, u] of mobile.entries()) {
         const a = poses.get(u.id);
+        if (u.kind !== 'drone')
+          for (const v of frame.units) {
+            if (radius[v.kind]) continue;
+            const gap = Math.max(Math.abs(a.x - v.x), Math.abs(a.z - v.y));
+            assert.ok(
+              gap >= (large(v) ? 1.5 : 0.5) + radius[u.kind] - 0.0001,
+              'building clip ' + u.id + ' at tick ' + frame.tick,
+            );
+          }
         for (let j = 0; j < i; j++) {
           const v = mobile[j];
           if ((u.kind === 'drone') !== (v.kind === 'drone')) continue;

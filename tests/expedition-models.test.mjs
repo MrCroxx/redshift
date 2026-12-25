@@ -1,3 +1,5 @@
+import { fieldScale } from '../web/footprint.js';
+import { munition } from '../web/weapon.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
@@ -174,4 +176,62 @@ test('a heavy shell aims its offset emitter along the launch tangent, then folds
     assert(Math.abs(gun.rotation.x) < 0.01);
     finite(a);
   }
+});
+
+test('the flak carriage fires from each physical bore in order on a slope, including elevated air targets', () => {
+  for (const high of [false, true]) {
+    const u = unit('human', 'flak'),
+      a = specimen(u, high);
+    a.body.scale.setScalar(fieldScale(u, high));
+    const ports = new Set();
+    for (let salvo = 0; salvo < 16; salvo++) {
+      const tick = 10 * (salvo + 1);
+      const angle = salvo * 2.31;
+      const shot = {
+        x: u.x,
+        y: u.y,
+        bx: u.x + 4.1 * Math.cos(angle),
+        by: u.y + 4.1 * Math.sin(angle),
+        kind: salvo % 3 === 1 ? 'drone' : 'tank',
+        k: 9,
+        tick,
+        source: u.id,
+        salvo,
+        faction: u.faction,
+      };
+      for (let i = tick - 9; i <= tick; i++) {
+        a.motion = advanceMotion(a.motion, u, i, shot);
+        poseActor(a, 0, height);
+      }
+      const portsByName = a.custom.parts,
+        tube = portsByName['port' + (salvo % 8)];
+      ports.add(tube);
+      const start = muzzle(a),
+        end = contact(shot, height);
+      assert.equal(tube.parent, portsByName['cassette' + (salvo % 2 ? 1 : -1)]);
+      assert.equal(start.distanceTo(tube.getWorldPosition(new T.Vector3())), 0);
+      const aim = tube.getWorldDirection(new T.Vector3()).dot(end.sub(start).normalize());
+      assert(aim > 0.99999, 'misaligned launch at ' + salvo + ' (' + aim + ')');
+      poseActor(a, 0.6, height);
+      assert(tube.parent.position.z < 0);
+      assert.equal(portsByName['cassette' + (salvo % 2 ? -1 : 1)].position.z, 0);
+    }
+    assert.equal(ports.size, 8);
+  }
+});
+
+test('identical wire kinds use the weapon of the firing faction', () => {
+  for (const [faction, k, style] of [
+    ['human', 5, 'tracer'],
+    ['human', 6, 'sabot'],
+    ['human', 9, 'flak'],
+    ['shell', 5, 'spine'],
+    ['shell', 14, 'spine'],
+    ['shell', 6, 'resin'],
+    ['shell', 11, 'pincer'],
+    ['array', 5, 'pulse'],
+    ['array', 6, 'pulse'],
+    ['array', 13, 'pulse'],
+  ])
+    assert.equal(munition({ faction, k }), style);
 });

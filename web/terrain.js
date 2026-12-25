@@ -4,7 +4,7 @@ import basalt from './basalt.jpg';
 import * as T from 'three';
 import { Parts, rng, TAU, materials } from './geometry.js';
 import { minerals } from './minerals.js';
-import { W, H } from '../engine.js';
+import { W, H, bases } from '../engine.js';
 const random = rng(73);
 const table = Float32Array.from({ length: 65536 }, random);
 function noise(x, y) {
@@ -20,14 +20,9 @@ function noise(x, y) {
 }
 const X = -10,
   Z = -11,
-  DX = 68,
-  DZ = 52;
-const aprons = [
-  [6, 17, 0, 5, 5],
-  [41, 12, Math.PI, 5, 5],
-  [10, 13, 0.4, 3, 3],
-  [37, 16, -0.45, 3, 3],
-];
+  DX = W - 2 * X,
+  DZ = H - 2 * Z;
+const aprons = bases.map(([x, y], i) => [x, y, i * Math.PI, 5, 5]);
 function paving(x, z) {
   let weight = 0;
   for (const [u, v, yaw, cols, rows] of aprons) {
@@ -41,7 +36,7 @@ function paving(x, z) {
 }
 function surface(land, sides) {
   const canvas = document.createElement('canvas'),
-    s = 42;
+    s = 38;
   canvas.width = DX * s;
   canvas.height = DZ * s;
   const g = canvas.getContext('2d'),
@@ -97,10 +92,10 @@ function surface(land, sides) {
       g.translate(W - 1, H - 1);
       g.rotate(Math.PI);
     }
-    road(new Path2D('M4 10 Q4 16 7 19 Q9 21 12 21 Q15 21 17 24 Q20 27 25 24 L33 23'), 1.1);
-    road(new Path2D('M4 10 C10 7 10 12 13 6 S24 6 30 5'), 1);
-    road(new Path2D('M6 17 C11 18 10 15 15 15 L27 14 Q32 13 34 9'), 1.25);
-    road(new Path2D('M8 19 Q10 17 10 13'), 0.8);
+    road(new Path2D('M3 14 Q5 22 9 24 Q13 25 13 28 C14 31 19 30 24 31 L36 31'), 1.1);
+    road(new Path2D('M4 14 Q8 11 14 8 C19 5 26 6 34 6'), 1);
+    road(new Path2D('M7 21 C12 22 14 19 19 19 L30 18 Q36 18 41 19'), 1.25);
+    road(new Path2D('M8 21 Q11 18 11 14'), 0.8);
     g.restore();
   }
 
@@ -244,22 +239,28 @@ function surface(land, sides) {
   map.anisotropy = 4;
   return map;
 }
-export function terrain(scene, land, material, air, sides) {
-  const idx = (x, z) => Math.round(x) + W * Math.round(z);
-  function height(x, z) {
-    const u = Math.floor(x),
-      v = Math.floor(z);
+export function groundHeight(land) {
+  return function height(x, z) {
+    // Include the full support of the ridge falloff on both sides of a
+    // cell. A 3x3 stencil starting at floor(x) - 1 drops part of the
+    // eastern and southern slopes as a vehicle crosses a grid line.
+    const reach = 1.57;
     let h = 0;
-    for (let i = u - 1; i <= u + 1; i++)
-      for (let j = v - 1; j <= v + 1; j++) {
+    for (let i = Math.ceil(x - reach); i <= x + reach; i++)
+      for (let j = Math.ceil(z - reach); j <= z + reach; j++) {
         if (i >= 0 && j >= 0 && i < W && j < H && land[i + j * W] === 2) {
-          const k = Math.max(0, Math.min(1, (1.57 - Math.hypot(i - x, j - z)) / 1.18));
+          const k = Math.max(0, Math.min(1, (reach - Math.hypot(i - x, j - z)) / 1.18));
           h = Math.max(h, 0.61 * k * k * (3 - 2 * k));
         }
       }
     const variability = 1 - 0.984 * paving(x, z);
     return h + variability * (noise(x * 1.6, z * 1.6) * 0.052 + noise(x * 0.5, z * 0.5) * 0.098 - 0.075);
-  }
+  };
+}
+
+export function terrain(scene, land, material, air, sides) {
+  const idx = (x, z) => Math.round(x) + W * Math.round(z);
+  const height = groundHeight(land);
   const ground = new T.PlaneGeometry(DX, DZ, DX * 4, DZ * 4);
   ground.rotateX(-Math.PI / 2);
   ground.translate(X + DX / 2, 0, Z + DZ / 2);
@@ -366,8 +367,8 @@ export function terrain(scene, land, material, air, sides) {
   }
   const flecks = new T.Group();
   scene.add(flecks);
-  for (let tx = -8; tx < 55; tx += 8)
-    for (let tz = -8; tz < 38; tz += 8) {
+  for (let tx = -8; tx < W + 8; tx += 8)
+    for (let tz = -8; tz < H + 8; tz += 8) {
       const p = new Parts(),
         loose = new Parts();
       for (let x = tx; x < tx + 8; x++)
@@ -380,7 +381,7 @@ export function terrain(scene, land, material, air, sides) {
               for (let j = 0; j < density; j++) {
                 const u = x + (i + random() * 0.5) / density - 0.4,
                   v = z + (j + random() * 0.5) / density - 0.4;
-                const near = x < 15 || x > 32;
+                const near = x < 15 || x > W - 16;
                 const h =
                   (0.43 + noise(u * 0.6, v * 0.6) * 1.32 + random() * 0.49) *
                   (outside ? 1.81 : near ? 0.68 : 1.03);

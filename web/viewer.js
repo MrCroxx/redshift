@@ -11,7 +11,7 @@ import { tacticalLayers, legend } from './expedition/layers.js';
 import { sampleNames } from './expedition/probe.js';
 import { minimap } from './cast/minimap.js';
 import { overlay, perspective, reportLine, media, sectorLine, label } from './intel.js';
-import { engine, HZ } from '../engine.js';
+import { engine, HZ, W, H, base } from '../engine.js';
 import { playback } from './playback.js';
 import { renderer } from './render.js';
 import { orderOverlay } from './order-overlay.js';
@@ -31,9 +31,9 @@ const names = log?.names || ['Foundry', 'Vanguard'];
 if (setup) {
   $('#place').lastChild.nodeValue = landscapes[setup.map];
   $('#place small').textContent = 'REDSHIFT　/　' + (setup.map === 'rift' ? '07' : '06');
-  if (!log) $('#moments').hidden = true;
 }
 const scene = renderer($('#field'), game.land, setup);
+scene.prepare(game.catalog);
 const quality = $('#quality');
 try {
   scene.quality.choose(localStorage.getItem('redshift.quality'));
@@ -69,9 +69,9 @@ const miner = now.units.find((u) => u.team === 0 && u.kind === 'truck');
 const firstHaul = log
   ? log.mining
   : { id: miner.id, team: miner.team, tick: 0, end: Infinity, amount: views[0].mining.payload };
-const opening = () => ({ x: 8.15, y: 16.1, detail: 0, orbit: 0 });
+const opening = () => ({ x: base[0] + 1.6, y: base[1] - 2.15, detail: 0, orbit: 0 });
 let focus = opening(),
-  width = 16,
+  width = 17.3,
   action = null,
   last = 0;
 const layers = tacticalLayers($('#analysis'), game, scene);
@@ -287,9 +287,32 @@ for (const el of document.querySelectorAll('#eyes button')) {
     if (!paused && !wide) direct(4);
   };
 }
+// Live bookmarks belong to a decision snapshot. Only expose them after
+// the observer's playhead actually reaches the report, never on prefetch.
+const marks = [{}, {}];
+function markReports() {
+  if (log || now.tick !== views[0].tick) return;
+  for (const v of views) {
+    const m = marks[v.team];
+    const note = (key, p) => {
+      if (p && (!m[key] || m[key].tick > v.tick)) m[key] = { x: p.x, y: p.y, tick: v.tick };
+    };
+    note(
+      'trace',
+      v.contacts.find((c) => c.at === v.tick && c.channel !== 'scan'),
+    );
+    note(
+      'scan',
+      v.contacts.find((c) => c.at === v.tick && c.channel === 'scan'),
+    );
+    note('sight', v.enemies[0]);
+  }
+  if (!$('#review').hidden) updateMarks();
+}
 function step() {
   const before = now;
   ({ frame: now, views } = tape.advance());
+  markReports();
   if (inspection?.kind === 'mining' && !log) {
     const { id } = inspection.cue;
     const truck = now.units.find((u) => u.id === id);
@@ -355,15 +378,42 @@ function direct(dt) {
   const t = now.tick / 10,
     hot = action && now.tick - action.tick < 55;
   const aspect = page.clientWidth / page.clientHeight;
-  let dest = { x: 8.15, y: 16.1 },
-    size = 16.9;
-  if (t > 6 && t < 12) dest = { x: 39.4, y: 13.8 };
-  if (t >= 12 || (log && hot)) {
-    const front = now.units
-      .filter((u) => fighter(u.kind))
-      .sort((a, b) => Math.abs(a.x - 23) - Math.abs(b.x - 23));
-    dest = hot ? action : front[0] || focus;
-    size = hot ? 13.6 : 21;
+  let dest = opening(),
+    size = 17.3;
+  // A single continuous shot follows construction and the first rollout.
+  // When shots go quiet, pick a nearby group rather than oscillating
+  // between two equally advanced scouts on opposite sides of the map.
+  if (hot) {
+    dest = action;
+    size = Math.max(11.9, (action.span ?? 6) + 4.5);
+  } else if (t >= 12 && !intel) {
+    let point,
+      best = Infinity;
+    for (const u of now.units) {
+      if (!fighter(u.kind) || u.down || u.vacant) continue;
+      const score = Math.abs(u.x - (W - 1) / 2) + 0.37 * Math.hypot(u.x - focus.x, u.y - focus.y);
+      if (score < best) {
+        best = score;
+        point = u;
+      }
+    }
+    if (point) {
+      const linked = now.units.filter(
+        (u) => fighter(u.kind) && !u.down && Math.hypot(u.x - point.x, u.y - point.y) < 8,
+      );
+      const weight = 1 / (linked.length + 1);
+      dest = { x: point.x, y: point.y };
+      for (const u of linked) {
+        dest.x += u.x;
+        dest.y += u.y;
+      }
+      dest.x *= weight;
+      dest.y = dest.y * weight - 0.34;
+      size = linked.length > 2 ? 16 : 12.7;
+    } else if (t < 23) {
+      dest = { x: base[0] + 4.2, y: base[1] - 0.55 };
+      size = 12.6;
+    }
   }
   if (intel) {
     const home = intel.own.find((u) => u.kind === 'hq');
@@ -372,9 +422,6 @@ function direct(dt) {
     const destHome = home || intel.own[0] || focus;
     dest = lead || active || destHome;
     size = lead ? 17 : active ? 23 : 19;
-  } else if (t >= 6 && t < 13 && !log) {
-    dest = { x: 16, y: 21 };
-    size = 21;
   }
   if (shotMark(inspection?.kind)) {
     const c = inspection.cue;
@@ -424,12 +471,12 @@ function direct(dt) {
   } else if (inspection) {
     const { x, y, id } = inspection.cue;
     dest = inspection.kind === 'repair' ? { x, y } : now.units.find((u) => u.id === id) || { x, y };
-    size = Math.max(5.25, 3.17 * aspect);
+    size = Math.max(4.8, 2.95 * aspect);
   } else if (wide) {
-    dest = { x: 23.5, y: 14.5 };
-    size = Math.max(51, 31 * aspect);
+    dest = { x: (W - 1) / 2, y: (H - 1) / 2 };
+    size = Math.max(W + 4, (H + 3) * aspect);
   } else if (close) {
-    const framing = hot && !intel ? Math.max(8.9, (action.span ?? 6.5) + 3.5) : size * 0.63;
+    const framing = hot && !intel ? Math.max(7.5, (action.span ?? 6.5) + 2.55) : size * 0.63;
     size = Math.min(28, Math.max(framing, (framing * aspect) / 1.78));
   } else size = Math.min(38, Math.max(10.8, (size * aspect) / 1.78));
   const rate =
@@ -602,11 +649,11 @@ function hud() {
 }
 function draw() {
   const selected = page.classList.contains('clean') ? null : nav.chosen;
-  scene.highlightSight(selected == null ? null : card.tiles);
+  scene.highlightSight(selected == null ? null : card.tiles, card.lens);
   scene.draw(now.tick, acc, Math.max(0, tail - 1 / HZ), focus, width, selected);
   const visible = perspective(now, intel);
   paintMap(visible, intel, selected, acc);
-  card.paint(visible.units, width, !!inspection || layer !== 'plain');
+  card.paint(visible.units, width, !!inspection || layer !== 'plain', now.tick + acc, pov);
   paint(intel, scene.project, (now.tick + acc) / HZ, intel && inspection?.cue);
   layers(layer, now, intel, shotMark(inspection?.kind) ? inspection.cue : null, probeTile, sample.value);
   if (!intel && inspection?.kind === 'tactics') markOrders(inspection.cue, now, acc, width);
@@ -637,12 +684,16 @@ function resetControls() {
 }
 function restart() {
   clearReturn();
-  if (!log) farthest = 0;
+  if (!log) {
+    farthest = 0;
+    marks[0] = {};
+    marks[1] = {};
+  }
   view(false);
   resetControls();
   focus = opening();
   velocity.x = velocity.y = velocity.detail = velocity.width = velocity.orbit = 0;
-  width = 16;
+  width = 17.3;
   restore(0);
   hud();
 }
@@ -686,6 +737,7 @@ function showBookmarks() {
     }
   }
   if (log) $('#moments').hidden = !log.combat || pov !== -1;
+  else updateMarks();
   $('#mining').hidden = !firstHaul || pov !== -1;
   for (const kind of ['damage', 'repair', 'tactics']) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
 }
@@ -833,33 +885,34 @@ window.addEventListener('keydown', (event) => {
   const target = Math.max(0, Math.min(farthest, now.tick + delta));
   if (target !== now.tick) jump(target, true);
 });
+function updateMarks() {
+  const side = pov < 0 ? 0 : pov;
+  for (const button of document.querySelectorAll('#review button')) {
+    const mark = marks[side][button.dataset.report];
+    button.disabled = !mark || mark.tick > farthest;
+    button.textContent = (button.disabled ? '待发现' : clock(mark.tick)) + '　' + button.dataset.label;
+    button.classList.toggle('on', !button.disabled && now.tick === mark.tick);
+  }
+}
 $('#moments').onclick = () => {
   if (log?.combat) return combat();
+  updateMarks();
   $('#review').hidden = !$('#review').hidden;
 };
-function seek(t) {
-  view(false);
-  $('#eyes [data-team="0"]').click();
-  jump(t, true);
-  $('#review').hidden = false;
-  for (const button of document.querySelectorAll('#review button'))
-    button.classList.toggle('on', Number(button.dataset.tick) === t);
-  if (t === 90) {
-    focus = { x: 20.5, y: 14.5, detail: 0 };
-    width = Math.max(32, (38 * page.clientWidth) / page.clientHeight);
-  }
-  if (t === 80) {
-    focus = { x: 16, y: 24.8, detail: 0 };
-    width = 18;
-  }
-  if (t === 110) {
-    focus = { x: 20.3, y: 5, detail: 0 };
-    width = 15;
-  }
-  hud();
-}
 for (const button of document.querySelectorAll('#review button'))
-  button.onclick = () => seek(Number(button.dataset.tick));
+  button.onclick = () => {
+    const team = pov < 0 ? 0 : pov;
+    const mark = marks[team][button.dataset.report];
+    if (!mark || mark.tick > farthest) return;
+    view(false);
+    if (pov !== team) $('#eyes [data-team="' + team + '"]').click();
+    jump(mark.tick, true);
+    focus = { x: mark.x, y: mark.y, detail: 0, orbit: 0 };
+    width = button.dataset.report === 'scan' ? 24 : 16;
+    $('#review').hidden = false;
+    updateMarks();
+    hud();
+  };
 $('#full').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -913,9 +966,20 @@ function frame(ts) {
 }
 hud();
 showBookmarks();
-const cue = Number(requested || page.dataset.cue);
-if (!log && [80, 90, 110].includes(cue)) seek(cue);
 const incident = requested || page.dataset.cue;
+// Classic intelligence links used to encode the ticks of an older map.
+// Resolve them to the first actual reports of this match, in sequence.
+if (!log && !setup) {
+  const report = { 80: 'trace', 90: 'scan', 110: 'sight' }[incident] ?? incident;
+  if (['trace', 'scan', 'sight'].includes(report)) {
+    while (!marks[0][report] && now.result < 0) step();
+    if (marks[0][report]) {
+      farthest = now.tick;
+      updateMarks();
+      $('#review [data-report="' + report + '"]').click();
+    } else restart();
+  }
+}
 if (incident === 'mining' && firstHaul) inspect('mining');
 else if (['damage', 'repair', 'tactics', ...highlights].includes(incident) && log?.[incident])
   inspect(incident);

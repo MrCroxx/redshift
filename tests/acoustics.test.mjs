@@ -1,3 +1,4 @@
+import { W, H } from '../engine.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { propagation, reception } from '../acoustics.js';
@@ -165,10 +166,10 @@ test('an operational jammer degrades EM but not physical sensing and advertises 
 });
 
 test('six terrain probes match actual reports for every cell and specialist channel', () => {
-  const board = new Uint8Array(48 * 30);
-  for (let y = 2; y < 24; y++) board[11 + y * 48] = 1;
-  for (let y = 0; y < 14; y++) board[18 + y * 48] = 2;
-  const terrain = { ...propagation(board, 48), clear: (a, b) => a.x < 11 && b.x < 11 };
+  const board = new Uint8Array(W * H);
+  for (let y = 2; y < 24; y++) board[11 + y * W] = 1;
+  for (let y = 0; y < 14; y++) board[18 + y * W] = 2;
+  const terrain = { ...propagation(board, W), clear: (a, b) => a.x < 11 && b.x < 11 };
   const game = { terrain, land: board };
   const fog = new Uint8Array(board.length);
   for (const [u, mode] of [
@@ -179,7 +180,7 @@ test('six terrain probes match actual reports for every cell and specialist chan
     for (const sample of Object.keys(sampleNames)) {
       const field = coverage(game, [u], sample).get(mode)?.field;
       for (let i = 0; i < board.length; i++) {
-        const p = { x: i % 48, y: Math.floor(i / 48) };
+        const p = { x: i % W, y: Math.floor(i / W) };
         const source = { ...tank, ...p };
         if (sample === 'foot') source.kind = 'guard';
         if (sample === 'quiet') source.silent = true;
@@ -193,7 +194,7 @@ test('six terrain probes match actual reports for every cell and specialist chan
           { tick: 20, units: [u, source] },
           { units: [u, before] },
           fog,
-          48,
+          W,
           [],
           terrain,
           impulses,

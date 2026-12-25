@@ -26,7 +26,8 @@ export function chooseMatch(record, select, initialCue) {
   for (const [i, m] of list.entries()) select.add(new Option(title(m, i), i + 1));
   const cue = scene || initialCue;
   let wanted = Number(params.get('match'));
-  if (!record && ['classic', '80', '90', '110'].includes(scene)) wanted = list.length;
+  if (!record && ['classic', 'trace', 'scan', 'sight', '80', '90', '110'].includes(scene))
+    wanted = list.length;
   else if (!params.has('match') && record?.matches && cue)
     wanted = 1 + list.findIndex((m) => Object.hasOwn(m, cue));
   const index = Number.isInteger(wanted) && wanted > 0 && wanted <= list.length ? wanted - 1 : 0;

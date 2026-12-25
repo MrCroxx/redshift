@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import { ordnance } from '../web/ordnance.js';
+import { barragePath } from '../web/damage.js';
+import { flightTicks } from '../web/weapon.js';
+
+const a = new T.Vector3(1, 0.4, 2),
+  b = new T.Vector3(6, 0.2, 2);
+function emit(faction, k) {
+  const scene = new T.Scene(),
+    fx = ordnance(scene);
+  const shot = { faction, k, source: 3, team: 0, tick: 10, salvo: 6, x: a.x, y: a.z, bx: b.x, by: b.z };
+  shot.hitTick = shot.tick + flightTicks(shot);
+  const path = faction === 'shell' && k !== 11 ? barragePath(shot, a, b) : null;
+  fx.emit(shot, a.clone(), b.clone(), path, 1);
+  const batch = (type) => scene.children.find((m) => m.geometry.type === type);
+  return {
+    scene,
+    fx,
+    shot,
+    path,
+    cloud: batch('SphereGeometry'),
+    rays: batch('CylinderGeometry'),
+    tips: batch('ConeGeometry'),
+  };
+}
+function anchor(mesh, n, end) {
+  const m = new T.Matrix4();
+  mesh.getMatrixAt(n, m);
+  return new T.Vector3(0, end ? 0.5 : -0.5, 0).applyMatrix4(m);
+}
+test('a released round travels independently of the recoiling carriage and a beam stays anchored', () => {
+  const { fx, rays, tips, cloud, scene } = emit('human', 9);
+  fx.draw(1.05, () => {
+    throw new Error('projectile followed its moving launcher');
+  });
+  assert.equal(tips.count, 1);
+  assert.equal(cloud.count, 1);
+  assert(anchor(tips, 0, true).distanceTo(a.clone().lerp(b, 0.5)) < 1e-5);
+  assert(anchor(rays, 0, false).x > 2.8);
+  fx.draw(1.3);
+  assert(!scene.children.some((m) => m.visible));
+  const beam = emit('array', 13);
+  const joint = a.clone().add(new T.Vector3(0.083, 0.044, 0.13));
+  beam.fx.draw(1.067, (s) => {
+    assert.equal(s, beam.shot);
+    return joint;
+  });
+  assert(anchor(beam.rays, 0, false).distanceTo(joint) < 1e-5);
+  assert(anchor(beam.rays, 0, true).distanceTo(b) < 1e-5);
+});
+test('the wet jet follows the lift and leaves only droplets after impact; claws emit no beam', () => {
+  const { fx, scene, rays, path, cloud } = emit('shell', 6);
+  const mesh = scene.children.find((m) => !m.isInstancedMesh);
+  fx.draw(1.15);
+  assert(mesh.visible);
+  assert(!rays.visible);
+  assert(mesh.geometry.drawRange.count > 0);
+  const last = mesh.geometry.index.getX(mesh.geometry.drawRange.count - 1);
+  const head = new T.Vector3().fromBufferAttribute(mesh.geometry.attributes.position, last);
+  assert(head.distanceTo(path.getPoint(0.5)) < 1e-5);
+  assert(mesh.geometry.attributes.normal.array.every(Number.isFinite));
+  fx.draw(1.44);
+  assert(!mesh.visible && cloud.visible);
+  fx.reset();
+  assert(!scene.children.some((m) => m.visible));
+  const melee = emit('shell', 11);
+  melee.fx.draw(1.04);
+  assert(!melee.rays.visible);
+  assert.equal(melee.tips.count, 2);
+  assert(!melee.cloud.visible);
+});

@@ -228,7 +228,7 @@ export function array(kind, team, high) {
     group(spine, 'muzzle', [0, 0.102, 0.71]);
   }
   function rail(g) {
-    const length = 1.25;
+    const length = 0.99;
     const s = 0.112;
     const spine = group(g, 'recoil', [0, 0.129, -0.033]);
     box(spine, graphite, [0, 0, -0.214], [s * 2.82, 0.149, 0.651], null, 0.023);
@@ -302,6 +302,7 @@ export function array(kind, team, high) {
     pin(hub, [0, 0, 0], 0.071);
     for (const s of sides) {
       const wing = group(hub, 'blade' + s, [s * 0.047, 0, 0]);
+      wing.scale.set(0.71, 0.89, 1);
       lattice(wing, [0, 0.074, 0], [s * 1.129, 0.128, 0], [0, -0.136, 0], [0, -0.043, 0], 10, 0.026);
       for (let i = 0; i < 8; i++) {
         const x = s * (i * 0.144 + 0.056),
@@ -344,8 +345,10 @@ export function array(kind, team, high) {
     if (small) {
       fork(g, [0, -0.028, 0], 0.229, 0.501);
       pin(g, [0, 0.012, 0], 0.068);
-      for (const s of sides) beam(g, iron, [s * 0.06, 0.028, 0.067], [s * 0.071, 0.017, 0.264], 0.044, 0.047);
-      group(g, 'muzzle', [0, 0.01, 0.238]);
+      const rail = group(g, 'recoil', [0, 0.01, 0]);
+      for (const s of sides)
+        beam(rail, iron, [s * 0.06, 0.018, 0.067], [s * 0.071, 0.007, 0.264], 0.044, 0.047);
+      group(rail, 'muzzle', [0, 0, 0.263]);
     } else if (sensor) fan(g);
     else if (truck) {
       const boom = group(g, 'cutters', [0, 0, 0.17]);
@@ -497,8 +500,9 @@ export function array(kind, team, high) {
     for (const side of sides) {
       beam(optic, iron, [side * 0.239, 0, 1.049], [side * 0.091, 0.145, 1.257], 0.096, 0.067);
     }
-    lens(optic, [0, 0.141, 1.264], 0.132);
-    group(optic, 'muzzle', [0, 0.141, 1.407]);
+    const gimbal = group(optic, 'recoil', [0, 0.141, 1.264]);
+    lens(gimbal, [0, 0, 0], 0.132);
+    group(gimbal, 'muzzle', [0, 0, 0.094]);
   }
   function gantry() {
     const pad = group(body, 'bed');

@@ -195,18 +195,18 @@ export function plumes(scene, field, height, printMap, clock = () => 0) {
       imprint = -1;
       rand = rng(899);
     },
-    drive(x, z, face, tank, step) {
+    drive(x, z, face, tank, step, scale) {
       const a = Math.PI / 2 - face,
         s = Math.sin(a),
         c = Math.cos(a);
       for (const sign of [-1, 1]) {
-        const d = sign * (tank ? 0.509 * 0.718 : 0.374 * 0.77);
-        const u = x - s * 0.53 + c * d,
-          v = z - c * 0.53 - s * d;
+        const d = sign * (tank ? 0.509 : 0.374) * scale;
+        const u = x - s * 0.68 * scale + c * d,
+          v = z - c * 0.68 * scale - s * d;
         const n = Math.ceil(step / 0.32);
         for (let i = 0; i < n; i++) {
           const t = ((i + 0.5) * step) / n;
-          mark(u - s * t, v - c * t, a, tank ? 0.236 : 0.175, step / n + 0.048, false);
+          mark(u - s * t, v - c * t, a, (tank ? 0.325 : 0.225) * scale, step / n + 0.048, false);
         }
         puff(
           u,

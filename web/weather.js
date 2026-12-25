@@ -1,3 +1,4 @@
+import { W, H } from '../engine.js';
 import * as T from 'three';
 import { rng } from './geometry.js';
 
@@ -40,7 +41,7 @@ export function weather(scene) {
     clock = { value: 0 },
     density = { value: 1 };
   const veil = new T.Mesh(
-    new T.PlaneGeometry(76, 60).rotateX(-Math.PI / 2),
+    new T.PlaneGeometry(W + 28, H + 30).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -62,7 +63,7 @@ export function weather(scene) {
     }`,
     }),
   );
-  veil.position.set(23.5, 0.333, 14.5);
+  veil.position.set((W - 1) / 2, 0.333, (H - 1) / 2);
   veil.renderOrder = -3;
   scene.add(veil);
   return {

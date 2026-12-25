@@ -3,7 +3,7 @@
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const { pathToFileURL } = require('node:url');
 const { resolve } = require('node:path');
-const { START, SPEED, SLOW, MATCH, CHROMIUM, CHROMIUM_ANGLE } = process.env;
+const { START, SPEED, SLOW, MATCH, CHROMIUM, CHROMIUM_ANGLE, WARM, MS, MODES } = process.env;
 
 async function run(file) {
   const browser = await chromium.launch({
@@ -42,8 +42,10 @@ async function run(file) {
           calls = 0;
         });
     });
+    const opened = performance.now();
     await page.goto(pathToFileURL(resolve(file)).href + '#match=' + (MATCH || 1));
     await page.waitForSelector('#loading[hidden]', { state: 'attached', timeout: 90000 });
+    console.log('Load time (ms)', Math.round(performance.now() - opened));
     const seek = (tick) =>
       page.evaluate((t) => {
         const el = document.querySelector('#progress'),
@@ -54,13 +56,15 @@ async function run(file) {
         return Math.round(performance.now() - a);
       }, tick);
     const start =
-      +START ||
-      (await page.evaluate(() => {
-        const record = JSON.parse(document.getElementById('record').textContent);
-        const match = record.matches?.[document.querySelector('#matches').selectedIndex] ?? record;
-        return Math.max(1, (match.combat?.tick ?? 600) - 25);
-      }));
-    for (const mode of ['auto', 'wide', 'close']) {
+      START != null
+        ? Number(START)
+        : await page.evaluate(() => {
+            const record = JSON.parse(document.getElementById('record').textContent);
+            const match = record.matches?.[document.querySelector('#matches').selectedIndex] ?? record;
+            return Math.max(1, (match.combat?.tick ?? 600) - 25);
+          });
+    for (const mode of (MODES || 'auto,wide,close').split(',')) {
+      if (!['auto', 'wide', 'close'].includes(mode)) throw Error('Invalid camera mode: ' + mode);
       await seek(start);
       await page.evaluate(
         ([mode, speed]) => {
@@ -71,11 +75,11 @@ async function run(file) {
         },
         [mode, SPEED || 1],
       );
-      await page.waitForTimeout(950);
+      await page.waitForTimeout(Number(WARM ?? 950));
       await page.evaluate(() => {
         samples.length = 0;
       });
-      await page.waitForTimeout(8400);
+      await page.waitForTimeout(Number(MS ?? 8400));
       const frames = await page.evaluate(() => samples);
       if (frames.length < 3) throw Error('No frames captured. Check START or the replay path.');
       const times = frames.slice(1).map((f, i) => f.time - frames[i].time);
@@ -85,6 +89,7 @@ async function run(file) {
         start,
         fps: +((1000 * times.length) / (frames.at(-1).time - frames[0].time)).toFixed(1),
         p95ms: at(times, 0.95),
+        maxMs: at(times, 1),
         cpu95ms: at(
           frames.map((f) => f.cpu),
           0.95,
