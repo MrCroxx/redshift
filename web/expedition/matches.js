@@ -1,4 +1,4 @@
-import { formations, factions, landscapes, names } from '../../roster.js';
+import { formations, factions, mapNames, caldera, names } from '../../roster.js';
 
 // The hash is also a shareable link into an offline file. Only the index
 // chooses sides. Replays always take both their roster and map from the tape.
@@ -12,9 +12,10 @@ export function chooseMatch(record, select, initialCue) {
     const other = factions.flatMap((a) => factions.map((b) => ({ factions: [a, b], map: 'basin' })));
     const all = [...other, ...other.map((o) => ({ ...o, map: 'rift' }))];
     const extra = all.filter(
-      (setup) => !formations.some((f) => f.map === setup.map && f.factions.join() === setup.factions.join()),
+      (setup) =>
+        !formations.some((f) => f.map === setup.map && f.factions.join() === setup.factions.join()),
     );
-    list = [...formations, ...extra, null].map((setup) => ({ setup }));
+    list = [...formations, ...extra, caldera, null].map((setup) => ({ setup }));
   }
   const title = ({ setup }, i) =>
     !setup
@@ -22,7 +23,7 @@ export function chooseMatch(record, select, initialCue) {
       : (record ? String(i + 1).padStart(2, '0') + '　' : '') +
         setup.factions.map((f) => names[f]).join(' / ') +
         ' · ' +
-        landscapes[setup.map];
+        mapNames[setup.map];
   for (const [i, m] of list.entries()) select.add(new Option(title(m, i), i + 1));
   const cue = scene || initialCue;
   let wanted = Number(params.get('match'));

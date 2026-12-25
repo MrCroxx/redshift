@@ -48,11 +48,16 @@ function glowTexture() {
 // glow texture are shared. The gallery may also show an untargeted beam.
 export function emitter(turret, team = 0, demo = false) {
   const jaws = ['jawL', 'jawR'].map((name) => turret.getObjectByName(name));
-  const pale = team ? 0xb9faff : 0xffedbf,
-    accent = team ? 0x20aaff : 0xff5716;
+  const pale = [0xffedbf, 0xb9faff, 0xe3caff][team],
+    accent = [0xff5716, 0x20aaff, 0xa667f4][team];
   const fx = new T.Group();
   turret.add(fx);
-  const additive = { transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false };
+  const additive = {
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  };
   const glow = new T.Sprite(new T.SpriteMaterial({ ...additive, map: glowTexture(), color: accent }));
   const core = new T.Mesh(bead, new T.MeshBasicMaterial({ ...additive, color: pale }));
   const corona = new T.Mesh(ray, new T.MeshBasicMaterial({ ...additive, color: accent }));
@@ -108,5 +113,12 @@ export function demonstrate(device, seconds) {
 export function cycle(device, deploy, charge, fired, down = 0, side = 1) {
   const squeeze = ease(fired / 0.094);
   const release = 1 - ease((fired - 0.094) / 0.24);
-  device.pose(deploy, Math.max(charge, 1 - squeeze), 1 - ease(fired / 0.237), squeeze * release, down, side);
+  device.pose(
+    deploy,
+    Math.max(charge, 1 - squeeze),
+    1 - ease(fired / 0.237),
+    squeeze * release,
+    down,
+    side,
+  );
 }

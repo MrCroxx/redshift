@@ -1,5 +1,5 @@
 import { fighter, mobile } from '../../roster.js';
-import { unitName } from '../expedition/lexicon.js';
+import { unitName, projectName } from '../expedition/lexicon.js';
 import {
   byId,
   clock,
@@ -29,7 +29,12 @@ const metrics = [
   ['army', '兵力', 'army', '可作战机动单位，不含侦察、失能、空壳与改装中单位'],
   ['lost', '战损', 'lost', '已摧毁的单位和建筑，不含失能、离壳或改装'],
 ];
-const metric = (key, label, panel, title) => `<button class="metric" data-open="${panel}" title="${title}">
+const metric = (
+  key,
+  label,
+  panel,
+  title,
+) => `<button class="metric" data-open="${panel}" title="${title}">
   <span>${icon(key)}${label}</span><strong class="number-${key}"></strong></button>`;
 const contents = new WeakMap();
 function put(el, markup) {
@@ -39,14 +44,14 @@ function put(el, markup) {
 }
 function scoreboard(el, s, names, classic) {
   el.classList.add('side-' + s.team);
-  el.innerHTML = `<button class="club" data-base title="定位主基地">
+  el.innerHTML = `<button class="club" data-base title="轮巡基地和工厂">
     ${icon(s.faction)}<span><strong></strong><em></em></span><small></small></button>
     <div class="counters">${metrics.map((m) => metric(...m)).join('')}</div>
     <div class="veiled" hidden>${icon('lock')}<span>战争迷雾</span><b></b></div><div class="integrity"><i></i></div>`;
   const name = names[s.team];
   el.querySelector('.club strong').textContent = classic ? name : faction(s);
   el.querySelector('.club em').textContent = classic ? (s.team ? '蓝方' : '橙方') : name;
-  el.querySelector('.club').title = (classic ? '' : faction(s) + ' · ') + name + '　定位主基地';
+  el.querySelector('.club').title = (classic ? '' : faction(s) + ' · ') + name + '　轮巡基地和工厂';
   const values = metrics.map(([key]) => el.querySelector('.number-' + key));
   const club = el.querySelector('.club'),
     hq = el.querySelector('.club small');
@@ -57,7 +62,8 @@ function scoreboard(el, s, names, classic) {
   return (side) => {
     hidden.hidden = !side.hidden;
     line.hidden = counters.hidden = !!side.hidden;
-    club.disabled = !side.hq;
+    club.disabled = side.hidden || !side.facilities.some((u) => u.kind !== 'lab');
+    el.classList.toggle('eliminated', !side.hidden && side.active === false);
     if (side.hidden) {
       el.classList.remove('critical');
       values.forEach((v) => updateText(v, ''));
@@ -67,11 +73,24 @@ function scoreboard(el, s, names, classic) {
       return;
     }
     updateText(hidden.querySelector('b'), '');
-    const ratio = side.hq ? side.hq.hp / side.hq.max : 0;
+    const homes = side.facilities.filter((u) => u.kind === 'hq');
+    const industry = homes.length ? homes : side.facilities.filter((u) => u.kind === 'factory');
+    const ratio = industry.reduce((n, u) => n + u.hp / u.max, 0) / Math.max(1, industry.length);
     const health = percent(ratio);
     hp.style.width = health;
     el.classList.toggle('critical', ratio < 0.3);
-    updateText(hq, health);
+    updateText(
+      hq,
+      side.active === false
+        ? '出局'
+        : side.rescue
+          ? Math.ceil(side.rescue / 10) + 's'
+          : homes.length > 1
+            ? '基地 ×' + homes.length
+            : homes.length
+              ? health
+              : '工厂',
+    );
     metrics.forEach(([key], i) =>
       updateText(values[i], key === 'workers' ? side.miners + '/' + side.workers : side[key]),
     );
@@ -96,7 +115,8 @@ function pair(a, b) {
 const empty = (text) => `<div class="empty">${text}</div>`;
 function jobRow(j) {
   const { type, u, kind, waiting, helpers, reduced } = j;
-  const label = unitName({ kind, faction: u.faction });
+  const label =
+    type === 'research' ? projectName(u.project, u.faction) : unitName({ kind, faction: u.faction });
   const source = type === 'train' ? unitName(u) : jobLabels[type];
   const title = `${source} #${u.id} · ${jobLabels[type]}${label}　点击定位`;
   const boost = helpers ? '接入 ×' + helpers : reduced ? '连造' : '';
@@ -112,7 +132,7 @@ function jobRow(j) {
 }
 
 function jobs(s) {
-  const asleep = s.facilities.filter((u) => !u.build && !u.queue.length);
+  const asleep = s.facilities.filter((u) => !u.build && !u.project && !u.queue.length);
   const lineup = groups(s.units.filter(combatReady)).map((group) => {
     const u = group[0];
     return `<button data-cycle="${u.kind}" title="${unitName(u)} × ${group.length}　点击轮巡">${portrait(u)}<b>${group.length}</b></button>`;
@@ -121,6 +141,11 @@ function jobs(s) {
   return (
     heading('jobs', '生产队列', s.jobs.length + (waiting ? ' + ' + waiting : '')) +
     s.jobs.map(jobRow).join('') +
+    (s.tech.length
+      ? '<div class="unlocked"><small>已研究</small>' +
+        s.tech.map((k) => '<span>' + projectName(k, s.faction) + '</span>').join('') +
+        '</div>'
+      : '') +
     (asleep.length
       ? `<div class="idle">空闲 ${asleep.map((u) => `<button data-unit="${u.id}" title="定位 ${unitName(u)} #${u.id}">${unitName(u)}</button>`).join('')}</div>`
       : s.jobs.length
@@ -169,7 +194,7 @@ function loss(s, rule) {
        ${portrait(s, kind)}<strong>${unitName({ kind, faction: s.faction })}</strong><small>${icon('materials')}${value}</small><b>${count}</b></button>`;
       })
       .join('') || empty('尚无战损')) +
-    `<div class="account">${s.kills === null ? '' : `<span>对方损失 <b>${s.kills}</b></span>`}<span>受损中 <b>${s.damaged}</b></span></div>` +
+    `<div class="account">${s.kills === null ? '' : `<span>摧毁敌方 <b>${s.kills}</b></span>`}<span>受损中 <b>${s.damaged}</b></span></div>` +
     (s.disabled
       ? `<div class="account"><span>累计失能 <b>${s.disabled}</b></span><span>修复 <b>${s.restored}</b></span></div>`
       : '') +
@@ -190,7 +215,7 @@ function economy(s) {
       )
       .join('') +
     `<div class="account"><span>交付 <b>${s.deliveries}</b></span><span>出厂 <b>${s.trained}</b></span><span>建成 <b>${s.built}</b></span></div>` +
-    '<div class="caption">仅计矿石交付 · 不含基地被动产出</div>'
+    '<div class="caption">计入矿石与回收入库 · 不含基地被动产出</div>'
   );
 }
 function renderRail(el, side, tab, rule) {
@@ -211,14 +236,15 @@ function renderRail(el, side, tab, rule) {
   } else if (tab === 'economy') {
     put(el, economy(side));
     for (const u of side.units)
-      if (mining(u)) el.querySelector('[data-unit="' + u.id + '"] .meter i').style.width = percent(u.fill);
+      if (mining(u))
+        el.querySelector('[data-unit="' + u.id + '"] .meter i').style.width = percent(u.fill);
   } else put(el, tab === 'army' ? formation(side) : loss(side, rule));
 }
 
 export function board({ game, names, tape, locate, revisit, selection }) {
   const tabsEl = byId('boards');
-  const rails = [byId('rail0'), byId('rail1')],
-    headers = [byId('left'), byId('right')];
+  const rails = game.teams.map((t) => byId('rail' + t)),
+    headers = game.teams.map((t) => byId(['left', 'right', 'third'][t]));
   const container = byId('rails'),
     feed = byId('feed');
   const buttons = Object.entries(tabs).map(
@@ -235,7 +261,7 @@ export function board({ game, names, tape, locate, revisit, selection }) {
   switcher.innerHTML = initial.teams
     .map(
       (s) =>
-        `<button class="side-${s.team}" data-side="${s.team}">${s.team ? '蓝' : '橙'}方 · ${faction(s)}</button>`,
+        `<button class="side-${s.team}" data-side="${s.team}">${['橙', '蓝', '紫'][s.team]}方 · ${faction(s)}</button>`,
     )
     .join('');
   let tab = phone.matches ? '' : 'jobs',
@@ -281,8 +307,10 @@ export function board({ game, names, tape, locate, revisit, selection }) {
   for (const b of tabsEl.children) b.onclick = () => open(tab === b.dataset.panel ? '' : b.dataset.panel);
   for (const [team, el] of headers.entries()) {
     el.querySelector('[data-base]').onclick = () => {
-      const base = visible.teams[team].hq;
-      if (base) locate(base);
+      const sites =
+        visible.teams[team].facilities?.filter((u) => u.kind === 'hq' || u.kind === 'factory') || [];
+      sites.sort((a, b) => Number(b.kind === 'hq') - Number(a.kind === 'hq'));
+      if (sites.length) locate(sites[(sites.findIndex((u) => u.id === selection()) + 1) % sites.length]);
     };
     for (const b of el.querySelectorAll('[data-open]')) b.onclick = () => open(b.dataset.open, team);
     rails[team].onclick = (event) => {

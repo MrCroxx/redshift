@@ -70,8 +70,14 @@ pub extern "C" fn view() -> *const f32 {
                 g.shots.len() as f32,
                 g.kills[0] as f32,
                 g.kills[1] as f32,
-                SEAMS.len() as f32,
+                g.map.seams.len() as f32,
             ]);
+            if g.factions.len() == 3 {
+                a.extend([g.mats[2] as f32, g.fine[2] as f32, g.kills[2] as f32]);
+            }
+            a.push(g.active as f32);
+            a.extend(g.rescue.iter().map(|&v| v as f32));
+            a.extend(g.tech.iter().map(|&v| v as f32));
             for u in &g.units {
                 let rally = u.rally.unwrap_or((-1., -1.));
                 let q = |n: usize| u.queue.get(n).copied().unwrap_or(0) as f32;
@@ -127,6 +133,15 @@ pub extern "C" fn view() -> *const f32 {
                         0.
                     },
                     u.resin as f32,
+                    u.project as f32,
+                    u.study as f32,
+                    u.blueprint as f32,
+                    if u.order == BUILD {
+                        u.target as f32
+                    } else {
+                        u.builder as f32
+                    },
+                    u.growing as u8 as f32,
                 ]);
             }
             for s in &g.shots {
@@ -142,8 +157,8 @@ pub extern "C" fn view() -> *const f32 {
                     s.salvo as f32,
                 ]);
             }
-            for (i, &(x, y)) in SEAMS.iter().enumerate() {
-                a.extend([x, y, g.ore.remaining[i] as f32, mining::CAPACITY as f32]);
+            for (i, &(x, y)) in g.map.seams.iter().enumerate() {
+                a.extend([x, y, g.ore.remaining[i] as f32, g.ore.capacity[i] as f32]);
             }
             a.as_ptr()
         })
@@ -154,6 +169,13 @@ pub extern "C" fn view() -> *const f32 {
 pub extern "C" fn configure(a: usize, b: usize, rift: bool) {
     if a <= ARRAY && b <= ARRAY {
         GAME.with(|c| *c.borrow_mut() = Game::configured([a, b], true, rift));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn caldera(a: usize, b: usize, c: usize) {
+    if a <= ARRAY && b <= ARRAY && c <= ARRAY {
+        GAME.with(|g| *g.borrow_mut() = Game::caldera([a, b, c]));
     }
 }
 
@@ -178,6 +200,18 @@ pub extern "C" fn impulses() -> *const f32 {
             }
             a.as_ptr()
         })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn projects() -> *const f32 {
+    OUT.with(|o| {
+        let mut a = o.borrow_mut();
+        a.clear();
+        for (cost, rare, time) in research::PROJECTS {
+            a.extend([cost as f32, rare as f32, time as f32]);
+        }
+        a.as_ptr()
     })
 }
 

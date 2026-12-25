@@ -7,18 +7,22 @@ pub(super) const DISCHARGE: u32 = 6;
 const TURN: f32 = 0.32; // radians per tick, independent wheel motors
 
 pub(super) struct Ore {
-    pub remaining: [i32; SEAMS.len()],
-    spent: [[bool; SEAMS.len()]; 2],
+    pub remaining: Vec<i32>,
+    pub capacity: Vec<i32>,
+    spent: Vec<Vec<bool>>,
 }
 
 impl Ore {
-    pub fn new() -> Self {
+    pub fn new(map: &Map, teams: usize) -> Self {
+        let capacity: Vec<_> = (0..map.seams.len())
+            .map(|i| if map.rich(i) { CAPACITY * 2 } else { CAPACITY })
+            .collect();
         Self {
-            remaining: [CAPACITY; SEAMS.len()],
-            spent: [[false; SEAMS.len()]; 2],
+            remaining: capacity.clone(),
+            capacity,
+            spent: vec![vec![false; map.seams.len()]; teams],
         }
     }
-
     pub(super) fn haul(
         &mut self,
         u: &mut Entity,
@@ -30,7 +34,10 @@ impl Ore {
         let dest = u.bay;
         // The apron can receive a load along its whole perimeter. A berth
         // guides traffic but the truck need not cross another to reach a pin.
-        let docked = loaded && distance(u.p, home(u.team), HQ) < 1.65;
+        let docked = loaded
+            && peers
+                .iter()
+                .any(|d| d.team == u.team && d.depot() && distance(u.p, d.p, d.kind) < 1.65);
         if !docked && !dest.is_some_and(|p| !loaded && dist(u.p, p) < 0.09) {
             u.work = 0;
             if let Some(goal) = dest {
@@ -52,7 +59,12 @@ impl Ore {
             u.cargo = 0;
         } else if !loaded && u.work >= CUT {
             let seam = (u.target - 1) as usize;
-            u.cargo = PAYLOAD.min(self.remaining[seam]);
+            u.cargo = (if self.capacity[seam] > CAPACITY {
+                PAYLOAD * 3 / 2
+            } else {
+                PAYLOAD
+            })
+            .min(self.remaining[seam]);
             self.remaining[seam] -= u.cargo;
         } else {
             return;
@@ -86,7 +98,7 @@ impl Game {
     pub(super) fn assign_seam(&mut self, i: usize, p: P, explicit: bool) -> i32 {
         let u = &self.units[i];
         let (goal, target) = if explicit {
-            let Some(n) = SEAMS.iter().position(|&q| q == pos(cell(p))) else {
+            let Some(n) = self.map.seams.iter().position(|&q| q == pos(cell(p))) else {
                 return 3;
             };
             let target = n as u32 + 1;
@@ -95,7 +107,7 @@ impl Game {
             }) {
                 return 13;
             }
-            (SEAMS[n], target)
+            (self.map.seams[n], target)
         } else {
             (u.p, 0)
         };
@@ -106,12 +118,24 @@ impl Game {
     }
 
     pub(super) fn dispatch(&mut self) {
+        self.relay_depots();
+        let mut depots: [Vec<(P, usize)>; 3] = std::array::from_fn(|_| Vec::new());
+        for u in self.units.iter().filter(|u| u.depot()) {
+            depots[u.team].push((u.p, u.kind));
+        }
+        let closest = |team: usize, p: P| {
+            depots[team]
+                .iter()
+                .map(|d| d.0)
+                .min_by(|&a, &b| dist(a, p).total_cmp(&dist(b, p)))
+                .unwrap_or(self.map.homes[team])
+        };
         // Resolve faces before assigning haulers so existing and new jobs
         // use the same snapshot. Hidden blockers cannot cancel a reservation.
-        let mut faces = [[None; SEAMS.len()]; 2];
-        for (team, slots) in faces.iter_mut().enumerate() {
+        let mut faces = [[None; CALDERA_SEAMS.len()]; 3];
+        for (team, slots) in faces[..self.factions.len()].iter_mut().enumerate() {
             let fog = &self.fog[team];
-            for (i, &p) in SEAMS.iter().enumerate() {
+            for (i, &p) in self.map.seams.iter().enumerate() {
                 let visible = fog[cell(p)] == 2;
                 if visible && self.ore.remaining[i] == 0 {
                     self.ore.spent[team][i] = true;
@@ -119,7 +143,7 @@ impl Game {
                 if self.ore.spent[team][i] {
                     continue;
                 }
-                slots[i] = cutting_face(&self.map, p, home(team), |q| {
+                slots[i] = cutting_face(&self.map, p, closest(team, p), |q| {
                     !visible
                         || !self
                             .units
@@ -129,7 +153,7 @@ impl Game {
                 .or_else(|| (!visible).then_some(p));
             }
         }
-        let mut claimed = [[false; SEAMS.len()]; 2];
+        let mut claimed = [[false; CALDERA_SEAMS.len()]; 3];
         for u in &mut self.units {
             if u.order != HARVEST || u.target == 0 {
                 continue;
@@ -154,7 +178,6 @@ impl Game {
                 continue;
             }
             let team = u.team;
-            let base = home(team);
             if u.loaded() {
                 let open = |p: P| {
                     self.map.fits(p, radius(TRUCK))
@@ -165,38 +188,67 @@ impl Game {
                                     || parked(v, p))
                         })
                 };
-                if u.work > 0 || u.bay.is_some_and(open) {
+                let ready = &depots[team];
+                if u.work > 0 && ready.iter().any(|&(p, k)| distance(u.p, p, k) < 1.65) {
                     continue;
                 }
-                let bay = [
-                    (-1.3, -2.45),
-                    (1.3, -2.45),
-                    (-2.45, -0.9),
-                    (-2.45, 1.),
-                    (2.45, -0.9),
-                    (2.45, 1.),
-                    (-1.3, 2.45),
-                    (1.3, 2.45),
-                ]
-                .into_iter()
-                .map(|(x, y)| {
-                    let q = (HOME.0 + x, HOME.1 + y);
-                    if team == 0 {
-                        q
-                    } else {
-                        flip(q)
+                if u.bay.is_some_and(|q| {
+                    open(q)
+                        && ready
+                            .iter()
+                            .any(|&(p, k)| dist(p, q) < if k == HQ { 2.9 } else { 1.65 })
+                }) {
+                    continue;
+                }
+                // A load belongs to the truck. Find an accessible berth at the
+                // nearest operational depot, retrying if a relay was cut.
+                let mut bays = vec![];
+                for &(base, k) in ready {
+                    let r = if k == HQ { 1. } else { 0.52 };
+                    for (x, y) in [
+                        (-1.3, -2.45),
+                        (1.3, -2.45),
+                        (-2.45, -0.9),
+                        (-2.45, 1.),
+                        (2.45, -0.9),
+                        (2.45, 1.),
+                        (-1.3, 2.45),
+                        (1.3, 2.45),
+                    ] {
+                        let q = if self.factions.len() == 2 && base == self.map.homes[team] {
+                            let p = (HOME.0 + x, HOME.1 + y);
+                            if team == 0 {
+                                p
+                            } else {
+                                flip(p)
+                            }
+                        } else {
+                            let q = self.map.local(team, (x * r, y * r));
+                            (
+                                q.0 - self.map.homes[team].0 + base.0,
+                                q.1 - self.map.homes[team].1 + base.1,
+                            )
+                        };
+                        if open(q) {
+                            bays.push(q);
+                        }
                     }
-                })
-                .filter(|&p| open(p))
-                .min_by(|&a, &b| dist(a, u.p).total_cmp(&dist(b, u.p)));
+                }
+                bays.sort_by(|&a, &b| dist(a, u.p).total_cmp(&dist(b, u.p)));
+                let bay = bays.into_iter().find(|&q| {
+                    self.map.traversable(u.p, q, radius(TRUCK))
+                        || self.map.route(u.p, q, radius(TRUCK)).first() == Some(&q)
+                });
                 if bay != u.bay {
                     self.units[i].reset_path();
                     self.units[i].work = 0;
                     self.units[i].bay = bay;
                 }
             } else if u.target == 0 {
-                let rank = |p| dist(u.p, p) + 0.7 * dist(base, p);
-                let best = SEAMS
+                let rank = |p| dist(u.p, p) + 0.7 * dist(closest(team, p), p);
+                let best = self
+                    .map
+                    .seams
                     .iter()
                     .enumerate()
                     .filter(|&(n, _)| !claimed[team][n] && faces[team][n].is_some())
@@ -222,7 +274,7 @@ impl Game {
 impl Entity {
     // The recovery kit is carried on the service arm. Calling a loaded
     // hauler away to repair a tank must not discard its finite ore.
-    fn loaded(&self) -> bool {
+    pub(super) fn loaded(&self) -> bool {
         self.cargo > 0 || self.kit
     }
 
@@ -238,7 +290,16 @@ impl Entity {
         } else {
             flip(self.goal)
         };
-        let offset = if seam.0 < HOME.0 { 0.83 } else { -0.83 } / d;
+        let left = if map.homes.len() == 3 {
+            if self.team == 2 {
+                self.goal.0 > map.homes[2].0
+            } else {
+                (self.goal.1 < map.homes[self.team].1) == (self.team == 0)
+            }
+        } else {
+            seam.0 < HOME.0
+        };
+        let offset = if left { 0.83 } else { -0.83 } / d;
         let (x, y) = self.p;
         let (dx, dy) = (self.dest.0 - x, self.dest.1 - y);
         let r = radius(TRUCK);
@@ -305,16 +366,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_face_is_reachable_from_either_apron_on_both_battlefields() {
-        for rift in [false, true] {
-            let g = Game::configured([SHELL, ARRAY], true, rift);
+    fn every_face_is_reachable_from_either_apron_on_all_battlefields() {
+        for (name, g) in [
+            ("basin", Game::configured([SHELL, ARRAY], true, false)),
+            ("rift", Game::configured([SHELL, ARRAY], true, true)),
+            ("caldera", Game::caldera([HUMAN, SHELL, ARRAY])),
+        ] {
             let r = radius(TRUCK);
-            for team in 0..2 {
-                let apron = (HOME.0 - 1.3, HOME.1 - 2.45);
-                let apron = if team == 0 { apron } else { flip(apron) };
+            for (team, &base) in g.map.homes.iter().enumerate() {
+                let apron = g.map.local(team, (-1.3, -2.45));
                 assert!(g.map.fits(apron, r));
-                for p in SEAMS {
-                    let face = cutting_face(&g.map, p, home(team), |_| true).unwrap();
+                for &p in g.map.seams {
+                    let face = cutting_face(&g.map, p, base, |_| true)
+                        .unwrap_or_else(|| panic!("inaccessible {name} {p:?}"));
                     // An A* fallback may stop on the nearest reachable cell.
                     // Only a route ending at the cutting or unloading face counts.
                     for (from, to) in [(apron, face), (face, apron)] {
@@ -323,7 +387,7 @@ mod tests {
                             assert!(g.map.traversable(last, point, r));
                             last = point;
                         }
-                        assert_eq!(last, to, "rift={rift} team={team} ore={p:?}");
+                        assert_eq!(last, to, "{name} team={team} ore={p:?}");
                     }
                 }
             }
@@ -333,14 +397,14 @@ mod tests {
     #[test]
     fn ore_replaces_pads_and_is_not_buildable() {
         let mut g = Game::new();
-        let start = g.mats;
+        let start = g.mats.clone();
         assert_eq!(g.order(0, 0, 6, SEAMS[0], 2), 1);
         assert_eq!(g.place(0, GUN, SEAMS[0]), 2);
         assert_eq!(g.mats, start);
         for p in SEAMS {
             assert_eq!(g.map.ground[cell(flip(p))], 3);
             assert!(g.map.block[cell(p)]);
-            assert!(cutting_face(&g.map, p, HOME, |_| true).is_some());
+            assert!(cutting_face(&g.map, p, HOME, |_| true).is_some(), "{p:?}");
         }
     }
 

@@ -49,6 +49,7 @@ const height = {
 const colors = [
   ['#ff8953', '#ffc393'],
   ['#66ccfc', '#bcf2ff'],
+  ['#c58aff', '#efdaff'],
 ];
 
 // The recent-loss segment follows simulation time. An id from another
@@ -102,7 +103,8 @@ export function drawBars(canvas, scene, game) {
         ? []
         : units.filter(
             (u) =>
-              u.id === active || (!quiet && (mode === 1 || u.build || u.down || u.vacant || u.hp < u.max)),
+              u.id === active ||
+              (!quiet && (mode === 1 || u.build || u.down || u.vacant || u.hp < u.max)),
           );
     // Remember full health even in automatic mode, so a first hit can
     // leave a trail on the exact frame that makes the bar visible.
@@ -167,7 +169,9 @@ export function drawBars(canvas, scene, game) {
       const free = (top) =>
         !occupied.some(
           (q) =>
-            Math.abs(cx - q.x) < (len + q.w) * 0.5 + 5 && top < q.y + q.h + 2 && top + barHeight + 2 > q.y,
+            Math.abs(cx - q.x) < (len + q.w) * 0.5 + 5 &&
+            top < q.y + q.h + 2 &&
+            top + barHeight + 2 > q.y,
         );
       if (!free(y)) {
         y -= barHeight + 4;

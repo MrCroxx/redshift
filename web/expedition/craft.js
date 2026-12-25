@@ -134,8 +134,8 @@ export const black = [0x21202a, 0.62, 0.55],
 const up = V(0, 1, 0);
 export function craft(team, high = true) {
   const body = new T.Group();
-  const paint = [team ? 0x195c80 : 0x92311e, 0.54, 0.55];
-  const light = [team ? 0x46caff : 0xff682d, 0.17, 0.32, 1.96];
+  const paint = [[0x92311e, 0x195c80, 0x653d91][team], 0.54, 0.55];
+  const light = [[0xff682d, 0x46caff, 0xc792ff][team], 0.17, 0.32, 1.96];
   const batches = new Map();
   function group(parent, name, p = [0, 0, 0], rotation) {
     const g = new T.Group();
@@ -209,7 +209,13 @@ export function craft(team, high = true) {
     return body;
   }
   function box(g, m, p, size, rot, r = 0) {
-    mesh(g, high && r > 0 ? new RoundedBoxGeometry(...size, 1, r) : new T.BoxGeometry(...size), m, p, rot);
+    mesh(
+      g,
+      high && r > 0 ? new RoundedBoxGeometry(...size, 1, r) : new T.BoxGeometry(...size),
+      m,
+      p,
+      rot,
+    );
   }
   function ball(g, m, p, size, rot, n = high ? 14 : 8) {
     mesh(

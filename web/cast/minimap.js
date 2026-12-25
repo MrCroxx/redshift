@@ -73,7 +73,7 @@ export function minimap(canvas, land, scene) {
       y = px(u.y);
     c.save();
     c.translate(x, y);
-    c.fillStyle = u.team ? '#59cfff' : '#ff814a';
+    c.fillStyle = ['#ff814a', '#59cfff', '#cf9aff'][u.team];
     c.strokeStyle = '#070e16';
     c.lineWidth = 0.85;
     if (u.vacant || u.down) c.globalAlpha = 0.58;
@@ -99,15 +99,21 @@ export function minimap(canvas, land, scene) {
     }
     c.restore();
   }
+  const echoes = new Map();
+  let last = -1;
   return (frame, intel, id, acc) => {
+    if (intel || frame.tick < last || frame.tick - last > 20) echoes.clear();
+    last = frame.tick;
     c.drawImage(base, 0, 0, W * step, H * step);
     for (const p of frame.deposits) {
       if (p.remaining === 0) continue;
-      c.fillStyle = '#78e8bf';
+      const rich = p.capacity > 240;
+      c.fillStyle = rich ? '#ffe191' : '#78e8bf';
       c.save();
       c.translate(px(p.x), px(p.y));
       c.rotate(Math.PI / 4);
-      c.fillRect(-2.4, -2.4, 4.8, 4.8);
+      const r = rich ? 3.35 : 2.4;
+      c.fillRect(-r, -r, r * 2, r * 2);
       c.restore();
     }
     mapIntel(c, intel);
@@ -144,11 +150,26 @@ export function minimap(canvas, land, scene) {
     }
     // Shot coordinates are absent in a team perspective. Never flash a
     // distant engagement based on the unfiltered replay.
-    for (const shot of frame.shots) {
-      c.strokeStyle = '#ffdf9999';
-      c.lineWidth = 1.2;
-      dot(px(shot.bx), px(shot.by), 5 + acc * 3);
-      c.stroke();
+    if (!intel) {
+      for (const shot of frame.shots) {
+        const key = Math.floor(shot.bx / 4) + ':' + Math.floor(shot.by / 4);
+        if (!echoes.has(key) || frame.tick - echoes.get(key).at >= 10)
+          echoes.set(key, { x: shot.bx, y: shot.by, at: frame.tick });
+      }
+      c.save();
+      c.lineWidth = 1.5;
+      c.strokeStyle = '#ffdb93';
+      for (const [key, s] of echoes) {
+        const age = (frame.tick - s.at + acc) / 18;
+        if (age > 1) {
+          echoes.delete(key);
+          continue;
+        }
+        c.globalAlpha = 0.88 * (1 - age);
+        dot(px(s.x), px(s.y), 5 + age * 13);
+        c.stroke();
+      }
+      c.restore();
     }
   };
 }

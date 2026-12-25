@@ -58,7 +58,9 @@ async function test(dir) {
       await draw();
     };
     const draw = () =>
-      page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+      page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      );
     const map = async () => {
       await draw();
       return $('#map').evaluate((c) => c.toDataURL());
@@ -108,8 +110,8 @@ async function test(dir) {
       await $('.job').count(),
       tape.stats().teams.reduce((n, t) => n + t.jobs.length, 0),
     );
-    assert.equal(await $('.job[data-unit="9"] .eta').textContent(), '9.6s');
-    assert.equal(await $('.job[data-unit="9"] .meter i').evaluate((el) => el.style.width), '20%');
+    assert.equal(await $('.job[data-unit="9"] .eta').textContent(), '10.9s');
+    assert.equal(await $('.job[data-unit="9"] .meter i').evaluate((el) => el.style.width), '9%');
     assert.match(
       await $('.job .portrait')
         .first()
@@ -182,7 +184,7 @@ async function test(dir) {
     await click('#auto');
     await key('2');
     assert.match(await text('#rail0'), /编制占用/);
-    await seek(720);
+    await seek(670);
     await click('#rail0 [data-cycle="guard"]');
     assert.equal((await text('#choice b')).trim(), '警戒兵');
     const first = await text('#choice .traits .row:first-child small');
@@ -208,7 +210,7 @@ async function test(dir) {
     await page.mouse.dblclick(640, 400);
     await page.waitForSelector('#follow.on');
     await click('#pause');
-    await page.waitForFunction(() => +document.querySelector('#progress').value > 725);
+    await page.waitForFunction(() => +document.querySelector('#progress').value > 675);
     await pause();
     assert.match(await text('#choice'), /直射车/);
     console.log(

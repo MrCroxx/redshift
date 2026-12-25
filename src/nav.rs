@@ -17,9 +17,10 @@ pub const fn flip(p: P) -> P {
     (W as f32 - 1. - p.0, H as f32 - 1. - p.1)
 }
 pub const HOME: P = (7., 21.);
+const DUEL_HOMES: [P; 2] = [HOME, flip(HOME)];
 // Independent ore faces in three irregular belts. Their bedrock remains
 // impassable after exhaustion. Keep the other half of the map rotationally fair.
-const BELTS: [P; 10] = [
+const BELTS: [P; 16] = [
     (3., 14.),
     (7., 14.),
     (11., 14.),
@@ -30,6 +31,12 @@ const BELTS: [P; 10] = [
     (19., 33.),
     (17., 35.),
     (23., 34.),
+    (6., 35.),
+    (10., 34.),
+    (14., 35.),
+    (19., 1.),
+    (22., 2.),
+    (25., 1.),
 ];
 pub const SEAMS: [P; BELTS.len() * 2] = {
     let mut a = [(0., 0.); BELTS.len() * 2];
@@ -41,7 +48,52 @@ pub const SEAMS: [P; BELTS.len() * 2] = {
     }
     a
 };
+// The three HQs form an almost equilateral triangle (28, 27.78, 27.78).
+// Each rear apron is the same local layout, rotated with its approach.
+const CALDERA_HOMES: [P; 3] = [(16., 32.), (44., 32.), (30., 8.)];
+pub const CALDERA_SEAMS: [P; 36] = [
+    (9., 29.),
+    (9., 32.),
+    (9., 35.),
+    (51., 35.),
+    (51., 32.),
+    (51., 29.),
+    (33., 1.),
+    (30., 1.),
+    (27., 1.),
+    // Second workings on the sheltered outer slopes.
+    (5., 30.),
+    (5., 34.),
+    (12., 24.),
+    (55., 34.),
+    (55., 30.),
+    (48., 24.),
+    (22., 4.),
+    (38., 4.),
+    (24., 2.),
+    // Exposed expansion sites between the armies.
+    (14., 13.),
+    (18., 12.),
+    (46., 13.),
+    (42., 12.),
+    (28., 35.),
+    (32., 35.),
+    (6., 17.),
+    (9., 19.),
+    (54., 17.),
+    (51., 19.),
+    (27., 27.),
+    (33., 27.),
+    (12., 16.),
+    (16., 16.),
+    (48., 16.),
+    (44., 16.),
+    (26., 32.),
+    (34., 32.),
+];
 pub struct Map {
+    pub homes: &'static [P],
+    pub seams: &'static [P],
     // 0 basin, 1 rock, 2 ridge, 3 ore-bearing rock
     pub ground: [u8; N],
     pub block: [bool; N],
@@ -58,6 +110,8 @@ impl Map {
     }
     pub fn battlefield(rift: bool) -> Self {
         let mut m = Self {
+            homes: &DUEL_HOMES,
+            seams: &SEAMS,
             ground: [0; N],
             block: [false; N],
             revision: 0,
@@ -122,11 +176,72 @@ impl Map {
                 m.block[j] = h == 1;
             }
         }
-        for p in SEAMS {
-            m.ground[cell(p)] = 3;
-            m.block[cell(p)] = true;
-        }
+        m.place_ore();
         m
+    }
+    pub fn caldera() -> Self {
+        let mut m = Self {
+            homes: &CALDERA_HOMES,
+            seams: &CALDERA_SEAMS,
+            ground: [0; N],
+            block: [false; N],
+            revision: 0,
+        };
+        // Three basalt spurs surround a clear central floor. Each approach
+        // has a shoulder with long sight lines and a route around its back.
+        for i in 0..N {
+            let (x, y) = pos(i);
+            let dx = (x - 30.).abs();
+            let oval = |a: f32, b: f32, w: f32, h: f32| {
+                ((dx - a) / w).powi(2) + ((y - b) / h).powi(2) < 1.
+            };
+            let rock = oval(29., 1., 9., 8.)
+                || oval(22., 11., 3.7, 3.3)
+                || oval(11., 2., 1.4, 3.)
+                || oval(27., 23., 5.3, 2.8)
+                || oval(11.7, 19.6, 2.4, 2.4)
+                || oval(7.2, 21., 1.7, 2.1)
+                || oval(0., 30., 2.5, 1.95)
+                || oval(8., 37., 2.1, 1.4);
+            let ridge = oval(16., 16., 3.1, 1.9)
+                || oval(5.6, 17.7, 3.3, 1.6)
+                || oval(9.2, 25., 2.7, 2.2)
+                || oval(4.7, 30.2, 2.6, 2.1)
+                || oval(0., 23.3, 2.5, 2.)
+                || oval(22., 20., 2.6, 2.3);
+            m.ground[i] = if rock {
+                1
+            } else if ridge {
+                2
+            } else {
+                0
+            };
+            m.block[i] = rock;
+        }
+        m.place_ore();
+        m
+    }
+    pub fn rich(&self, i: usize) -> bool {
+        if self.homes.len() == 3 {
+            (18..24).contains(&i) || i >= 30
+        } else {
+            i % BELTS.len() >= 10
+        }
+    }
+    pub fn local(&self, team: usize, (x, y): P) -> P {
+        let (dx, dy) = match team {
+            0 => (x, y),
+            1 => (-x, -y),
+            _ => (-y, x),
+        };
+        let p = self.homes[team];
+        (p.0 + dx, p.1 + dy)
+    }
+    fn place_ore(&mut self) {
+        for &p in self.seams {
+            self.ground[cell(p)] = 3;
+            self.block[cell(p)] = true;
+        }
     }
     pub fn optical(&self, from: P, to: P, base: f32) -> bool {
         let level = self.ground[cell(from)] == 2;

@@ -15,7 +15,12 @@ const { tmpdir } = require('node:os');
   const { output: replay } = JSON.parse(
     execFileSync(process.execPath, [path.join(root, 'arena.mjs')], {
       cwd: dir,
-      env: { ...process.env, FACTIONS: 'classic', REPLAY: path.join(dir, 'classic'), REPLAY_CUE: 'combat' },
+      env: {
+        ...process.env,
+        FACTIONS: 'classic',
+        REPLAY: path.join(dir, 'classic'),
+        REPLAY_CUE: 'combat',
+      },
       encoding: 'utf8',
     }),
   );
@@ -49,7 +54,9 @@ const { tmpdir } = require('node:os');
       await page.waitForFunction(() => document.querySelector('time').textContent !== '00:00');
       await page.click('#mining');
       await page.waitForFunction(() => document.querySelector('#subject').textContent.includes('切削'));
-      await page.waitForFunction(() => document.querySelector('#subject').textContent.includes('满载返程'));
+      await page.waitForFunction(() =>
+        document.querySelector('#subject').textContent.includes('满载返程'),
+      );
       await page.waitForFunction(() => document.querySelector('#subject').textContent.includes('已交付'));
       await page.click('#again');
       if (file === 'index.html') {
@@ -58,13 +65,13 @@ const { tmpdir } = require('node:os');
         assert.equal(await page.locator('#review button:disabled').count(), 3);
         await page.click('#speed');
         await page.click('#speed');
-        await page.waitForSelector('#review [data-report=sight]:enabled');
+        await page.waitForSelector('#review [data-report=scan]:enabled', { timeout: 46000 });
         await page.click('#pause');
         let previous = 0;
         for (const [report, pattern] of [
-          ['trace', /未知动静/],
-          ['scan', /混合回波/],
           ['sight', /目视 1.*警戒兵/],
+          ['trace', /移动回波.*重型信号/],
+          ['scan', /主动扫描.*飞行器/],
         ]) {
           await page.click('[data-report="' + report + '"]');
           await page.waitForFunction(

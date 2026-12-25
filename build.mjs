@@ -11,6 +11,7 @@ for (const [entry, page] of [
   ['viewer', 'index'],
   ['showroom', 'showroom'],
   ['gothic', 'gothic'],
+  ['codex', 'codex'],
 ]) {
   const bundle = await build({
     entryPoints: ['web/' + entry + '.js'],
@@ -28,8 +29,14 @@ for (const [entry, page] of [
         readFileSync('web/cast/portraits.webp').toString('base64'),
       ),
     )
+    .replace('__CODEX_CSS__', () =>
+      readFileSync('web/codex.css', 'utf8').replace('__PORTRAITS__', () =>
+        readFileSync('web/cast/portraits.webp').toString('base64'),
+      ),
+    )
     .replace('__WASM__', () => bytes.toString('base64'))
-    .replace('__GAME__', () => bundle.outputFiles[0].text);
+    // Three's embedded GLSL contains line-ending spaces in its directives.
+    .replace('__GAME__', () => bundle.outputFiles[0].text.replace(/[ \t]+$/gm, ''));
   const document = html + '\n<!--\n' + license + '-->\n';
   // Keep the checked-in entry points reproducible and archive each build separately.
   writeFileSync(page + '.html', document);

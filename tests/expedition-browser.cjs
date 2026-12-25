@@ -94,7 +94,7 @@ async function check(dir) {
         total++;
       }
     }
-    assert.equal(total, 35);
+    assert.equal(total, 38);
     assert.equal(await locator('#progress').inputValue(), stamp);
     await page.mouse.move(340, 275);
     await page.mouse.down();
@@ -105,7 +105,7 @@ async function check(dir) {
     await page.waitForFunction((t) => document.querySelector('#progress').value !== t, stamp);
     await paused();
     assert.deepEqual(errors, []);
-    console.log('35 high detail specimens, rotation, playback suspension and resume passed');
+    console.log('38 high detail specimens, rotation, playback suspension and resume passed');
 
     for (const [i, log] of matches.entries()) {
       if (i) {
@@ -184,7 +184,9 @@ async function check(dir) {
           assert.match(await locator('#subject').textContent(), /号完成接管/);
         } else if (mark.extended) {
           assert(
-            (await locator('#subject').textContent()).includes(mark.distance + ' 格 / 常规 ' + mark.range),
+            (await locator('#subject').textContent()).includes(
+              mark.distance + ' 格 / 常规 ' + mark.range,
+            ),
           );
         }
         await team(full ? 0 : 1 - mark.team);
@@ -215,7 +217,7 @@ async function check(dir) {
     await page.click('#guide-exit');
     await page.goto(pathToFileURL(path.join(root, 'index.html')).href);
     await page.waitForSelector('#loading[hidden]', { state: 'attached' });
-    assert.equal(await locator('#matches option').count(), 19);
+    assert.equal(await locator('#matches option').count(), 20);
     await page.waitForFunction(() => document.querySelector('time').textContent !== '00:00');
     assert.deepEqual(errors, []);
     console.log('Deep link, narrow guide and live map selector passed');

@@ -6,6 +6,7 @@ import { large, radius } from '../roster.js';
 // inside a disk. Measurements use the indices of each moving mesh only.
 const reach = {
   human: {
+    lab: 0.765,
     hq: 3.82,
     factory: 2.17,
     turret: 0.76,
@@ -14,11 +15,12 @@ const reach = {
     tank: 1.38,
     drone: 1.1,
     listener: 0.84,
-    flak: 0.82,
+    flak: 0.872,
     microphone: 0.59,
     jammer: 0.59,
   },
   shell: {
+    lab: 0.755,
     hq: 2.11,
     factory: 2.06,
     turret: 0.76,
@@ -34,6 +36,7 @@ const reach = {
     pilot: 0.5,
   },
   array: {
+    lab: 0.699,
     hq: 1.76,
     factory: 1.79,
     turret: 0.69,

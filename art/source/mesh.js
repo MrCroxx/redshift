@@ -4,7 +4,8 @@ import { finishes } from './tooling.js';
 export function geometry(p, team = 0, ao) {
   const g = new T.BufferGeometry(),
     count = p.vertices.length / 3;
-  if (ao && ao.length !== count) throw new Error('Stale occlusion for ' + p.name + '. Run npm run assets');
+  if (ao && ao.length !== count)
+    throw new Error('Stale occlusion for ' + p.name + '. Run npm run assets');
   const colours = new Float32Array(p.colors),
     indices = finishes.map(() => []);
   for (let face = 0; face < p.slots.length; face++) {
@@ -15,7 +16,12 @@ export function geometry(p, team = 0, ao) {
       const k = v * 3;
       if (team && slot === 3) {
         const value = colours[k];
-        colours.set([0.012 * value, 0.39 * value, 0.98 * value], k);
+        colours.set(
+          team === 2
+            ? [0.47 * value, 0.125 * value, 0.98 * value]
+            : [0.012 * value, 0.39 * value, 0.98 * value],
+          k,
+        );
       }
       const a = ao ? ao[v] / 255 : 1;
       for (let j = k; j < k + 3; j++) colours[j] = Math.min(1, colours[j] * a);

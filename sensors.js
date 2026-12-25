@@ -89,14 +89,23 @@ export function signals(team, frame, previous, fog, width, history, terrain = nu
   }
   for (const u of units) {
     if (u.team === team || u.down || u.vacant || illuminated(u)) continue;
-    if ((u.pulse || (u.kind === 'jammer' && !u.build)) && own.some((v) => dist(v, u) <= acoustics.exposure))
+    if (
+      (u.pulse || (u.kind === 'jammer' && !u.build)) &&
+      own.some((v) => dist(v, u) <= acoustics.exposure)
+    )
       report(u, 'emission', 'presence');
     if (!weight[u.kind]) continue;
     const shielded = jammed(u);
     const scanned = own.some((v) => v.pulse && dist(v, u) <= scanRadius(v));
     if (scanned) {
       if (shielded) report(u, 'scan', 'presence');
-      else report(u, 'scan', 'class', u.kind === 'drone' ? 'air' : weight[u.kind] === 1 ? 'foot' : 'vehicle');
+      else
+        report(
+          u,
+          'scan',
+          'class',
+          u.kind === 'drone' ? 'air' : weight[u.kind] === 1 ? 'foot' : 'vehicle',
+        );
       if (!terrain) continue;
     }
     // The unshelled pilot has no motor or metal chassis. Only active
@@ -128,11 +137,16 @@ export function signals(team, frame, previous, fog, width, history, terrain = nu
     );
     if (!hits.length) continue;
     const resolved = !shielded && baseline(hits);
-    report(u, 'ground', resolved ? 'size' : 'presence', resolved ? (mass === 3 ? 'heavy' : 'light') : null);
+    report(
+      u,
+      'ground',
+      resolved ? 'size' : 'presence',
+      resolved ? (mass === 3 ? 'heavy' : 'light') : null,
+    );
   }
   if (terrain)
     for (const p of impulses) {
-      if (p.team === team || illuminated(p)) continue;
+      if ((p.receiver != null && p.receiver !== team) || p.team === team || illuminated(p)) continue;
       const heavy = [6, 8, 13].includes(p.k);
       const source = p.k === 8 ? signature.siege : heavy ? signature.cannon : signature.gun;
       listen(p, 'air', source.air, heavy, p.listeners);
@@ -146,5 +160,7 @@ export function signals(team, frame, previous, fog, width, history, terrain = nu
     if (tick - c.at >= 40 || fresh.has(cell(c))) continue;
     result.push({ ...c, radius: (c.quality === 'class' ? 1.5 : 3) + (tick - c.at) * 0.21 });
   }
-  return result.sort((a, b) => b.at - a.at || a.x - b.x || a.y - b.y || a.channel.localeCompare(b.channel));
+  return result.sort(
+    (a, b) => b.at - a.at || a.x - b.x || a.y - b.y || a.channel.localeCompare(b.channel),
+  );
 }

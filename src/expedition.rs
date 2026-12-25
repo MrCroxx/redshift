@@ -128,7 +128,7 @@ impl Entity {
             if !map.optical(v.p, target.p, v.sight()) {
                 return None;
             }
-            if dist(v.p, self.p) <= 14. && map.los(v.p, self.p) {
+            if dist(v.p, self.p) <= 7. && map.los(v.p, self.p) {
                 return Some(0);
             }
             units
@@ -172,7 +172,7 @@ mod tests {
         game.units.clear();
         game.map.ground.fill(0);
         game.map.block.fill(false);
-        game.fog = [[0; N]; 2];
+        game.fog.fill([0; N]);
         game
     }
 
@@ -232,6 +232,10 @@ mod tests {
         g.spawn(0, LISTENER, (9., 12.), false);
         g.spawn(0, MICROPHONE, (8., 14.), true);
         g.units[3].build = 1;
+        g.spawn(0, TRUCK, (8., 15.4), false);
+        let id = g.units[3].id;
+        g.units[4].face = -std::f32::consts::FRAC_PI_2;
+        assert_eq!(g.order(0, g.units[4].id, RESUME, HOME, id), 0);
         let p = g.units[2].p;
         g.order(0, g.units[2].id, MOVE, (5., 12.), 0);
         g.see();
@@ -417,7 +421,7 @@ mod tests {
             (0, LANCE, (10., 10.)),
             (1, TRUCK, (18., 10.)),
             (0, BEACON, (15., 5.)),
-            (0, BEACON, (15., 15.)),
+            (0, BEACON, (15., 14.)),
         ] {
             g.spawn(t, k, p, false);
         }
@@ -517,7 +521,7 @@ mod tests {
         g.step();
         assert_eq!(g.units[2].hp, profile(HUMAN, DRONE).hp - 22);
         assert_eq!(g.units[1].hp, profile(HUMAN, GUARD).hp);
-        for (x, damage) in [(14., 1), (6., 5)] {
+        for (x, damage) in [(14., 2), (6., 6)] {
             let mut g = open(SHELL);
             g.spawn(0, BULWARK, (10., 10.), false);
             g.spawn(1, GUARD, (x, 10.), false);

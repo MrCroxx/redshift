@@ -1,13 +1,20 @@
+mod construction;
+use construction::{BUILD, RESUME};
+mod industry;
 mod mining;
 pub mod nav;
 use mining::Ore;
 use nav::*;
+mod research;
 mod roster;
 pub use roster::*;
 mod crew;
 mod expedition;
 mod spectator;
 use spectator::{Change, Event, Job};
+const SALVAGE: u8 = 20;
+const ROOT: u8 = 21;
+const ROOT_COST: i32 = 105;
 const LEAVE: u8 = 18;
 const BOARD: u8 = 19;
 const REFIT: u8 = 16;
@@ -47,8 +54,14 @@ pub struct Entity {
     pub p: P,
     hp: i32,
     build: u32,
+    blueprint: usize,
+    builder: u32,
+    growing: bool,
     queue: Vec<usize>,
     job: Job,
+    project: usize,
+    study: u32,
+    tech: u8,
     left: u32,
     rally: Option<P>,
     order: u8,
@@ -156,11 +169,8 @@ impl Entity {
         };
         let d = dist(q, self.p);
         let traction = if self.resin > 0 { 0.65 } else { 1. };
-        let step = (profile(self.faction, self.kind).speed
-            * traction
-            * if self.silent { 0.55 } else { 1. }
-            / HZ as f32)
-            .min(d);
+        let step =
+            (self.speed() * traction * if self.silent { 0.55 } else { 1. } / HZ as f32).min(d);
         let (x, y) = (self.p.0, self.p.1);
         let v = ((q.0 - x) / d, (q.1 - y) / d);
         let r = radius(self.kind);
@@ -247,16 +257,19 @@ pub struct Game {
     pub units: Vec<Entity>,
     pub tick: u32,
     pub result: i32,
-    pub mats: [i32; 2],
-    pub fine: [i32; 2],
-    pub fog: [[u8; N]; 2],
+    pub mats: Vec<i32>,
+    pub fine: Vec<i32>,
+    pub fog: Vec<[u8; N]>,
     pub shots: Vec<Shot>,
     pub events: Vec<Event>,
     pub pickups: Vec<Pickup>,
-    pub kills: [i32; 2],
-    pub factions: [usize; 2],
+    pub kills: Vec<i32>,
+    pub factions: Vec<usize>,
     pub expedition: bool,
-    next: [u32; 2],
+    next: Vec<u32>,
+    active: u8,
+    rescue: Vec<u32>,
+    tech: Vec<u8>,
 }
 impl Default for Game {
     fn default() -> Self {
@@ -268,31 +281,42 @@ impl Game {
         Self::configured([HUMAN; 2], false, false)
     }
     pub fn configured(factions: [usize; 2], expedition: bool, rift: bool) -> Self {
+        Self::start(&factions, expedition, Map::battlefield(rift))
+    }
+    pub fn caldera(factions: [usize; 3]) -> Self {
+        Self::start(&factions, true, Map::caldera())
+    }
+    fn start(factions: &[usize], expedition: bool, map: Map) -> Self {
+        let n = factions.len();
         let mut g = Self {
-            factions,
+            factions: factions.to_vec(),
             expedition,
-            map: Map::battlefield(rift),
-            ore: Ore::new(),
+            ore: Ore::new(&map, n),
+            map,
             units: vec![],
             tick: 0,
             result: -1,
-            mats: [215; 2],
-            fine: [30; 2],
-            fog: [[0; N]; 2],
+            mats: vec![215; n],
+            fine: vec![30; n],
+            fog: vec![[0; N]; n],
             shots: vec![],
             events: vec![],
             pickups: vec![],
-            kills: [0; 2],
-            next: [1, 2],
+            kills: vec![0; n],
+            next: (1..=n as u32).collect(),
+            active: (1 << n) - 1,
+            rescue: vec![0; n],
+            tech: vec![0; n],
         };
-        for t in 0..2 {
-            for (k, p) in [
-                (HQ, HOME),
-                (TRUCK, (4., 18.)),
-                (TRUCK, (7., 17.)),
-                (TRUCK, (10., 18.)),
-            ] {
-                g.spawn(t, k, if t == 0 { p } else { flip(p) }, false);
+        for t in 0..n {
+            g.spawn(t, HQ, g.map.homes[t], false);
+            let apron = if n == 3 {
+                [(-3., -3.), (-4., 0.), (-3., 3.)]
+            } else {
+                [(-3., -3.), (0., -4.), (3., -3.)]
+            };
+            for p in apron {
+                g.spawn(t, TRUCK, g.map.local(t, p), false);
             }
         }
         g.see();
@@ -306,21 +330,33 @@ impl Game {
         if !mobile(k) {
             self.map.mark(p, size(k), true)
         }
-        let mut face = if t == 0 { 0. } else { std::f32::consts::PI };
+        let mut face = match t {
+            0 => 0.,
+            1 => std::f32::consts::PI,
+            _ => std::f32::consts::FRAC_PI_2,
+        };
         if k == TRUCK {
-            face -= std::f32::consts::FRAC_PI_2;
+            face -= if self.factions.len() == 3 {
+                std::f32::consts::PI
+            } else {
+                std::f32::consts::FRAC_PI_2
+            };
         }
         let faction = self.factions[t];
         let spec = profile(faction, k);
         // Own serials must not skip a number when the opponent queues or
         // constructs something in fog. Keep classic recordings on their
-        // original counter and use separate odd/even streams on new maps.
+        // original counter and use a separate stream per expedition commander.
         let id = if returning != 0 {
             returning
         } else {
             let stream = if self.expedition { t } else { 0 };
             let id = self.next[stream];
-            self.next[stream] += if self.expedition { 2 } else { 1 };
+            self.next[stream] += if self.expedition {
+                self.factions.len() as u32
+            } else {
+                1
+            };
             id
         };
         let mut u = Entity {
@@ -346,9 +382,15 @@ impl Game {
             } else {
                 spec.hp
             },
+            blueprint: 0,
+            builder: 0,
+            growing: false,
             build: if building { TIME[k] } else { 0 },
             queue: vec![],
             job: Job::default(),
+            tech: self.tech[t],
+            project: 0,
+            study: 0,
             left: 0,
             rally: None,
             order: IDLE,
@@ -435,7 +477,11 @@ impl Game {
         self.fine[t] -= RARE[k];
     }
     pub fn place(&self, t: usize, k: usize, p: P) -> i32 {
-        if t > 1
+        self.site(t, k, p, None)
+    }
+    fn site(&self, t: usize, k: usize, p: P, root: Option<u32>) -> i32 {
+        if t >= self.factions.len()
+            || self.active & (1 << t) == 0
             || !constructible(k)
             || (!self.expedition && k > DRONE)
             || !allowed(self.factions[t], k)
@@ -478,33 +524,34 @@ impl Game {
             }
         }
         if self.units.iter().any(|u| {
-            u.kind != DRONE
+            Some(u.id) != root
+                && u.kind != DRONE
                 && (p.0 - u.p.0).abs() < r as f32 + 0.5 + radius(u.kind)
                 && (p.1 - u.p.1).abs() < r as f32 + 0.5 + radius(u.kind)
         }) {
             return 2;
         }
-        if !self.afford(t, k) {
+        let funded = if root.is_some() {
+            self.mats[t] >= ROOT_COST
+        } else {
+            self.afford(t, k)
+        };
+        if !funded {
             return 5;
         }
         0
     }
     pub fn order(&mut self, t: usize, id: u32, op: u8, p: P, arg: u32) -> i32 {
-        if t > 1 || self.result >= 0 || !p.0.is_finite() || !p.1.is_finite() {
+        if t >= self.factions.len()
+            || self.active & (1 << t) == 0
+            || self.result >= 0
+            || !p.0.is_finite()
+            || !p.1.is_finite()
+        {
             return 1;
         }
         let p = (p.0.clamp(0., W as f32 - 1.), p.1.clamp(0., H as f32 - 1.));
         let k = arg as usize;
-        if op == 6 {
-            let p = pos(cell(p));
-            let r = self.place(t, k, p);
-            if r != 0 {
-                return r;
-            }
-            self.charge(t, k);
-            self.spawn(t, k, p, true);
-            return 0;
-        }
         let Some(i) = self
             .units
             .iter()
@@ -516,6 +563,38 @@ impl Game {
         let faction = self.factions[t];
         if self.units[i].refit > 0 {
             return 14;
+        }
+        if self.units[i].order == BUILD {
+            if !matches!(op, MOVE | 4 | 11) && !(op == HARVEST && arg == 0) {
+                return 20;
+            }
+            self.drop_project(i);
+            if op == 11 || op == HARVEST {
+                return 0;
+            }
+        }
+        if op == BUILD {
+            return self.commission(i, k, p, 0);
+        }
+        if op == RESUME && arg > 0 {
+            return self.commission(i, 0, p, arg);
+        }
+        if op == research::ORDER {
+            return self.research(i, k);
+        }
+        if op == ROOT {
+            return self.root_colony(i);
+        }
+        if op == SALVAGE {
+            if !self.expedition || faction != HUMAN || kind != TRUCK {
+                return 1;
+            }
+            if self.units[i].cargo > 0 || self.units[i].kit {
+                return 15;
+            }
+            let at = self.units[i].p;
+            self.units[i].command(SALVAGE, at, 0);
+            return 0;
         }
         if matches!(op, LEAVE | BOARD) {
             return self.transfer_order(i, op, arg);
@@ -693,19 +772,25 @@ impl Game {
         self.events.clear();
         self.dispatch();
         let snapshot = self.units.clone();
-        let mut dmg = vec![0; snapshot.len()];
+        let mut dmg = vec![[0; 3]; snapshot.len()];
         let mut patch = vec![0; snapshot.len()];
-        let mut coated = vec![false; snapshot.len()];
+        let mut coated = vec![0u32; snapshot.len()];
         let mut repairs = vec![];
         let mut births = vec![];
+        let mut paid = [false; 3];
         for u in &mut self.units {
             let t = u.team;
             let k = u.kind;
             let spec = profile(u.faction, k);
-            u.sources = [0; 2];
+            if k != BEACON {
+                u.sources = [0; 2];
+            }
             u.relays = [0; 2];
             u.boarded = 0;
             if u.build > 0 {
+                if !u.supplied(&snapshot, &self.map) {
+                    continue;
+                }
                 let part = |n| spec.hp * 3 * n / (4 * TIME[k] as i32);
                 u.hp += part(u.build as i32) - part(u.build as i32 - 1);
                 u.build -= 1;
@@ -744,7 +829,8 @@ impl Game {
                 }
                 continue;
             }
-            if k == HQ {
+            if k == HQ && !paid[t] {
+                paid[t] = true;
                 if self.tick.is_multiple_of(5) {
                     self.mats[t] += 1
                 }
@@ -764,7 +850,11 @@ impl Game {
                 };
                 u.left = u.left.saturating_sub(1 + boost);
                 if u.left == 0 {
-                    let p = (u.p.0 + if t == 0 { 2. } else { -2. }, u.p.1);
+                    let p = match t {
+                        0 => (u.p.0 + 2., u.p.1),
+                        1 => (u.p.0 - 2., u.p.1),
+                        _ => (u.p.0, u.p.1 + 2.),
+                    };
                     let next = u.queue[0];
                     let mut best = None;
                     let mut score = f32::MAX;
@@ -831,6 +921,10 @@ impl Game {
                     u.sources[0] = target;
                 }
             }
+            if u.order == BUILD {
+                u.approach(&self.map, &snapshot);
+                continue;
+            }
             if k == TRUCK && u.order == HARVEST {
                 let load = u.cargo;
                 self.ore.haul(u, &self.map, &snapshot, &mut self.mats[t]);
@@ -847,13 +941,13 @@ impl Game {
                         if u.work == 80 {
                             repairs.push(e.id);
                             u.kit = false;
-                            u.command(HARVEST, home(t), 0);
+                            u.command(HARVEST, self.map.homes[t], 0);
                         }
                     } else {
                         u.walk(&self.map, e.p, &snapshot, false);
                     }
                 } else {
-                    u.command(HARVEST, home(t), 0);
+                    u.command(HARVEST, self.map.homes[t], 0);
                 }
                 continue;
             }
@@ -875,14 +969,15 @@ impl Game {
                         u.goal = e.p;
                     }
                     // Indirect fire can use a spotter on the other side of a ridge.
-                    let cross =
-                        if (k == LANCE || (k == TANK && u.faction == ARRAY)) && d <= range + 3.0 {
-                            u.crossfix(e, &snapshot, &self.map)
-                        } else {
-                            None
-                        };
+                    let cross = if (k == LANCE || (k == TANK && u.faction == ARRAY))
+                        && d <= range + u.fix_bonus()
+                    {
+                        u.crossfix(e, &snapshot, &self.map)
+                    } else {
+                        None
+                    };
                     let reach = if cross.is_some() {
-                        range + 3.0
+                        range + u.fix_bonus()
                     } else if k == FLAK && e.kind == DRONE {
                         8.5
                     } else {
@@ -947,13 +1042,13 @@ impl Game {
                             },
                         )
                     };
+                    let pen = pen + u.penetration();
                     let hit = |v: &Entity, n: i32| {
                         let f = (u.p.1 - v.p.1).atan2(u.p.0 - v.p.0);
-                        let arm = profile(v.faction, v.kind).armour
-                            + frontline_shield(v.kind, (f - v.aim).cos());
+                        let arm = v.defence((f - v.aim).cos());
                         (n - (arm - pen).max(0)).max(1)
                     };
-                    dmg[i] += hit(e, amount);
+                    dmg[i][t] += hit(e, amount + u.strike());
                     // A direct hit from a coiled shell gums up ground locomotion.
                     // Apply it after both sides move, so turn order cannot
                     // change the duration. Further hits refresh the coating.
@@ -963,12 +1058,12 @@ impl Game {
                         && mobile(e.kind)
                         && e.kind != DRONE
                     {
-                        coated[i] = true;
+                        coated[i] = coated[i].max(u.resin_ticks());
                     }
                     if u.siege {
                         for (j, v) in snapshot.iter().enumerate() {
                             if j != i && v.kind != DRONE && dist(v.p, e.p) < 1.8 {
-                                dmg[j] += hit(v, 25);
+                                dmg[j][t] += hit(v, 25);
                             }
                         }
                     }
@@ -1065,19 +1160,16 @@ impl Game {
                 self.units.last_mut().unwrap().command(PUSH, r, 0);
             }
         }
-        let mut dead = [false; 2];
+        let mut lost = 0u8;
         for (i, (u, damage)) in self.units.iter_mut().zip(dmg).enumerate() {
-            u.resin = if coated[i] {
-                25
-            } else {
-                u.resin.saturating_sub(1)
-            };
+            u.resin = coated[i].max(u.resin.saturating_sub(1));
             if u.p == snapshot[i].p {
                 u.still = u.still.saturating_add(1);
             } else {
                 u.still = 0;
             }
-            u.hp = (u.hp + patch[i]).min(profile(u.faction, u.kind).hp) - damage;
+            u.hp =
+                (u.hp + patch[i]).min(profile(u.faction, u.kind).hp) - damage.iter().sum::<i32>();
             if u.hp <= 0 {
                 if u.kind == TANK && u.faction == HUMAN && !u.saved {
                     u.down = true;
@@ -1089,13 +1181,23 @@ impl Game {
                     u.deploy = 0;
                     u.command(IDLE, u.p, 0);
                 } else {
-                    self.kills[1 - u.team] += 1;
+                    // Duels keep the historical opponent-loss score. In a
+                    // three-way exchange credit the greatest hostile damage
+                    // this tick, counting indirect splash but not self-kills.
+                    if self.factions.len() == 2 {
+                        self.kills[1 - u.team] += 1;
+                    } else if let Some(winner) = (0..3)
+                        .filter(|&t| t != u.team && damage[t] > 0)
+                        .max_by_key(|&t| (damage[t], (t + self.tick as usize) % 3))
+                    {
+                        self.kills[winner] += 1;
+                    }
                     self.events.push(Event::new(Change::Lost, u, 0));
                     if !mobile(u.kind) {
                         self.map.mark(u.p, size(u.kind), false)
                     }
-                    if u.kind == HQ {
-                        dead[u.team] = true;
+                    if u.kind <= FACTORY || u.kind == TRUCK {
+                        lost |= 1 << u.team;
                     }
                 }
             } else if u.down && repairs.contains(&u.id) {
@@ -1105,14 +1207,18 @@ impl Game {
             }
         }
         self.units.retain(|u| u.hp > 0);
+        self.ground_projects();
+        self.recover_wrecks();
+        self.resolve_defeats(lost);
         if self.expedition {
             self.finish_transfers();
+            self.study();
         }
         self.see();
-        self.result = match dead {
-            [true, true] => 2,
-            [true, false] => 1,
-            [false, true] => 0,
+        // Draw is the first unused team index. Team 2 can win a free-for-all.
+        self.result = match self.active.count_ones() {
+            0 => self.factions.len() as i32,
+            1 => self.active.trailing_zeros() as i32,
             _ => -1,
         };
     }
@@ -1253,11 +1359,16 @@ mod tests {
         assert_eq!(g.order(0, g.units[tank].id, MOVE, target, 0), 0);
         g.step();
         assert_eq!(g.units[tank].path, vec![target]);
+        g.spawn(0, TRUCK, (9., 25.3), false);
+        let i = g.units.len() - 1;
+        g.units[i].face = -std::f32::consts::FRAC_PI_2;
+        let worker = g.units[i].id;
         let cost = g.mats[0];
         let request = (9.34, 23.8);
-        assert_eq!(g.order(0, 0, 6, request, GUN as u32), 0);
+        assert_eq!(g.order(0, worker, 6, request, GUN as u32), 0);
+        g.step();
         assert_eq!(g.units.last().unwrap().p, (9., 24.));
-        assert_ne!(g.order(0, 0, 6, request, GUN as u32), 0);
+        assert_ne!(g.order(0, g.units[1].id, 6, request, GUN as u32), 0);
         assert_eq!(g.mats[0], cost - PRICE[GUN]);
         for _ in 0..50 {
             let prev = g.units[tank].p;

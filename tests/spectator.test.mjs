@@ -52,7 +52,7 @@ test('factory ETAs use the actual phase of the node clock', () => {
 
 test('presented scores agree with actual losses, shipments and living units through victory and long seeks', () => {
   const types = new Set();
-  for (const setup of formations.slice(0, 3)) {
+  for (const setup of formations) {
     const game = engine(bytes, setup),
       tape = playback(game);
     let saved;
@@ -182,7 +182,9 @@ test('pointer panning and zoom use an inverse of the rendered camera basis', asy
       const pose = { x: 12, y: 3.75, yaw, pitch };
       const d = offset(pose, 357, -178, 0.01);
       assert(Math.abs((d.x * Math.cos(yaw) - d.y * Math.sin(yaw)) / 0.01 - 357) < 1e-8);
-      assert(Math.abs((Math.sin(pitch) * (d.x * Math.sin(yaw) + d.y * Math.cos(yaw))) / 0.01 + 178) < 1e-8);
+      assert(
+        Math.abs((Math.sin(pitch) * (d.x * Math.sin(yaw) + d.y * Math.cos(yaw))) / 0.01 + 178) < 1e-8,
+      );
       const pin = { x: pose.x + d.x, y: pose.y + d.y };
       translate(pose, 357, -178, 0.01 - 0.006);
       const after = offset(pose, 357, -178, 0.006);

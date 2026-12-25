@@ -1,3 +1,5 @@
+import { campaign } from './campaign.js';
+import { assignBuilders } from './foundations.js';
 import { expedition } from './expedition.js';
 import { crews } from './crews.js';
 import { bearing, combat, dist, field, radius, range, step } from './field.js';
@@ -6,7 +8,13 @@ import { tactics } from './tactics.js';
 function remember(force, prior) {
   const states = new Map();
   for (const u of force) {
-    const m = prior.get(u.id) || { stuck: 0, fallUntil: 0, coverUntil: 0, yieldUntil: 0, packed: -Infinity };
+    const m = prior.get(u.id) || {
+      stuck: 0,
+      fallUntil: 0,
+      coverUntil: 0,
+      yieldUntil: 0,
+      packed: -Infinity,
+    };
     const before = m.previous;
     m.loss = before ? Math.max(0, before.hp - u.hp) : 0;
     m.moved = before ? dist(u, before) : 0;
@@ -29,12 +37,12 @@ function remember(force, prior) {
 // stream crosses this boundary, both in the browser and in a JSONL process.
 export function createPolicy(style, { micro = true } = {}) {
   const heavy = style === 'foundry';
-  let map, costs, states, raiders, attack, evacuating, front, sortieAt, launches;
+  let theatre, map, costs, states, raiders, attack, evacuating, front, sortieAt, launches;
   function support(view, board, threats, mirror, send) {
     const { own, enemies, tick } = view;
     const of = (kind) => own.filter((u) => u.kind === kind);
     const home = of('hq')[0],
-      trucks = of('truck').filter((t) => !t.station && !t.refit && !t.deploy),
+      trucks = of('truck').filter((t) => t.order !== 'build' && !t.station && !t.refit && !t.deploy),
       factories = of('factory');
     // Deduct purchases locally before assigning the remaining budget. A truck being sent to a wreck
     // competes with the production queue for the same stock of materials.
@@ -132,7 +140,8 @@ export function createPolicy(style, { micro = true } = {}) {
     }
     if (front) {
       front.logistics(view, board, threats, home, send, {
-        canBoth: (a, b) => materials >= costs[a][0] + costs[b][0] && precision >= costs[a][1] + costs[b][1],
+        canBoth: (a, b) =>
+          materials >= costs[a][0] + costs[b][0] && precision >= costs[a][1] + costs[b][1],
         can: (k) => materials >= costs[k][0] && precision >= costs[k][1],
         rare: (k) => precision >= costs[k][1],
         pay(k) {
@@ -174,12 +183,14 @@ export function createPolicy(style, { micro = true } = {}) {
         // the mineral approach and mimics a motor beyond optical range.
         if (!launches.has(d.id)) {
           launches.set(d.id, tick);
-          send(d, 'move', heavy ? mirror(18, 21) : mirror(46, 26));
+          send(d, 'move', heavy ? mirror(14.5, 22.5) : mirror(42.5, 24.7));
         }
         if (!heavy && tick - launches.get(d.id) === 70 && !d.recovery) send(d, 'mimic');
         const echo = contacts.find((c) => c.at === tick && c.channel === 'ground' && dist(c, d) < 14);
         if (heavy && echo && !d.recovery) send(d, 'scan');
-        const vehicle = contacts.find((c) => c.at === tick && c.channel === 'scan' && c.band === 'vehicle');
+        const vehicle = contacts.find(
+          (c) => c.at === tick && c.channel === 'scan' && c.band === 'vehicle',
+        );
         if (heavy && vehicle) send(d, 'move', { x: vehicle.x, y: vehicle.y });
       }
     const flank = own.filter((u) => combat(u) && raiders.has(u.id));
@@ -206,7 +217,11 @@ export function createPolicy(style, { micro = true } = {}) {
   }
 
   return function decide(view) {
-    if (!view.tick) front = view.setup ? expedition(view, heavy) : null;
+    if (!view.tick) {
+      theatre = view.setup ? campaign(view, style, micro, remember) : null;
+      front = view.setup && view.setup.factions.length === 2 ? expedition(view, heavy) : null;
+    }
+    if (theatre?.track(view)) return theatre.decide(view);
     if (front) view = front.stats(view);
     const { team, tick, own, enemies } = view;
     const of = (kind) => own.filter((u) => u.kind === kind);
@@ -304,11 +319,12 @@ export function createPolicy(style, { micro = true } = {}) {
         dist(goal, { x: u.gx, y: u.gy }) < (defend ? 2.5 : 0.6)
       )
         continue;
-      if (u.order === 'move' && m.moving === 'bypass' && m.moved > 0.8 && m.yieldUntil >= tick + 20) continue;
+      if (u.order === 'move' && m.moving === 'bypass' && m.moved > 0.8 && m.yieldUntil >= tick + 20)
+        continue;
       if (u.order === 'idle' && dist(goal, u) < 0.4) continue;
       send(u, 'push', goal);
       m.defend = defend;
     }
-    return out.slice(0, 64);
+    return assignBuilders(view, out).slice(0, 64);
   };
 }

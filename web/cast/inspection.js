@@ -43,7 +43,9 @@ export function inspectionCard({ scene, nav, game, toast }) {
     if (solo) {
       const fire = solo === 'fire';
       nav.survey(observer, fire ? reach : visionRange(game, observer));
-      toast(fire ? '琥珀色 · 对地射程，开火仍需己方视野' : '青色 · ' + unitName(observer) + '的独立目视范围');
+      toast(
+        fire ? '琥珀色 · 对地射程，开火仍需己方视野' : '青色 · ' + unitName(observer) + '的独立目视范围',
+      );
     }
   }
   function depositCard(d) {
@@ -52,7 +54,7 @@ export function inspectionCard({ scene, nav, game, toast }) {
       current = key;
       card.className = 'mineral';
       card.innerHTML = `${icon('materials')}<div class="traits">
-        <div class="row"><b>天然矿脉</b><small>格位 ${d.x} , ${d.y}</small></div>
+        <div class="row"><b>${d.capacity > 240 ? '富矿脉' : '天然矿脉'}</b><small>格位 ${d.x} , ${d.y}</small></div>
         <div class="row"><small>剩余储量</small><span class="numbers"></span></div>
         ${fill(0)}<p></p>
       </div><div class="choice-actions"><button id="deselect">取消</button></div>`;
@@ -67,7 +69,7 @@ export function inspectionCard({ scene, nav, game, toast }) {
         ? '当前不可见 · 余量未知'
         : d.remaining === 0
           ? '矿脉枯竭'
-          : '已采出 ' + (d.capacity - d.remaining),
+          : '已采出 ' + (d.capacity - d.remaining) + ' · 每车 ' + (d.capacity > 240 ? 30 : 20),
     );
     card.querySelector('.meter i').style.width = (known ? d.remaining / d.capacity : 0) * 100 + '%';
   }
@@ -247,8 +249,9 @@ export function pulseTrack(tape) {
     for (const e of losses) {
       const x = Math.round((e.tick / end) * w),
         len = large(e) ? 9 : 5;
-      g.fillStyle = e.team ? '#63cbffc4' : '#ff8752d4';
-      g.fillRect(x, h / 2 + (e.team ? 3 : -3), 1.6, e.team ? len : -len);
+      g.fillStyle = ['#ff8752d4', '#63cbffc4', '#dca3ffdd'][e.team];
+      if (e.team === 2) g.fillRect(x - 0.6, h / 2 - len * 0.36, 2.8, len * 0.72);
+      else g.fillRect(x, h / 2 + (e.team ? 3 : -3), 1.6, e.team ? len : -len);
     }
   };
 }

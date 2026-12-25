@@ -38,10 +38,10 @@ export function inspectTile(game, units, p, optical = false, sample = 'heavy') {
   const title = ['平地', '岩壁', '高地', '矿脉'][ground] + '　' + p.x + ' , ' + p.y;
   const rays = [],
     labels = [];
-  for (const side of [0, 1]) {
+  for (const side of game.teams ?? [0, 1]) {
     const own = units.filter((u) => u.team === side && !u.down && !u.vacant);
     if (!own.length) continue;
-    const colour = side ? '#70d1ff' : '#ff996b';
+    const colour = ['#ff996b', '#70d1ff', '#d59fff'][side];
     if (optical) {
       let best;
       for (const u of own) {

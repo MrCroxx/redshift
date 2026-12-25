@@ -5,7 +5,7 @@ const metrics = {
   value: ['军力价值', '可作战机动单位的标准材料造价'],
   lost: ['战损', '累计摧毁的单位和建筑，含初始部队'],
   lossCost: ['损失价值', '累计损失的标准材料造价，不含精材与排队订单'],
-  ore: ['采集总量', '矿石实际交付量，不含基地被动产出'],
+  ore: ['采集总量', '矿石与残骸实际交付量，不含基地被动产出'],
   recent: ['采集速度', '过去 30 秒内交付的矿石，开局不足 30 秒时取实际数量'],
   materials: ['材料', '可用材料库存，已预付的订单不计入'],
   precision: ['精材', '当前可用精材'],
@@ -13,11 +13,11 @@ const metrics = {
 const filters = {
   关键: (e) => e.type !== 'delivery',
   战损: (e) => ['lost', 'disabled', 'repaired'].includes(e.type),
-  生产: (e) => ['trained', 'built', 'converted', 'boarded', 'exited'].includes(e.type),
-  采集: (e) => e.type === 'delivery',
+  生产: (e) => ['trained', 'built', 'converted', 'boarded', 'exited', 'researched'].includes(e.type),
+  采集: (e) => e.type === 'delivery' || e.type === 'salvaged',
 };
-const colors = ['#ff8953', '#65ceff'];
-const fallback = (pair) => pair[0] ?? pair[1];
+const colors = ['#ff8953', '#65ceff', '#c995ff'];
+const fallback = (pair) => pair.find(Boolean);
 function totals(side) {
   const stats = [
     ['兵力', side.army],
@@ -228,7 +228,8 @@ export function report({ snapshot, history, jump, revisit, modal }) {
     const box = canvas.getBoundingClientRect();
     const t = Math.max(0, Math.min(1, (e.clientX - box.left - pad) / (box.width - 2 * pad))) * end;
     let i = Math.min(samples.length - 1, Math.round(t / HZ));
-    if (t >= (end + fallback(samples[Math.max(0, samples.length - 2)]).tick) * 0.5) i = samples.length - 1;
+    if (t >= (end + fallback(samples[Math.max(0, samples.length - 2)]).tick) * 0.5)
+      i = samples.length - 1;
     if (i !== at) cursor(i);
   }
   canvas.onpointermove = canvas.onpointerdown = point;

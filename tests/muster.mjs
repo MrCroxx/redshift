@@ -3,7 +3,12 @@
 import assert from 'node:assert/strict';
 import { W, H } from '../engine.js';
 
-export const apron = (team) => ({
+export const apron = (team, game) => ({
+  id:
+    game
+      ?.state()
+      .units.filter((u) => u.kind === 'truck' && u.team === team)
+      .at(-1).id ?? 7 + team,
   op: 'build',
   kind: 'factory',
   x: team ? W - 13 : 12,
@@ -13,11 +18,16 @@ export function advance(game, ticks) {
   for (let i = 0; i < ticks; i++) game.step();
 }
 export function buildFactories(game, ...teams) {
-  for (const team of teams) assert.equal(game.apply(team, apron(team)), 'ok');
-  const factories = game.state().units.filter((u) => u.kind === 'factory');
-  assert.equal(factories.length, teams.length);
-  const clock = Math.max(...factories.map((u) => game.catalog[u.faction].factory.time));
-  advance(game, clock);
+  for (const team of teams) assert.equal(game.apply(team, apron(team, game)), 'ok');
+  const deadline = game.state().tick + game.catalog.human.factory.time + 100;
+  while (
+    game.state().tick < deadline &&
+    !teams.every((team) =>
+      game.state().units.some((u) => u.team === team && u.kind === 'factory' && !u.build),
+    )
+  )
+    game.step();
+  advance(game, (10 - (game.state().tick % 10)) % 10);
   const ready = game.state().units.filter((u) => u.kind === 'factory' && !u.build);
   assert.equal(ready.length, teams.length);
   return ready;

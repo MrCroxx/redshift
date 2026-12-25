@@ -1,5 +1,6 @@
+import { skirmishes } from './skirmish.js';
 import { signalReplay, terrainReplay } from './signal-replay.mjs';
-import { formations, config, firingDistance } from './roster.js';
+import { formations, config, firingDistance, caldera, controllers, teamNames } from './roster.js';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -12,11 +13,12 @@ const baseline = fileURLToPath(new URL('./agents/baseline.mjs', import.meta.url)
 const template = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const args = process.argv.slice(2);
 const series = args[0] === '--series';
-const share = series || args[0] === '--share';
+const melee = args[0] === '--ffa';
+const share = series || melee || args[0] === '--share';
 if (share) args.shift();
 const bytes = Buffer.from(template.match(/id="core">([^<]+)/)[1], 'base64');
 function connect(spec, team) {
-  const cmd = spec ? JSON.parse(spec) : [process.execPath, baseline, team ? 'vanguard' : 'foundry'];
+  const cmd = spec ? JSON.parse(spec) : [process.execPath, baseline, controllers[team]];
   if (!Array.isArray(cmd) || !cmd.length || !cmd.every((v) => typeof v === 'string'))
     throw Error('Expected a command array');
   const proc = spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -25,7 +27,7 @@ function connect(spec, team) {
   proc.on('error', (e) => (fault = e));
   proc.stdin.on('error', (e) => (fault = e));
   return {
-    name: spec ? 'Agent ' + (team + 1) : team ? 'Vanguard' : 'Foundry',
+    name: spec ? 'Agent ' + (team + 1) : teamNames[team],
     async act(view) {
       if (fault) throw fault;
       proc.stdin.write(JSON.stringify(view) + '\n');
@@ -34,7 +36,10 @@ function connect(spec, team) {
         const response = await Promise.race([
           lines.next(),
           new Promise((_, fail) => {
-            timer = setTimeout(() => fail(Error('timeout')), Number(process.env.AGENT_TIMEOUT_MS || 5000));
+            timer = setTimeout(
+              () => fail(Error('timeout')),
+              Number(process.env.AGENT_TIMEOUT_MS || 5000),
+            );
           }),
         ]);
         if (response.done) throw fault || Error('agent disconnected');
@@ -58,10 +63,11 @@ async function play(setup) {
   const game = engine(bytes, setup);
   const agents = [],
     orders = [];
-  let replies = [[], []];
+  let replies = game.teams.map(() => []);
   try {
-    for (let t = 0; t < 2; t++) agents.push(connect(args[t], t));
+    for (const t of game.teams) agents.push(connect(args[t], t));
     let frame = game.state();
+    const meetings = game.teams.length === 3 ? skirmishes() : null;
     let firstShot, firstVolley, damage, repair, mining, tactics, cross;
     const acoustics = signalReplay();
     const terrain = terrainReplay(game);
@@ -75,7 +81,9 @@ async function play(setup) {
       mechanics = new Map();
     while (frame.result < 0) {
       const views = agents.map((_, t) => game.observe(t, frame, replies[t]));
-      const commands = await Promise.all(agents.map((agent, t) => agent.act(views[t])));
+      const commands = await Promise.all(
+        agents.map((agent, t) => (frame.active?.[t] === false ? [] : agent.act(views[t]))),
+      );
       const turn = game.resolve(frame, commands);
       replies = turn.replies;
       if (setup) acoustics.advance(views, turn.accepted);
@@ -87,6 +95,7 @@ async function play(setup) {
         game.step();
         frame = game.state();
         const { tick, shots, units } = frame;
+        meetings?.advance(frame);
         if (setup && shots.length) terrain.advance(previous, frame);
         if (setup)
           for (const u of units) {
@@ -205,13 +214,15 @@ async function play(setup) {
             continue;
           }
           if (tick - entry.tick > 6 * HZ) continue;
-          const distance = ({ x, y }) => (firstVolley ? Math.hypot(firstVolley.x - x, firstVolley.y - y) : 0);
+          const distance = ({ x, y }) =>
+            firstVolley ? Math.hypot(firstVolley.x - x, firstVolley.y - y) : 0;
           if (!damage || (distance(damage) > 4 && distance(entry) <= 4)) damage = { ...entry, end: tick };
         }
       }
     }
     return {
       ...(setup && { setup, ...acoustics.best, ...terrain.best, cross, transfer }),
+      ...meetings?.summary(),
       combat: firstVolley ?? firstShot,
       damage,
       repair,
@@ -228,10 +239,12 @@ async function play(setup) {
   }
 }
 
-const cue = process.env.REPLAY_CUE || (series ? 'opening' : 'combat');
+const cue = process.env.REPLAY_CUE || (series || melee ? 'opening' : 'combat');
 if (
   ![
     'opening',
+    'crossfire',
+    'expansion',
     'combat',
     'mining',
     'repair',
@@ -245,12 +258,13 @@ if (
   ].includes(cue)
 )
   throw Error('Unknown replay cue: ' + cue);
-const selected =
-  process.env.FACTIONS === 'classic'
+const selected = melee
+  ? config({ factions: process.env.FACTIONS?.split(',') ?? caldera.factions, map: caldera.map })
+  : process.env.FACTIONS === 'classic'
     ? null
     : config({
         factions: process.env.FACTIONS?.split(',') ?? formations[0].factions,
-        map: process.env.BATTLEFIELD || 'basin',
+        map: process.env.BATTLEFIELD || undefined,
       });
 const matches = [];
 for (const setup of series ? formations : [selected]) matches.push(await play(setup));
@@ -260,7 +274,14 @@ const page =
     ? template.replace('<main>', '<main data-cue="' + cue + '">')
     : template;
 const output = writeTimestampedHtml(
-  process.env.REPLAY || (series ? 'Redshift-Fronts' : share ? 'Redshift' : 'match'),
+  process.env.REPLAY ||
+    (series
+      ? 'Redshift-Fronts'
+      : selected?.map === caldera.map
+        ? 'Redshift-Caldera'
+        : share
+          ? 'Redshift'
+          : 'match'),
   page.replace('id="record">null', () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c')),
 );
 const brief = (log) => ({ ...log, orders: log.orders.length });

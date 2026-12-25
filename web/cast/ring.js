@@ -40,7 +40,7 @@ export function selectionRing(scene, height) {
     const { x, z } = a.root.position;
     const size = Math.max(13 * pixel, large(u) ? 2.03 : 1.28 * (radius[u.kind] ?? 0.67));
     const thickness = Math.max(0.007, 2.1 * pixel);
-    surface.color.setHex(u.team ? 0x66dfff : 0xff995d);
+    surface.color.setHex([0xff995d, 0x66dfff, 0xcb94ff][u.team]);
     for (let i = 0; i < directions.length; i++) {
       const [c, s] = directions[i];
       for (let j = 0; j < 2; j++) {

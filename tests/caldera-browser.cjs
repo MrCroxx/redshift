@@ -1,0 +1,159 @@
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const { verifyRigs } = require('./rig-browser.cjs');
+const { execFileSync } = require('node:child_process');
+const assert = require('node:assert/strict');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { join, resolve } = require('node:path');
+const { tmpdir } = require('node:os');
+const { pathToFileURL } = require('node:url');
+const root = resolve(__dirname, '..');
+async function check(dir) {
+  const log = JSON.parse(
+    execFileSync(process.execPath, [join(root, 'arena.mjs'), '--ffa'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, FACTIONS: 'human,shell,array', REPLAY: 'Caldera', REPLAY_CUE: 'opening' },
+    }),
+  );
+  const file = join(dir, log.output);
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+    args: [
+      '--enable-unsafe-swiftshader',
+      ...(process.env.CHROMIUM_ANGLE ? ['--use-angle=' + process.env.CHROMIUM_ANGLE] : []),
+    ],
+  });
+  try {
+    await verifyRigs(browser, file);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, offline: true });
+    page.setDefaultTimeout(12000);
+    const issues = [];
+    page.on('pageerror', (e) => issues.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') issues.push(m.text().slice(0, 230));
+    });
+    page.on('request', (r) => {
+      if (/^https?:/.test(r.url())) issues.push(r.url().slice(0, 100));
+    });
+    const $ = (q) => page.locator(q),
+      click = async (q) => {
+        await $(q).click();
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+        );
+        assert.deepEqual(issues, []);
+      },
+      pause = async () => {
+        if ((await $('#pause').textContent()) !== '▶') await click('#pause');
+      };
+    const seek = async (t) => {
+      await $('#progress').evaluate((el, t) => {
+        el.value = t;
+        for (const name of ['input', 'change']) el.dispatchEvent(new Event(name));
+      }, t);
+      await page.waitForFunction((t) => +document.getElementById('progress').value === t, t);
+    };
+    await page.goto(pathToFileURL(file).href);
+    await page.waitForSelector('#loading[hidden]', { state: 'attached' });
+    await pause();
+    assert.equal(await $('.score').count(), 3);
+    assert.equal(await $('#eyes [data-team]').count(), 4);
+    for (const key of ['crossfire', 'expansion']) {
+      await click('#' + key);
+      await pause();
+      const dt = log[key].tick - Number(await $('#progress').inputValue());
+      assert(dt >= 0 && dt <= 26);
+    }
+    await seek(log.expansion.tick + 10);
+    await page.keyboard.press('1');
+    if (await $('#rails').isHidden()) await page.keyboard.press('1');
+    await click('#rail-switch [data-side="' + log.expansion.team + '"]');
+    await click('.job[data-unit="' + log.expansion.id + '"]');
+    assert.match(await $('#choice').textContent(), /建造|施工/);
+    await page.keyboard.press('Escape');
+    await seek(log.crossfire.tick);
+    for (const team of [0, 1, 2]) {
+      await click('#eyes [data-team="' + team + '"]');
+      assert.equal(await $('.score .veiled:not([hidden])').count(), 2);
+      assert(await $('#crossfire').isHidden());
+      assert(await $('#expansion').isHidden());
+      assert.equal(await $('#feed').textContent(), '');
+      await page.keyboard.press('b');
+      assert.equal(await $('#summary .summary').count(), 1);
+      assert.equal(await $('#chronicle .incident').count(), 0);
+      await page.keyboard.press('Escape');
+    }
+    await page.keyboard.press('x');
+    await page.keyboard.press('b');
+    assert.equal(await $('#summary .summary').count(), 3);
+    assert((await $('#chronicle .incident').count()) > 0);
+    await page.keyboard.press('Escape');
+    await seek(log.tick);
+    assert.match(await $('#result span').textContent(), new RegExp(log.names[log.result]));
+    await seek(0);
+    await page.waitForFunction(() => !document.querySelector('.score.eliminated'));
+    assert.equal(await $('.score.eliminated').count(), 0);
+    assert.deepEqual(issues, []);
+    console.log('Three observers, expansion, crossfire, rewind and final result passed');
+    await page.goto(pathToFileURL(join(root, 'codex.html')).href);
+    await page.waitForSelector('.item');
+    let count = 0,
+      sites = 0;
+    const inspect = async () => {
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      );
+      assert.deepEqual(issues, []);
+    };
+    for (const f of ['human', 'shell', 'array']) {
+      await click('nav [data-faction="' + f + '"]');
+      const ids = await $('.item').evaluateAll((nodes) => nodes.map((n) => n.dataset.entry));
+      for (const id of ids) {
+        await click('.item[data-entry="' + id + '"]');
+        assert.equal(await $('.item[aria-pressed=true]').getAttribute('data-entry'), id);
+        assert((await $('#name').textContent()).length >= 2);
+        assert((await $('#facts dt').count()) >= 4);
+        assert.equal(await $('[data-tech]').count(), 4);
+        await click('[data-mode=action]');
+        await inspect();
+        count++;
+        if (await $('[data-mode=build]').isVisible()) {
+          await click('[data-mode=build]');
+          sites++;
+          for (const v of [430, 1000, 150]) {
+            await $('#time').evaluate((e, v) => {
+              e.value = v;
+              e.dispatchEvent(new Event('input'));
+            }, v);
+            await inspect();
+            assert.equal(await $('#percent').textContent(), v / 10 + '%');
+          }
+        }
+      }
+    }
+    assert.equal(count, 38);
+    assert.equal(sites, 18);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.press('/');
+    await page.keyboard.type('bulwark');
+    await page.keyboard.press('Enter');
+    assert.equal(await $('#name').textContent(), '盾壳');
+    await click('[data-tech=specialty]');
+    assert.match(await $('#experiment').textContent(), /70 秒/);
+    assert((await $('#facts dd.up').count()) >= 1);
+    await click('#source button');
+    assert.equal(await $('#name').textContent(), '成壳间');
+    await inspect();
+    console.log('Offline codex, all 38 entries and 18 reversible site animations passed');
+  } finally {
+    await browser.close();
+  }
+}
+const dir = mkdtempSync(join(tmpdir(), 'redshift-caldera-'));
+check(dir)
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(() => rmSync(dir, { recursive: true, force: true }));

@@ -1,4 +1,4 @@
-import { specialty, observer, supportsAir } from '../roster.js';
+import { upgraded, specialty, observer, supportsAir } from '../roster.js';
 import { combat, dist, bearing, step, radius, range } from './field.js';
 import { scanRadius, radarRadius } from '../sensors.js';
 import { channel, propagation, signature, acoustics } from '../acoustics.js';
@@ -69,7 +69,10 @@ export function expedition(start, heavy) {
     lastSearch = -Infinity;
   function stats(view) {
     // Don't mutate the observation kept by the replay.
-    const annotate = (u) => ({ ...u, stats: roster[u.faction][u.kind] });
+    const annotate = (u) => ({
+      ...u,
+      stats: upgraded(roster[u.faction][u.kind], u.kind, u.faction, u.team === team ? view.tech : []),
+    });
     return { ...view, own: view.own.map(annotate), enemies: view.enemies.map(annotate) };
   }
 
@@ -108,7 +111,10 @@ export function expedition(start, heavy) {
       )
         continue;
       // Keep the factory apron and main road clear even when unoccupied.
-      if (bases.some((u) => dist(u, p) < 3.8) || enemies.some((e) => range(e) && dist(e, p) < range(e) + 1))
+      if (
+        bases.some((u) => dist(u, p) < 3.8) ||
+        enemies.some((e) => range(e) && dist(e, p) < range(e) + 1)
+      )
         continue;
       const reach = kind === native.post ? valueOfSite(p, board, kind) : 0;
       const value =
@@ -125,7 +131,7 @@ export function expedition(start, heavy) {
     const { own, tick, enemies, contacts } = view;
     const of = (k) => own.filter((v) => v.kind === k);
     const factories = of('factory').filter((f) => !f.build);
-    const trucks = of('truck').filter((u) => !u.refit && !u.station && !u.deploy);
+    const trucks = of('truck').filter((u) => u.order !== 'build' && !u.refit && !u.station && !u.deploy);
     const miners = trucks.filter((t) => t.order === 'mine');
     const active = own.filter(combat);
     for (const kind of [native.post, native.support, native.fighter, native.observer, 'drone']) {
@@ -133,7 +139,9 @@ export function expedition(start, heavy) {
       else if (!missing.has(kind)) missing.set(kind, tick);
     }
 
-    const newThreat = contacts.some((c) => c.at === tick && c.channel !== 'emission' && dist(c, home) < 14);
+    const newThreat = contacts.some(
+      (c) => c.at === tick && c.channel !== 'emission' && dist(c, home) < 14,
+    );
     const post = !of(native.post).length,
       support = !of(native.support).length;
     // Remember exhausted seams after they fall back into fog. A hauler
@@ -143,7 +151,8 @@ export function expedition(start, heavy) {
     const candidates = view.deposits.filter((d) => {
       if (d.remaining != null) reserves.set(cell(d), d.remaining);
       const r = dist(d, home);
-      const haul = start.mining.cut + start.mining.unload + (2 * r * start.hz) / roster[faction].truck.speed;
+      const haul =
+        start.mining.cut + start.mining.unload + (2 * r * start.hz) / roster[faction].truck.speed;
       return (
         r <= 21 &&
         (reserves.get(cell(d)) ?? d.capacity) > 0 &&
@@ -361,8 +370,10 @@ export function expedition(start, heavy) {
         tick - missing.get(native.observer) >= 40
       )
         options.push(native.observer);
-      if (active.length >= 3 && !counted('drone') && tick - missing.get('drone') >= 60) options.push('drone');
-      if (counted('guard') >= 2 && counted(native.fighter) < (array ? 2 : 1)) options.push(native.fighter);
+      if (active.length >= 3 && !counted('drone') && tick - missing.get('drone') >= 60)
+        options.push('drone');
+      if (counted('guard') >= 2 && counted(native.fighter) < (array ? 2 : 1))
+        options.push(native.fighter);
       if (counted('guard') > counted('tank') * (heavy ? 1 : 1.6)) options.push('tank');
       // If a screen is already alive, save for its missing specialist
       // instead of converting every incoming shipment to another guard.
@@ -405,7 +416,8 @@ export function expedition(start, heavy) {
       const canScan = (fixed || u.station) && !u.recovery && !swept;
       if (
         canScan &&
-        (fresh.some((c) => dist(c, u) <= scanRadius(u) + 1) || (enemies.length === 0 && tick % 120 === 40))
+        (fresh.some((c) => dist(c, u) <= scanRadius(u) + 1) ||
+          (enemies.length === 0 && tick % 120 === 40))
       ) {
         const evidence = fresh.find((c) => dist(c, u) <= scanRadius(u) + 1);
         send(u, 'scan', { intent: 'survey', ...(evidence && { evidence }) });
@@ -557,7 +569,8 @@ export function expedition(start, heavy) {
     // observation. Do not infer IDs or the number of units from the report.
     if (tick >= 650) return true;
     if (army.length < 3 || (!flankEngaged && (warning || guns.length > 1))) return false;
-    const batteryReady = support.filter((u) => dist(u, assembly) < 5.1).length >= Math.min(2, support.length);
+    const batteryReady =
+      support.filter((u) => dist(u, assembly) < 5.1).length >= Math.min(2, support.length);
     return batteryReady && support.length > 0 && (flankEngaged || tick >= 440);
   }
   function assemble(units, board, send) {
@@ -568,7 +581,9 @@ export function expedition(start, heavy) {
         target,
         plateau.filter(
           (p) =>
-            dist(p, assembly) < 4 && board.clear(p, p, radius(u)) && taken.every((q) => dist(p, q) > 1.52),
+            dist(p, assembly) < 4 &&
+            board.clear(p, p, radius(u)) &&
+            taken.every((q) => dist(p, q) > 1.52),
         ),
       );
       if (!point) continue;
@@ -682,10 +697,15 @@ export function expedition(start, heavy) {
       const reef = own.find((v) => v.kind === 'reef' && !v.build);
       if (reef)
         for (const u of candidates) {
-          if (u.hp / u.max > 0.62 || dist(u, reef) > 7 || enemies.some((e) => board.inRange(e, u, e, 0.5)))
+          if (
+            u.hp / u.max > 0.62 ||
+            dist(u, reef) > 7 ||
+            enemies.some((e) => board.inRange(e, u, e, 0.5))
+          )
             continue;
           const p = step(reef, bearing(reef, u), 2.75);
-          if (dist(reef, u) > 4.2 && board.clear(u, p, radius(u))) send(u, 'move', { ...p, intent: 'mend' });
+          if (dist(reef, u) > 4.2 && board.clear(u, p, radius(u)))
+            send(u, 'move', { ...p, intent: 'mend' });
           else if (dist(reef, u) <= 4.2) {
             if (u.order !== 'idle') send(u, 'stop');
           } else continue;

@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { test } from 'node:test';
+import { engine, INTERVAL } from '../engine.js';
+import { caldera, config, controllers } from '../roster.js';
+import { playback } from '../web/playback.js';
+import { perspective } from '../web/intel.js';
+import { framing, volleyDirector } from '../web/director.js';
+import { createPolicy } from '../agents/policy.js';
+import { skirmishes } from '../skirmish.js';
+
+test('Caldera requires three unique sides and broadcasts a real local encounter', () => {
+  assert.deepEqual(config({ factions: caldera.factions }), caldera);
+  assert.throws(() => config({ map: 'caldera', factions: ['array', 'array', 'shell'] }));
+  assert.throws(() => config({ ...caldera, map: 'rift' }));
+  const encounter = skirmishes();
+  const frame = (tick, team, x) => ({ tick, units: [], shots: [{ team, x, y: 10, bx: x + 1, by: 11 }] });
+  encounter.advance(frame(0, 0, 5));
+  encounter.advance(frame(1, 1, 6));
+  encounter.advance(frame(2, 2, 45));
+  assert.equal(encounter.summary().crossfire, undefined);
+  encounter.advance(frame(5, 2, 7));
+  assert.deepEqual(encounter.summary().crossfire.volleys, [1, 1, 1]);
+  const choose = volleyDirector();
+  const salvo = frame(0, 0, 5).shots;
+  const a = choose(0, salvo, null);
+  assert.deepEqual(choose(1, frame(1, 1, 42).shots, a), a);
+  const visible = {
+    tick: 12,
+    team: 2,
+    contacts: [],
+    own: [{ kind: 'guard', x: 12, y: 14, team: 2 }],
+    enemies: [],
+  };
+  const homes = [
+      [16, 32],
+      [44, 32],
+      [30, 8],
+    ],
+    focus = { x: 28, y: 17 };
+  const overview = {
+    tick: 12,
+    units: [
+      ...visible.own,
+      { kind: 'guard', x: 19, y: 13, team: 1 },
+      { kind: 'tank', x: 22, y: 18, team: 0 },
+    ],
+  };
+  assert(framing(overview, null, focus, { ...a, x: 17, y: 14 }, 16 / 9, homes).width >= 34);
+  assert.deepEqual(
+    framing(overview, visible, focus, a, 16 / 9, homes),
+    framing({ units: [] }, visible, focus, null, 16 / 9, homes),
+  );
+});
+
+test('the three JSONL teams reconstruct every decision, factory site, tech and elimination from the exported tape', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'redshift-ffa-'));
+  try {
+    const summary = JSON.parse(
+      execFileSync(process.execPath, [resolve('arena.mjs'), '--ffa'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          REPLAY: 'Caldera',
+          FACTIONS: caldera.factions.join(','),
+          REPLAY_CUE: 'opening',
+        },
+      }),
+    );
+    assert.match(summary.output, /^Caldera-\d{8}-\d{6}-\d{3}\.html$/);
+    const html = readFileSync(join(dir, summary.output), 'utf8');
+    const log = JSON.parse(html.match(/id="record">([^<]+)/)[1]);
+    const bytes = Buffer.from(html.match(/id="core">([^<]+)/)[1], 'base64');
+    assert.deepEqual(log.setup, caldera);
+    assert(log.crossfire.volleys.every((n) => n > 0));
+    assert(log.expansion);
+    assert(log.result >= 0 && log.result < 3);
+    const game = engine(bytes, caldera),
+      tape = playback(engine(bytes, caldera), log);
+    const orders = new Map(log.orders),
+      scenes = skirmishes(),
+      expanded = new Set(),
+      sites = new Set(),
+      tech = new Set(),
+      builders = new Set();
+    const policies = controllers.map((style) => createPolicy(style));
+    let latest = tape.reset(),
+      feedback = [[], [], []],
+      trio = true,
+      duel = false;
+    assert.deepEqual(game.teams, [0, 1, 2]);
+    for (let tick = 0; tick <= log.tick; tick++) {
+      const f = game.state();
+      assert.equal(f.tick, tick);
+      assert.deepEqual(latest.frame.units, f.units);
+      assert.deepEqual(latest.frame.tech, f.tech);
+      if (!tick) {
+        assert.equal(f.deposits.length, 36);
+        assert.equal(f.deposits.filter((d) => d.capacity === 480).length, 12);
+        for (const t of game.teams)
+          assert.deepEqual(
+            f.units
+              .filter((u) => u.team === t)
+              .map((u) => u.kind)
+              .sort(),
+            ['hq', 'truck', 'truck', 'truck'],
+          );
+      }
+      if (trio && !f.active.every(Boolean)) trio = false;
+      if (!trio && f.active.filter(Boolean).length === 2) duel = true;
+      for (const u of f.units) {
+        if (u.build) {
+          sites.add(u.id);
+          if (u.builder) {
+            const worker = f.units.find((v) => v.id === u.builder);
+            assert.equal(worker.kind, 'truck');
+            assert.equal(worker.team, u.team);
+            assert.equal(worker.site, u.id);
+            builders.add(u.team);
+          }
+        } else if (u.kind === 'hq' && sites.has(u.id)) expanded.add(u.team);
+      }
+      scenes.advance(f);
+      for (const t of game.teams) if (f.tech[t].length) tech.add(t);
+      if (f.result >= 0) {
+        assert.equal(tick, log.tick);
+        assert.equal(f.result, log.result);
+        assert.deepEqual(f.kills, log.kills);
+        break;
+      }
+      if (tick % INTERVAL === 0) {
+        const views = game.teams.map((t) => game.observe(t, f, feedback[t]));
+        for (const [t, v] of views.entries()) {
+          const masked = perspective(f, v);
+          assert(!('mats' in masked || 'tech' in masked));
+          assert.equal(masked.shots.length, 0);
+          const board = tape.stats(t);
+          assert.equal(board.teams.length, 3);
+          assert.deepEqual(board.teams[t].tech, v.tech);
+          for (const enemy of board.teams.filter((s) => s.team !== t)) {
+            assert(enemy.hidden);
+            assert(!('jobs' in enemy || 'tech' in enemy || 'materials' in enemy));
+            assert.deepEqual(
+              enemy.units.map((u) => u.id),
+              v.enemies.filter((u) => u.team === enemy.team).map((u) => u.id),
+            );
+          }
+        }
+        const turn = game.resolve(
+          f,
+          policies.map((think, t) => (f.active[t] ? think(views[t]) : [])),
+        );
+        assert.deepEqual(turn.accepted, orders.get(tick) ?? []);
+        assert(turn.replies.flat().every((r) => r === 'ok'));
+        feedback = turn.replies;
+      }
+      game.step();
+      latest = tape.advance();
+    }
+    assert.deepEqual(scenes.summary(), { crossfire: log.crossfire, expansion: log.expansion });
+    assert(duel);
+    assert.equal(builders.size, 3);
+    assert.equal(expanded.size, 3);
+    assert(tech.size >= 2);
+    const target = tape.seek(log.expansion.tick).frame.units.find((u) => u.id === log.expansion.id);
+    assert(target.build > 0);
+    assert.equal(
+      tape.stats().teams[log.expansion.team].jobs.find((j) => j.u.id === target.id).type,
+      'build',
+    );
+    assert.equal(tape.seek(0).frame.units.length, 12);
+    assert(tape.stats().teams.every((s) => !s.tech.length && s.active));
+    assert.equal(tape.seek(log.tick).frame.result, log.result);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

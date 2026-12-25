@@ -22,10 +22,16 @@ export const kinds = [
   'beacon',
   'prism',
   'pilot',
+  'lab',
 ];
+export const technology = ['weapons', 'armour', 'mobility', 'specialty'];
 export const factions = ['human', 'shell', 'array'];
 export const names = { human: '人类', shell: '寄居种', array: '阵列' };
 export const landscapes = { basin: '玄武岩盆地', rift: '双脊裂谷' };
+export const caldera = { factions: ['human', 'shell', 'array'], map: 'caldera' };
+export const mapNames = { ...landscapes, caldera: '三峰环谷' };
+export const controllers = ['foundry', 'vanguard', 'parallax'];
+export const teamNames = ['Foundry', 'Vanguard', 'Parallax'];
 export const specialty = {
   human: { observer: 'listener', fighter: 'flak', post: 'microphone', support: 'jammer' },
   shell: { observer: 'augur', fighter: 'bulwark', post: 'well', support: 'reef' },
@@ -67,16 +73,16 @@ export const formations = [
 ];
 export function config(setup) {
   if (setup == null) return null;
-  const { factions: pair, map = 'basin' } = setup;
-  if (
-    !Array.isArray(pair) ||
-    pair.length !== 2 ||
-    !factions.includes(pair[0]) ||
-    !factions.includes(pair[1]) ||
-    !Object.hasOwn(landscapes, map)
-  )
-    throw new Error('Expected two of human, shell, array and a basin or rift map');
-  return { factions: [...pair], map };
+  const { factions: sides, map = sides?.length === 3 ? caldera.map : 'basin' } = setup;
+  if (!Array.isArray(sides) || ![...sides].every((f) => factions.includes(f)))
+    throw new Error('Expected an array of human, shell or array factions');
+  if (map === caldera.map) {
+    if (sides.length !== 3 || new Set(sides).size !== 3)
+      throw new Error('Caldera requires one of each faction');
+  } else if (sides.length !== 2 || !Object.hasOwn(landscapes, map)) {
+    throw new Error('Expected two factions on basin or rift, or all three on caldera');
+  }
+  return { factions: [...sides], map };
 }
 export function readCatalog(w) {
   return Object.fromEntries(
@@ -121,4 +127,23 @@ export function readCatalog(w) {
       return [faction, roster];
     }),
   );
+}
+
+// Estimates for planning and inspection. Enemy estimates deliberately get
+// no private technology. The simulation is authoritative for actual hits.
+export function upgraded(stats, kind, faction, tech = []) {
+  if (!mobile(kind) || !tech?.length) return stats;
+  const special = tech.includes('specialty');
+  return {
+    ...stats,
+    damage: stats.damage + Number(tech.includes('weapons') && fighter(kind)),
+    armour: stats.armour + Number(tech.includes('armour')),
+    speed: +(
+      stats.speed * (tech.includes('mobility') && !['truck', 'drone', 'pilot'].includes(kind) ? 1.08 : 1)
+    ).toFixed(3),
+    pen: stats.pen + Number(special && faction === 'human' && ['flak', 'guard'].includes(kind)),
+    ...(kind === 'bulwark' && { shield: special ? 6 : 4 }),
+    ...(faction === 'shell' && kind === 'tank' && { resin: special ? 30 : 25 }),
+    ...(faction === 'array' && ['tank', 'lance'].includes(kind) && { fix: special ? 3.6 : 3 }),
+  };
 }

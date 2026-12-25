@@ -63,7 +63,15 @@ export function array(kind, team, high) {
       [garnet, 0.42, 0.48],
     ]) {
       const z = axis * r * t;
-      rod(g, m, add(p, [0, 0, z - r * 0.148]), add(p, [0, 0, z + r * 0.148]), w * r, w * r, high ? 16 : 8);
+      rod(
+        g,
+        m,
+        add(p, [0, 0, z - r * 0.148]),
+        add(p, [0, 0, z + r * 0.148]),
+        w * r,
+        w * r,
+        high ? 16 : 8,
+      );
     }
     ball(g, garnet, add(p, [0, 0, 0.562 * r * axis]), [0.42 * r, 0.417 * r, 0.14 * r]);
     if (high) ball(g, light, add(p, [0.138 * r, 0.103 * r, 0.701 * r * axis]), 0.13 * r);
@@ -150,7 +158,12 @@ export function array(kind, team, high) {
           7,
         );
         for (let j = 0; j < 3; j++)
-          box(tibia, copper, [0, 0.041 * w, (0.37 + 0.051 * j) * lower], [0.053 * w, 0.011 * w, 0.006 * w]);
+          box(
+            tibia,
+            copper,
+            [0, 0.041 * w, (0.37 + 0.051 * j) * lower],
+            [0.053 * w, 0.011 * w, 0.006 * w],
+          );
       }
       slit(tibia, [0, 0.046 * w, lower * 0.141], 0.059 * w, 0.023 * w, garnet);
       disc(shoe, graphite, [0, -0.01 * w, 0], 0.098 * w, 0.038 * w, 0.051 * w, 6);
@@ -247,7 +260,15 @@ export function array(kind, team, high) {
         0.011,
         0.016,
       );
-      lattice(spine, [x, -0.107, 0.01], [x, 0.001, length * 0.754], [0, -0.096, 0], [0, -0.031, 0], 7, 0.017);
+      lattice(
+        spine,
+        [x, -0.107, 0.01],
+        [x, 0.001, length * 0.754],
+        [0, -0.096, 0],
+        [0, -0.031, 0],
+        7,
+        0.017,
+      );
       beam(
         spine,
         paint,
@@ -345,10 +366,10 @@ export function array(kind, team, high) {
     if (small) {
       fork(g, [0, -0.028, 0], 0.229, 0.501);
       pin(g, [0, 0.012, 0], 0.068);
-      const rail = group(g, 'recoil', [0, 0.01, 0]);
+      const rail = group(g, 'recoil', [0, 0.058, 0]);
       for (const s of sides)
-        beam(rail, iron, [s * 0.06, 0.018, 0.067], [s * 0.071, 0.007, 0.264], 0.044, 0.047);
-      group(rail, 'muzzle', [0, 0, 0.263]);
+        beam(rail, iron, [s * 0.06, 0.018, 0.067], [s * 0.071, 0.007, 0.313], 0.044, 0.047);
+      group(rail, 'muzzle', [0, 0, 0.314]);
     } else if (sensor) fan(g);
     else if (truck) {
       const boom = group(g, 'cutters', [0, 0, 0.17]);
@@ -493,7 +514,7 @@ export function array(kind, team, high) {
       rod(mount, edge, [s * 0.284, -0.251, 0.354], [s * 0.176, 0.054, 0.191], 0.026);
     }
     const dish = group(mount, 'crest', [0, 0.108, 0], [0.769, 0, 0]);
-    antenna(dish, 1.318);
+    antenna(dish, 1.193);
     // Bearing and defensive optic can slew independently of the radio dish.
     const optic = group(body, 'Turret', [0, 0.781, 0]);
     ring(optic, graphite, [0, 0, 0], 1.086, 0.049);
@@ -552,7 +573,15 @@ export function array(kind, team, high) {
     for (let j = 0; j < 3; j++) {
       const a = (tau * j) / 3;
       line(tool, point(0.091, a, 0.041), point(0.099, a, 0.764), 0.012, edge);
-      lattice(tool, point(0.128, a, 0), point(0.467, a, -0.568), point(0.082, a), point(0.061, a), 5, 0.03);
+      lattice(
+        tool,
+        point(0.128, a, 0),
+        point(0.467, a, -0.568),
+        point(0.082, a),
+        point(0.061, a),
+        5,
+        0.03,
+      );
       ball(tool, garnet, point(0.467, a, -0.574), 0.033);
     }
   }
@@ -563,7 +592,15 @@ export function array(kind, team, high) {
     if (kind === 'beacon') {
       fork(mast, [0, 0, 0], 0.421, 1.212);
       for (const s of sides)
-        lattice(mast, [s * 0.34, -0.352, 0], [s * 0.186, 0.818, 0], [0, 0, 0.146], [0, 0, 0.061], 6, 0.024);
+        lattice(
+          mast,
+          [s * 0.34, -0.352, 0],
+          [s * 0.186, 0.818, 0],
+          [0, 0, 0.146],
+          [0, 0, 0.061],
+          6,
+          0.024,
+        );
       lens(mast, [0, 0.321, 0.145], 0.097);
     } else if (kind === 'prism') {
       const dish = group(mast, 'turntable', [0, 0.453, 0]);

@@ -1,6 +1,6 @@
 import { HZ } from '../../engine.js';
-import { names } from '../../roster.js';
-import { unitName } from '../expedition/lexicon.js';
+import { names, technology } from '../../roster.js';
+import { unitName, projectName } from '../expedition/lexicon.js';
 import { portrait } from './sheet.js';
 
 export const byId = (id) => document.getElementById(id);
@@ -55,11 +55,14 @@ export const eventText = {
   converted: '改装完成',
   boarded: '乘员接管',
   exited: '乘员离壳',
-  delivery: '矿石入库',
+  delivery: '资源入库',
+  salvaged: '装载残骸',
+  withdrawn: '撤离',
+  researched: '研发完成',
 };
 export function eventRow(e, i) {
   return `<button class="incident side-${e.team} is-${e.type}" data-incident="${i}" title="${faction(e)} · ${unitName(e)} #${e.id}　回看现场">
-    <small>${clock(e.tick)}</small>${portrait(e)}<span>${unitName(e)}</span><b>${e.type === 'delivery' ? '+' + e.amount : eventText[e.type]}</b>
+    <small>${clock(e.tick)}</small>${portrait(e)}<span>${e.type === 'researched' ? projectName(technology[e.amount - 1], e.faction) : unitName(e)}</span><b>${e.type === 'delivery' ? '+' + e.amount : eventText[e.type]}</b>
   </button>`;
 }
 export function percent(n) {
@@ -67,7 +70,11 @@ export function percent(n) {
 }
 export const statusOf = (u) =>
   u.build
-    ? '建造中'
+    ? u.growing
+      ? '自行生长'
+      : u.builder
+        ? '建造中'
+        : '停工待援'
     : u.down
       ? '失能'
       : u.vacant
@@ -82,37 +89,51 @@ export const statusOf = (u) =>
                 ? '观测中'
                 : u.silent
                   ? '静默'
-                  : u.queue?.length
-                    ? '生产中'
-                    : u.order === 'mine'
-                      ? u.cargo
-                        ? u.work
-                          ? '卸矿'
-                          : '运矿'
-                        : u.work
-                          ? '采掘'
-                          : '前往矿脉'
-                      : {
-                          idle: '待命',
-                          move: '移动',
-                          push: '推进',
-                          focus: '集火',
-                          link: u.sources?.[0] ? '接入生产' : '前往接入',
-                          repair: u.work ? '抢修' : '前往抢修',
-                          board: '接管',
-                          leave: '离壳',
-                          stop: '停驻',
-                        }[u.order] || '目视';
+                  : u.project
+                    ? '研发中'
+                    : u.queue?.length
+                      ? '生产中'
+                      : u.order === 'mine'
+                        ? u.cargo
+                          ? u.work
+                            ? '卸矿'
+                            : '运矿'
+                          : u.work
+                            ? '采掘'
+                            : '前往矿脉'
+                        : {
+                            idle: '待命',
+                            build: u.site ? '施工 / 接替' : '运送建材',
+                            salvage: '回收待命',
+                            move: '移动',
+                            push: '推进',
+                            focus: '集火',
+                            link: u.sources?.[0] ? '接入生产' : '前往接入',
+                            repair: u.work ? '抢修' : '前往抢修',
+                            board: '接管',
+                            leave: '离壳',
+                            stop: '停驻',
+                          }[u.order] || '目视';
 export const jobLabels = {
   train: '生产',
   build: '建造',
+  dispatch: '运送建材',
+  research: '研究',
   repair: '抢修',
   refit: '改装',
   leave: '离壳',
   board: '接管',
 };
 export const etaText = (job) =>
-  job.blocked ? (job.type === 'train' ? '等待出厂' : '等待空位') : job.moving ? '前往中' : seconds(job.eta);
+  job.stalled
+    ? '停工待援'
+    : job.blocked
+      ? job.type === 'train'
+        ? '等待出厂'
+        : '等待空位'
+      : job.moving
+        ? '前往中'
+        : seconds(job.eta);
 export function fill(value, cls = '') {
   return `<span class="meter ${cls}"><i style="width:${percent(value)}"></i></span>`;
 }

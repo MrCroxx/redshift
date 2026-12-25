@@ -15,6 +15,9 @@ pub enum Change {
     Converted,
     Boarded,
     Exited,
+    Withdrawn,
+    Salvaged,
+    Researched,
 }
 
 pub struct Event {
@@ -104,6 +107,7 @@ mod tests {
         game.map = Map::new();
         game.spawn(0, TRUCK, (HOME.0 + 2.2, HOME.1), false);
         game.spawn(1, TANK, (HOME.0 + 5.1, HOME.1), false);
+        game.spawn(0, HQ, HOME, false);
         let truck = &mut game.units[0];
         truck.hp = 1;
         truck.kit = true;

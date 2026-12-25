@@ -38,7 +38,9 @@ test('every field guide entry has a live card, and identified opponents disclose
       assert(info.title && info.description && info.live && info.status, f + '/' + k);
       assert(!/NaN|undefined|Infinity/.test(JSON.stringify(info)));
       assert(
-        info.stats.every(([label, v]) => label && v != null && (typeof v === 'string' || Number.isFinite(v))),
+        info.stats.every(
+          ([label, v]) => label && v != null && (typeof v === 'string' || Number.isFinite(v)),
+        ),
       );
       if (rule.damage) assert(Math.abs(info.reach - rule.range) < 1e-6);
       const enemy = unitInfo(
@@ -62,15 +64,19 @@ test('every field guide entry has a live card, and identified opponents disclose
       assert.deepEqual(enemy, unitInfo(g, { hidden: true }, u));
       n++;
     }
-  assert.equal(n, 35);
+  assert.equal(n, 38);
 });
 
 test('the card follows the paid construction clock, debuffs, cross-fixes and actual weapon modes', () => {
   const g = game(),
     tape = playback(g, { orders: [[0, [[0, apron(0)]]]] });
   tape.reset();
+  let foundation = 0;
+  while (foundation < 70 && !tape.seek(foundation).frame.units.some((u) => u.kind === 'factory'))
+    foundation++;
+  assert(foundation > 0 && foundation < 70);
   const check = (t) => {
-    tape.seek(t);
+    tape.seek(foundation + t);
     const team = tape.stats().teams[0];
     return unitInfo(
       g,
@@ -84,7 +90,7 @@ test('the card follows the paid construction clock, debuffs, cross-fixes and act
   const flak = unitInfo(g, side, { ...unit(g, 'human', 'flak'), cd: 3, resin: 17 });
   assert.match(flak.title, /双炮轮射/);
   assert.match(flak.live, /黏液减速 1.7s.*装填 0.3s/);
-  assert.match(flak.detail, /移速 1.59.*对空 8.5 格 · 伤害 22 · 穿甲 1/);
+  assert.match(flak.detail, /移速 1.98.*对空 8.5 格 · 伤害 22 · 穿甲 1/);
   assert.equal(flak.alarm, true);
   const lance = unit(g, 'array', 'lance');
   const active = unitInfo(g, side, { ...lance, sources: [1, 2], relays: [0, 3] });

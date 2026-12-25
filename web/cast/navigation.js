@@ -122,7 +122,8 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
   }
   function survey(u, reach) {
     const width = clamp(
-      (reach + 1) * Math.max(2.9, (2.95 * Math.sin(manual.pitch) * field.clientWidth) / field.clientHeight),
+      (reach + 1) *
+        Math.max(2.9, (2.95 * Math.sin(manual.pitch) * field.clientWidth) / field.clientHeight),
       9.5,
       54,
     );
@@ -176,7 +177,7 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
   }
   // Save framing only. A slot never follows a unit through the fog and
   // cannot reveal a saved position from another perspective.
-  const saved = new Map([-1, 0, 1].map((k) => [k, new Map()]));
+  const saved = new Map([-1, 0, 1, 2].map((k) => [k, new Map()]));
   const pins = byId('pins');
   function switchPins() {
     const group = saved.get(pov());

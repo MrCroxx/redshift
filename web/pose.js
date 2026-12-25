@@ -1,3 +1,4 @@
+import { construct } from './construction.js';
 import { flightHeight } from './footprint.js';
 import { animate } from './expedition/rig.js';
 import * as T from 'three';
@@ -38,7 +39,7 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
   const { x, z, time, hull, aim, run, down, shock } = p;
   const ground = height(x, z);
   root.position.set(x, k === 'drone' ? flightHeight(time) : ground, z);
-  body.scale.y = body.scale.x * (a.stature ?? 1) * (1 - mix(prior.build || 0, u.build || 0, ratio) / 150);
+  body.scale.y = body.scale.x * (a.stature ?? 1);
   if (a.custom) animate(a, p, height);
   else if (k === 'tank' || k === 'truck') {
     suspension(body, p, motion, height);
@@ -111,6 +112,7 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
       l.material.opacity =
         (0.12 + 0.88 * power) * (0.69 + 0.22 * Math.sin(18 * time) + 0.09 * Math.cos(33 * time));
   }
+  if (a.site || u.build || prior.build) construct(a, ratio, p);
   if (hit || u.down || (!u.build && u.hp < u.max)) {
     a.wear ??= weathering(body);
     const severity = clamp((1 - mix(prior.hp, u.hp, ratio) / u.max) * 1.1);

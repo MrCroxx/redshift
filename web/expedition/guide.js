@@ -7,7 +7,7 @@ import { catalogText } from './lexicon.js';
 
 // The guide instantiates the same high-detail actors as the match. It has
 // a separate camera and no access to the orders or the opposing observation.
-function turntable(canvas) {
+export function turntable(canvas) {
   const gl = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = T.PCFSoftShadowMap;
@@ -46,7 +46,8 @@ function turntable(canvas) {
   const divisions = [];
   for (let i = 0; i < 96; i++) {
     const a = (i * Math.PI) / 48;
-    for (const r of [1.023, i % 8 === 0 ? 1.084 : 1.039]) divisions.push(r * Math.cos(a), 0, r * Math.sin(a));
+    for (const r of [1.023, i % 8 === 0 ? 1.084 : 1.039])
+      divisions.push(r * Math.cos(a), 0, r * Math.sin(a));
   }
   const scales = new T.BufferGeometry();
   scales.setAttribute('position', new T.Float32BufferAttribute(divisions, 3));
@@ -59,6 +60,7 @@ function turntable(canvas) {
   const stage = new T.Group();
   const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 50);
   scene.add(stage, sky, key, cold, floor, pad);
+  const defaults = { yaw: 0.896, pitch: 0.427 };
   let yaw = 1,
     pitch = 0.397,
     turn = true,
@@ -83,11 +85,20 @@ function turntable(canvas) {
   };
   return {
     reset() {
-      yaw = 0.896;
-      pitch = 0.427;
+      yaw = defaults.yaw;
+      pitch = defaults.pitch;
       turn = true;
       zoom = 1;
       last = undefined;
+    },
+    get rotating() {
+      return turn;
+    },
+    set rotating(on) {
+      turn = on;
+    },
+    zoomBy(step) {
+      zoom = T.MathUtils.clamp(zoom * step, 0.71, 1.77);
     },
     show(specimen, kind) {
       stage.clear();
@@ -95,15 +106,27 @@ function turntable(canvas) {
       stage.position.set(0, 0, 0);
       stage.add(specimen.object);
       // The previous model used a different stage transform. Resolve the
-      // neutral parent before reading geometry, excluding the contact decal.
+      // neutral parent before measuring only visible, indexed surfaces. Hidden
+      // weapon effects and contact decals would lift the tank off the floor.
       stage.updateMatrixWorld(true);
-      const box = new T.Box3().setFromObject(specimen.object.children[0], true);
+      const box = new T.Box3();
+      const point = new T.Vector3();
+      specimen.object.children[0].traverseVisible((mesh) => {
+        if (!mesh.isMesh || mesh.material?.transparent || !mesh.geometry.attributes.position) return;
+        if (mesh.isSkinnedMesh) mesh.skeleton.update();
+        const { index } = mesh.geometry;
+        for (let i = 0; i < (index?.count ?? mesh.geometry.attributes.position.count); i++) {
+          mesh.getVertexPosition(index ? index.getX(i) : i, point);
+          box.expandByPoint(point.applyMatrix4(mesh.matrixWorld));
+        }
+      });
       const center = box.getCenter(new T.Vector3()),
         size = box.getSize(new T.Vector3());
       const scale = 1.85 / Math.max(size.x, size.y, size.z);
       stage.position.copy(center).multiplyScalar(-scale);
       stage.scale.setScalar(scale);
-      floor.position.y = pad.position.y = (box.min.y - center.y) * scale - (kind === 'drone' ? 0.29 : 0.009);
+      floor.position.y = pad.position.y =
+        (box.min.y - center.y) * scale - (kind === 'drone' ? 0.29 : 0.009);
       baseZoom = kind === 'hq' || kind === 'factory' ? 0.91 : 1;
       this.reset();
     },
@@ -132,7 +155,7 @@ function turntable(canvas) {
     },
   };
 }
-function stats(faction, k, spec) {
+export function stats(faction, k, spec) {
   const result = [
     ['耐久', spec.hp],
     ['装甲', spec.armour],
@@ -143,6 +166,7 @@ function stats(faction, k, spec) {
     result.push(
       ['对地射程', spec.range],
       ['单击伤害', spec.damage],
+      ['穿甲', spec.pen],
       ['射击间隔', spec.cycle / 10 + ' s'],
       ['对空', spec.air ? '可以' : '—'],
     );
@@ -153,8 +177,15 @@ function stats(faction, k, spec) {
   if (acoustics.scan[k]) result.push(['主动扫描', acoustics.scan[k]]);
   if (k === 'jammer') result.push(['干扰半径', acoustics.jamming]);
   if (k === 'reef') result.push(['修复半径', 4.5]);
-  if (k === 'fan' || (k === 'truck' && faction === 'array')) result.push(['展开目视', k === 'fan' ? 10 : 8]);
+  if (k === 'fan' || (k === 'truck' && faction === 'array'))
+    result.push(['展开目视', k === 'fan' ? 10 : 8]);
   return result;
+}
+export function madeBy(k) {
+  return !mobile(k) || k === 'warden' ? 'truck' : k === 'truck' || k === 'pilot' ? 'hq' : 'factory';
+}
+export function sourceLabel(faction, k) {
+  return catalogText[faction][madeBy(k)][0] + (k === 'warden' ? '改装' : !mobile(k) ? '施工' : '生产');
 }
 export function displayUnit(team, faction, k, hp = 100) {
   return {
@@ -205,19 +236,14 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     const [title, description] = catalogText[faction][k];
     el('model-title').textContent = title;
     el('model-copy').textContent = description;
-    const origin =
-      k === 'hq'
-        ? '初始基地'
-        : !mobile(k)
-          ? '地面建造'
-          : k === 'warden'
-            ? '采集壳改装'
-            : catalogText[faction][k === 'truck' || k === 'pilot' ? 'hq' : 'factory'][0];
+    const origin = sourceLabel(faction, k);
     el('model-code').textContent =
       (mobile(k) ? (k === 'drone' ? '空中单位' : '地面单位') : '建筑') + '　/　' + k.toUpperCase();
     el('model-source').textContent =
       origin +
-      (spec.price ? '　' + spec.price + ' 材料 · ' + spec.rare + ' 精材 · ' + spec.time / 10 + ' 秒' : '');
+      (spec.price
+        ? '　' + spec.price + ' 材料 · ' + spec.rare + ' 精材 · ' + spec.time / 10 + ' 秒'
+        : '');
     el('model-stats').replaceChildren(
       ...stats(faction, k, spec).map(([k, v]) => {
         const div = document.createElement('div');
@@ -230,7 +256,7 @@ export function guide(game, renderer, onOpen, onClose, subject) {
   }
   function choose(f, entry, side) {
     faction = f;
-    team = side ?? +(game.setup?.factions[1] === f && game.setup.factions[0] !== f);
+    team = side ?? Math.max(0, game.setup?.factions.indexOf(f) ?? 0);
     for (const button of el('races').children)
       button.setAttribute('aria-pressed', String(f === button.dataset.race));
     el('catalog').replaceChildren(
@@ -275,7 +301,7 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     else choose(faction);
     function loop(ts) {
       if (!panel.open) return;
-      active.pose(ts / 1000);
+      active.pose(ts / 1000, 'action');
       display.draw(ts);
       frame = requestAnimationFrame(loop);
     }

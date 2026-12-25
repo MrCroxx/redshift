@@ -59,7 +59,9 @@ export function reportLine(contacts, expedition) {
     if (!groups.has(c.channel)) groups.set(c.channel, new Set());
     groups.get(c.channel).add(label(c, expedition));
   }
-  return [...groups].map(([channel, labels]) => media[channel] + ' · ' + [...labels].join(' / ')).join('　');
+  return [...groups]
+    .map(([channel, labels]) => media[channel] + ' · ' + [...labels].join(' / '))
+    .join('　');
 }
 
 // Only decision snapshots can supply enemy information. Keep friendly motion
@@ -68,11 +70,17 @@ export function perspective(frame, view) {
   if (!view) return frame;
   const { team, enemies } = view;
   return {
-    ...frame,
+    tick: frame.tick,
+    result: frame.result,
     deposits: view.deposits,
     units: [
       ...frame.units.filter((u) => u.team === team),
-      ...enemies.map((u) => ({ ...u, team: 1 - team, face: team ? 0 : Math.PI, aim: team ? 0 : Math.PI })),
+      ...enemies.map((u) => ({
+        ...u,
+        team: u.team ?? 1 - team,
+        face: team ? 0 : Math.PI,
+        aim: team ? 0 : Math.PI,
+      })),
     ],
     shots: [],
     restricted: true,

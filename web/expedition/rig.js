@@ -8,12 +8,14 @@ import { array } from './array.js';
 import { shell } from './shell.js';
 import { human } from './human.js';
 
+import { laboratory, studyPose } from './labs.js';
 const builders = { array, shell, human };
 export const special = (u) =>
   u.faction === 'array' ||
   u.faction === 'shell' ||
-  ['listener', 'flak', 'jammer', 'microphone', 'turret'].includes(u.kind);
+  ['listener', 'flak', 'jammer', 'microphone', 'turret', 'lab'].includes(u.kind);
 export function buildBody(u, high) {
+  if (u.kind === 'lab') return laboratory(u, high);
   return builders[u.faction ?? 'human'](u.kind, u.team, high);
 }
 
@@ -82,6 +84,7 @@ export function animate(a, p, height) {
     k = u.kind;
   const { parts: b, legs, arms, wings, eggs, blades } = custom;
   const { time, run, kick, scan, hull } = p;
+  if (k === 'lab') return studyPose(b, u, time);
   const beat = time * 2.65 + u.id * 1.681;
   if (k === 'drone') {
     body.rotation.set(

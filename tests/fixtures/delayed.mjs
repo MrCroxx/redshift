@@ -7,11 +7,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   const view = JSON.parse(line);
   const orders = decide(view);
   const hold = (cmd) =>
-    view.tick < 670 && cmd.op === 'push' && view.own.some((u) => u.id === cmd.id && u.kind === 'tank');
+    view.tick < 780 && cmd.op === 'push' && view.own.some((u) => u.id === cmd.id && u.kind === 'tank');
   for (const cmd of orders) {
     if (cmd.op === 'move' && view.own.some((u) => u.id === cmd.id && u.kind === 'drone')) {
-      cmd.x = 12;
-      cmd.y = 13;
+      cmd.x = 18;
+      cmd.y = 16;
     }
   }
   console.log(JSON.stringify(orders.filter((cmd) => !hold(cmd))));

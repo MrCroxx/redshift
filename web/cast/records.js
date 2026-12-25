@@ -8,8 +8,10 @@ export function material(rule, kind) {
   // The Warden price is a refit fee. Its chassis is still the paid harvester.
   return (rule[kind]?.price ?? 0) + (kind === 'warden' ? rule.truck.price : 0);
 }
-export const combatReady = (u) => fighter(u.kind) && !u.down && !u.vacant && !u.refit && u.order !== 'leave';
-export const mining = (u) => u.kind === 'truck' && u.order === 'mine' && !u.refit && !u.station && !u.deploy;
+export const combatReady = (u) =>
+  fighter(u.kind) && !u.down && !u.vacant && !u.refit && u.order !== 'leave';
+export const mining = (u) =>
+  u.kind === 'truck' && u.order === 'mine' && !u.refit && !u.station && !u.deploy;
 
 function side() {
   return {
@@ -78,7 +80,7 @@ export function workTicks(left, helpers, tick) {
   return lo;
 }
 
-export function production(u, rule, tick, meta, helpers = 0) {
+export function production(u, rule, tick, meta, helpers = 0, projects) {
   let kind = u.kind,
     type,
     duration,
@@ -89,6 +91,14 @@ export function production(u, rule, tick, meta, helpers = 0) {
     type = 'build';
     duration = rule[kind].time;
     remaining = u.build;
+  } else if (u.project) {
+    type = 'research';
+    duration = projects[u.project].time;
+    remaining = u.study;
+  } else if (u.order === 'build' && !u.site) {
+    type = 'dispatch';
+    kind = u.blueprint;
+    remaining = duration = rule[kind].time;
   } else if (u.queue.length) {
     type = 'train';
     [kind] = u.queue;
@@ -108,10 +118,25 @@ export function production(u, rule, tick, meta, helpers = 0) {
     blocked = remaining <= 0;
   } else return null;
   const reduced = type === 'train' && duration < rule[kind].time;
-  const moving = (type === 'repair' || type === 'board') && !u.work;
-  const eta = blocked || moving ? null : workTicks(remaining, helpers, tick);
+  const stalled = type === 'build' && !u.growing && !u.builder;
+  const moving = type === 'dispatch' || ((type === 'repair' || type === 'board') && !u.work);
+  const eta = stalled || blocked || moving ? null : workTicks(remaining, helpers, tick);
   const progress = blocked ? 1 : Math.max(0, Math.min(1, 1 - remaining / duration));
-  return { u, kind, type, duration, remaining, waiting, helpers, reduced, moving, blocked, eta, progress };
+  return {
+    u,
+    kind,
+    type,
+    stalled,
+    duration,
+    remaining,
+    waiting,
+    helpers,
+    reduced,
+    moving,
+    blocked,
+    eta,
+    progress,
+  };
 }
 
 function counts(units, rule) {
@@ -145,11 +170,11 @@ export function scorebook(game) {
   let totals;
   const events = [],
     samples = [],
-    deliveries = [[], []];
+    deliveries = (game.teams ?? [0, 1]).map(() => []);
   function reset() {
     events.length = samples.length = 0;
     for (const list of deliveries) list.length = 0;
-    totals = [side(), side()];
+    totals = deliveries.map(() => side());
   }
   function append(frame) {
     const { events: changes, lines } = game.spectator();
@@ -181,7 +206,18 @@ export function scorebook(game) {
         lost: total.lost,
         recent: recent.reduce((n, e) => n + e.amount, 0),
       };
-      return { ...active, ...total, ...point, point, team: t, faction };
+      return {
+        ...active,
+        ...total,
+        ...point,
+        point,
+        team: t,
+        faction,
+        kills: frame.kills[t],
+        tech: frame.tech?.[t] ?? [],
+        rescue: frame.rescue?.[t] ?? 0,
+        ...(frame.active && { active: frame.active[t] }),
+      };
     });
     if (tick % INTERVAL === 0 || frame.result >= 0) samples.push(teams.map((t) => t.point));
     return { tick, teams, lines, nEvents: events.length, nSamples: samples.length };
@@ -194,7 +230,15 @@ export function scorebook(game) {
       teams: teams.map((side) => {
         const { team, faction } = side;
         if (view && view.team !== team) {
-          return { team, faction, hidden: true, tick, units: view.enemies.map((e) => ({ ...e, team })) };
+          return {
+            team,
+            faction,
+            hidden: true,
+            tick,
+            units: view.enemies
+              .filter((e) => e.team == null || e.team === team)
+              .map((e) => ({ ...e, team })),
+          };
         }
         const rule = game.catalog[faction],
           jobs = [],
@@ -204,8 +248,8 @@ export function scorebook(game) {
           let helpers = 0;
           if (u.kind === 'factory')
             helpers = units.filter((v) => v.kind === 'truck' && v.sources[0] === u.id).length;
-          if (u.kind === 'hq' || u.kind === 'factory') facilities.push(u);
-          const job = production(u, rule, tick, lines.get(u.id), helpers);
+          if (u.kind === 'hq' || u.kind === 'factory' || u.kind === 'lab') facilities.push(u);
+          const job = production(u, rule, tick, lines.get(u.id), helpers, game.projects);
           if (job) jobs.push(job);
         }
         jobs.sort((a, b) => Number(a.type !== 'train') - Number(b.type !== 'train') || a.u.id - b.u.id);
@@ -225,7 +269,7 @@ export function scorebook(game) {
           units,
           jobs,
           facilities,
-          kills: view ? null : teams[1 - team].lost,
+          kills: view ? null : side.kills,
         };
       }),
     };

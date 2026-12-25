@@ -95,7 +95,7 @@ impl Game {
         // Prefer the protected side of the shell. Check the entire route
         // out through the hatch, including newly spawned and moving units.
         let r = radius(PILOT);
-        let base = home(shell.team);
+        let base = self.map.homes[shell.team];
         let theta = (base.1 - shell.p.1).atan2(base.0 - shell.p.0);
         [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8]
             .into_iter()

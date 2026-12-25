@@ -1,8 +1,8 @@
 import { W } from '../../engine.js';
-import { large } from '../../roster.js';
+import { large, upgraded } from '../../roster.js';
 import { radarRadius, scanRadius } from '../../sensors.js';
 import { channel, reception } from '../../acoustics.js';
-import { unitName, catalogText } from '../expedition/lexicon.js';
+import { unitName, catalogText, projectName } from '../expedition/lexicon.js';
 import { statusOf, seconds, etaText, jobLabels, percent } from './common.js';
 
 const abilities = {
@@ -13,7 +13,8 @@ const abilities = {
     guard: '步枪连射 · 移动射击 · 静默',
     tank: '电磁钳炮 · 曲射部署 · 战地抢修',
     flak: '双炮轮射 · 防空优先 · 对空 8.5 格',
-    truck: '切矿 · 运矿 · 抢修失能车辆',
+    truck: '采运 · 装配 · 抢修 · 回收',
+    lab: '武器 · 装甲 · 机动 · 分段加速',
     drone: '主动扫描 · 模拟重车',
     listener: '被动听音 · 静默行驶',
     microphone: '固定听音 · 双站判重',
@@ -26,7 +27,8 @@ const abilities = {
     guard: '硬棘喷射 · 静默 · 离壳',
     tank: '黏液减速 · 展开抛射 · 离壳',
     bulwark: '合壳震击 · 正面盾甲 · 离壳',
-    truck: '掘矿 · 运矿 · 改装护卫壳',
+    truck: '采运 · 培植 · 改装 · 扎根',
+    lab: '武器 · 装甲 · 机动 · 层状矿化',
     warden: '棘刺护卫 · 卸甲复工 · 离壳',
     pilot: '接管空壳 · 静止听振',
     drone: '主动扫描 · 模拟重车',
@@ -41,7 +43,8 @@ const abilities = {
     guard: '移动射击 · 驻停观测 · 静默',
     tank: '双臂投射 · 交叉观测增程',
     lance: '远程贯穿 · 交叉观测增程',
-    truck: '采矿 · 接入生产 · 展开观测',
+    truck: '采运 · 施工引导 · 接入 · 观测',
+    lab: '武器 · 装甲 · 机动 · 长基线校准',
     fan: '展开观测 · 主动扫描',
     drone: '中继视线 · 扫描 · 模拟重车',
     prism: '主动扫描 · 揭示静默移动',
@@ -64,10 +67,10 @@ const ready = (u) =>
 // An identified enemy gets public catalogue data, never private telemetry.
 export function unitInfo(game, side, u) {
   const { kind: k, faction: f } = u;
-  const rule = game.catalog[f][k];
   const hidden = !!side.hidden;
+  const rule = upgraded(game.catalog[f][k], k, f, hidden ? [] : side.tech);
   const locked = !hidden && !!u.sources?.[1] && f === 'array';
-  const reach = u.siege ? 9.5 : rule.range + (locked ? 3 : 0);
+  const reach = u.siege ? 9.5 : rule.range + (locked ? (rule.fix ?? 3) : 0);
   const sight = hidden ? rule.sight : visionRange(game, u);
   const sightLabel = !hidden && sight > u.sight ? '高地目视' : '目视';
   const cycle = u.siege ? 26 : rule.cycle - (locked ? 4 : 0);
@@ -93,10 +96,18 @@ export function unitInfo(game, side, u) {
       [u.siege ? '曲射' : '射程', u.siege ? '2.5–9.5' : round(reach)],
     );
     more.push('攻击间隔 ' + seconds(cycle), rule.air ? '对地 / 对空' : '仅对地');
-    if (k === 'flak') more.push('对空 8.5 格 · 伤害 22 · 穿甲 1');
+    if (k === 'flak')
+      more.push(
+        '对空 8.5 格 · 伤害 ' +
+          (22 + rule.damage - game.catalog[f][k].damage) +
+          ' · 穿甲 ' +
+          (1 + rule.pen),
+      );
+    if (k === 'bulwark') more.push('正面装甲 +' + (rule.shield ?? 4));
+    if (k === 'tank' && f === 'shell' && !u.siege) more.push('黏液 ' + seconds(rule.resin ?? 25));
     if (u.siege) more.push('1.8 格溅射 · 有友伤');
   } else if (rule.speed) stats.push(['移速', round(speed)]);
-  if (!hidden && k === 'truck') stats.push(['货舱', u.cargo + '/' + game.mining.payload]);
+  if (!hidden && k === 'truck') stats.push(['货舱', u.cargo + ' 材料']);
   if (hidden)
     return {
       title: abilities[f][k],
@@ -116,13 +127,27 @@ export function unitInfo(game, side, u) {
     alarm = true;
   }
   if (job) {
-    const name = ['train', 'refit'].includes(job.type) ? unitName({ kind: job.kind, faction: f }) : '';
+    const name =
+      job.type === 'research'
+        ? projectName(u.project, f)
+        : ['train', 'refit', 'dispatch'].includes(job.type)
+          ? unitName({ kind: job.kind, faction: f })
+          : '';
     lines.push(jobLabels[job.type] + name + ' ' + percent(job.progress) + ' · ' + etaText(job));
+    if (u.build)
+      more.push(u.growing ? '自行生长' : u.builder ? '施工单位 #' + u.builder : '等待工兵接手');
     if (job.waiting.length)
       more.push('待产 ' + job.waiting.map((kind) => unitName({ kind, faction: f })).join('、'));
     if (job.helpers) more.push(job.helpers + ' 台接入加速');
     if (job.reduced) more.push('连续成壳加速');
     progress = job.progress;
+  }
+  if (k === 'truck' && u.order === 'build' && u.site) {
+    const target = side.units.find((v) => v.id === u.site);
+    if (target)
+      lines.push(
+        (target.builder === u.id ? '施工中' : '前往接手') + ' · ' + unitName(target) + ' #' + target.id,
+      );
   }
   if (u.down) {
     lines.push('失能 · 等待抢修');
@@ -138,10 +163,15 @@ export function unitInfo(game, side, u) {
         const ticks = u.cargo ? game.mining.unload : game.mining.cut;
         progress = u.work / ticks;
         lines.push('剩余 ' + seconds(ticks - u.work));
-      } else if (u.order === 'link') lines.push(u.sources?.[0] ? '已接入 #' + u.sources[0] : '前往制造台');
+      } else if (u.order === 'link')
+        lines.push(u.sources?.[0] ? '已接入 #' + u.sources[0] : '前往制造台');
+      else if (u.order === 'build') lines.push('施工 · #' + u.site);
+      else if (u.order === 'salvage') lines.push('等候回收 · 4 格');
       else if (u.cargo) lines.push('载矿 ' + u.cargo + ' · 返航');
       else if (!u.station) lines.push('货舱空载');
     }
+    if (k === 'lab') lines.push('研究空闲');
+    if (k === 'beacon' && u.sources?.[0]) lines.push('卸矿在线 · #' + u.sources[0]);
     if (large(u)) lines.push('产线空闲');
     if (damage && ready(u)) {
       lines.push(u.cd > 0 ? '装填 ' + seconds(u.cd) : '武器就绪');
@@ -166,6 +196,7 @@ export function unitInfo(game, side, u) {
     if (k === 'fan' && !u.station) lines.push('收拢 · 可展开');
     if (f === 'array' && k === 'guard' && u.still >= 10 && !u.silent) lines.push('观测就绪');
   }
+  if (side.tech?.length) more.push('已研发 ' + side.tech.map((v) => projectName(v, f)).join('、'));
   if (u.crewHP > 0) more.push('乘员耐久 ' + u.crewHP);
   if (radarRadius(u) && !(u.silent && game.setup) && !u.build && !u.down && !u.vacant && !u.refit)
     more.push('地面探测 ' + radarRadius(u) + ' 格');

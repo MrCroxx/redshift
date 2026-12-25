@@ -1,6 +1,6 @@
 import { signals, passive, sweep } from './sensors.js';
 import { acoustics, propagation } from './acoustics.js';
-import { config, kinds, readCatalog, factions } from './roster.js';
+import { config, kinds, readCatalog, factions, technology } from './roster.js';
 export { kinds };
 // Both spectators and the headless arena use this ABI. Only observe() crosses
 // the boundary to an agent. Positions are measured in tiles, time in ticks.
@@ -34,6 +34,10 @@ export const ops = [
   'link',
   'leave',
   'board',
+  'salvage',
+  'root',
+  'research',
+  'resume',
 ];
 const errors = [
   'ok',
@@ -54,6 +58,9 @@ const errors = [
   'cargo-loaded',
   'link-full',
   'shell-claimed',
+  'already-researched',
+  'lab-busy',
+  'construction-busy',
 ];
 // Evaluate one terrain cell using the same tile centre and f32 distance
 // as Game::see. Used for the spectator probe and shot attribution only.
@@ -82,13 +89,27 @@ export function engine(bytes, options) {
   const w = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
   const setup = config(options),
     sides = setup?.factions ?? ['human', 'human'];
-  const init = () =>
-    setup ? w.configure(...sides.map((f) => factions.indexOf(f)), setup.map === 'rift') : w.reset();
+  const teams = sides.map((_, t) => t);
+  const freeForAll = teams.length === 3;
+  const indices = sides.map((f) => factions.indexOf(f));
+  const init = () => {
+    if (!setup) w.reset();
+    else if (freeForAll) w.caldera(...indices);
+    else w.configure(...indices, setup.map === 'rift');
+  };
   init();
   const grid = (ptr) => new Uint8Array(w.memory.buffer, ptr, W * H).slice();
   const land = grid(w.ground());
   const mining = { cut: w.cut_ticks(), unload: w.unload_ticks(), payload: w.payload() };
   const catalog = readCatalog(w);
+  const projectPtr = w.projects();
+  const projectStats = new Float32Array(w.memory.buffer, projectPtr, technology.length * 3);
+  const projects = Object.fromEntries(
+    technology.map((name, i) => {
+      const [price, rare, time] = projectStats.subarray(i * 3, i * 3 + 3);
+      return [name, { price, rare, time }];
+    }),
+  );
   const costs = sides.map((f) =>
     Object.fromEntries(
       Object.entries(catalog[f])
@@ -100,19 +121,21 @@ export function engine(bytes, options) {
   const terrain = setup ? { ...propagation(land, W), clear } : null;
   // The output region belongs to the next WASM call. Copy it only when a
   // spectator keeps a compressed frame beyond this turn of the simulation.
-  const stride = 46;
+  const stride = 51,
+    flags = freeForAll ? 14 : 11,
+    header = flags + 1 + teams.length * 2;
   function packet() {
     const ptr = w.view(),
       mem = w.memory.buffer;
     const head = new Float32Array(mem, ptr, 11);
-    return new Float32Array(mem, ptr, 11 + stride * head[6] + 9 * head[7] + 4 * head[10]);
+    return new Float32Array(mem, ptr, header + stride * head[6] + 9 * head[7] + 4 * head[10]);
   }
   function state(a = packet()) {
     const [tick, result, m0, p0, m1, p1, n, s, k0, k1, count] = a;
     const units = [],
       shots = [],
       deposits = [];
-    let i = 11;
+    let i = header;
     for (let j = 0; j < n; j++, i += stride) {
       const [
         id,
@@ -161,6 +184,11 @@ export function engine(bytes, options) {
         boarded,
         boarding,
         resin,
+        project,
+        study,
+        blueprint,
+        construction,
+        growing,
       ] = a.subarray(i, i + stride);
       units.push({
         id,
@@ -185,7 +213,8 @@ export function engine(bytes, options) {
           kit: !!kit,
           fill:
             cargo > 0
-              ? (cargo / mining.payload) * (ops[order] === 'mine' ? 1 - work / mining.unload : 1)
+              ? Math.min(1, cargo / mining.payload) *
+                (ops[order] === 'mine' ? 1 - work / mining.unload : 1)
               : ops[order] === 'mine' && !kit
                 ? work / mining.cut
                 : 0,
@@ -194,6 +223,13 @@ export function engine(bytes, options) {
         gy,
         cd,
         resin,
+        ...(project && { project: technology[project - 1], study }),
+        ...(order === 6 && { blueprint: kinds[blueprint], site: construction }),
+        ...(build && {
+          duration: catalog[sides[team]][kinds[k]].time,
+          builder: construction,
+          growing: !!growing,
+        }),
         build,
         left,
         cargo,
@@ -222,25 +258,34 @@ export function engine(bytes, options) {
     return {
       tick,
       deposits,
-      result: result === -1 && tick >= LIMIT ? 2 : result,
+      result: result === -1 && tick >= LIMIT ? sides.length : result,
       units,
       shots,
-      mats: [m0, m1],
-      fine: [p0, p1],
-      kills: [k0, k1],
+      mats: freeForAll ? [m0, m1, a[11]] : [m0, m1],
+      fine: freeForAll ? [p0, p1, a[12]] : [p0, p1],
+      kills: freeForAll ? [k0, k1, a[13]] : [k0, k1],
+      active: teams.map((t) => !!(a[flags] & (1 << t))),
+      rescue: teams.map((t) => a[flags + 1 + t]),
+      tech: teams.map((t) => technology.filter((_, i) => a[flags + 1 + teams.length + t] & (1 << i))),
     };
   }
   let prev = state(),
-    intel = [[], []];
+    intel = teams.map(() => []);
+  const homes = teams.map((t) => {
+    const hq = prev.units.find((u) => u.team === t && u.kind === 'hq');
+    return [hq.x, hq.y];
+  });
   const impulses = [];
   // A visible host ID would reveal how many unseen units were manufactured
   // before it. Assign a stable local identifier on first optical contact.
   // Advance these books even when replaying orders without calling observe().
   const firstTrack = 65536;
-  const books = [new Map(), new Map()];
-  const targets = [[], []];
+  const books = teams.map(() => new Map());
+  const targets = teams.map(() => []);
   function sightings(team, units, fog) {
-    const visible = units.filter((u) => u.team !== team && fog[Math.round(u.x) + W * Math.round(u.y)] === 2);
+    const visible = units.filter(
+      (u) => u.team !== team && fog[Math.round(u.x) + W * Math.round(u.y)] === 2,
+    );
     if (setup) {
       const sign = team ? -1 : 1;
       visible.sort((a, b) => sign * (a.x - b.x || a.y - b.y) || a.kind.localeCompare(b.kind));
@@ -257,7 +302,7 @@ export function engine(bytes, options) {
   }
   function startBooks() {
     if (!setup) return;
-    for (const team of [0, 1]) {
+    for (const team of teams) {
       books[team].clear();
       targets[team].length = 0;
       recordSightings(team, prev.units, grid(w.fog(team)));
@@ -269,7 +314,7 @@ export function engine(bytes, options) {
     impulses.length = 0;
     prev = state();
     startBooks();
-    intel = [[], []];
+    intel = teams.map(() => []);
   }
   function step() {
     w.step();
@@ -280,7 +325,7 @@ export function engine(bytes, options) {
       if (ptr) {
         const [m, n] = new Float32Array(w.memory.buffer, ptr, 2),
           data = new Float32Array(w.memory.buffer, ptr + 8, m * 5 + n * 4);
-        const receivers = [[], []];
+        const receivers = teams.map(() => []);
         for (let i = 0; i < m * 5; i += 5)
           receivers[data[i + 3]].push({
             x: data[i],
@@ -289,16 +334,18 @@ export function engine(bytes, options) {
             still: data[i + 4],
           });
         for (let i = m * 5; i < data.length; i += 4) {
-          const team = data[i + 3],
-            listeners = receivers[1 - team];
-          if (listeners.length)
-            impulses.push({ x: data[i], y: data[i + 1], k: data[i + 2], team, listeners });
+          const team = data[i + 3];
+          for (const receiver of teams) {
+            const listeners = receivers[receiver];
+            if (receiver !== team && listeners.length)
+              impulses.push({ x: data[i], y: data[i + 1], k: data[i + 2], team, receiver, listeners });
+          }
         }
       }
     }
     if (tick % INTERVAL !== 0) return;
     const frame = state();
-    intel = [0, 1].map((team) => {
+    intel = teams.map((team) => {
       const fog = grid(w.fog(team));
       if (setup) recordSightings(team, frame.units, fog);
       return signals(team, frame, prev, fog, W, intel[team], terrain, impulses);
@@ -307,6 +354,7 @@ export function engine(bytes, options) {
     prev = frame;
   }
   function observe(team, frame, feedback = []) {
+    if (!teams.includes(team)) throw new RangeError('Invalid team');
     const { tick, units, mats, fine } = frame,
       fog = grid(w.fog(team));
     const own = units.filter((u) => u.team === team);
@@ -314,7 +362,8 @@ export function engine(bytes, options) {
     // allocate a permanent identifier in a later decision snapshot.
     let preview = firstTrack + books[team].size;
     const enemies = sightings(team, units, fog).map(
-      ({ id, kind, faction, x, y, hp, max, down, siege, station, vacant }) => ({
+      ({ id, kind, faction, x, y, hp, max, down, siege, station, vacant, team: owner }) => ({
+        ...(freeForAll && { team: owner }),
         id: setup ? (books[team].get(id) ?? preview++) : id,
         kind,
         faction,
@@ -331,6 +380,8 @@ export function engine(bytes, options) {
     return {
       team,
       faction: sides[team],
+      ...(freeForAll && { active: [...frame.active] }),
+      ...(setup && { rescue: frame.rescue[team], tech: [...frame.tech[team]] }),
       tick,
       deposits: frame.deposits.map(({ x, y, remaining, capacity }) => ({
         x,
@@ -347,12 +398,12 @@ export function engine(bytes, options) {
       feedback,
       ...(tick === 0
         ? {
-            ...(setup && { setup, roster: catalog }),
+            ...(setup && { setup, roster: catalog, projects }),
             map: {
               width: W,
               height: H,
               terrain: Array.from(land),
-              bases: bases.map((p) => p.slice()),
+              bases: homes.map((p) => p.slice()),
             },
             costs: costs[team],
             mining,
@@ -365,12 +416,19 @@ export function engine(bytes, options) {
     };
   }
   function apply(team, a) {
-    if (!a || typeof a !== 'object') return errors[1];
+    if (!teams.includes(team) || !a || typeof a !== 'object') return errors[1];
     const { id = 0, x = 0, y = 0, target = 0 } = a,
       op = ops.indexOf(a.op);
     const designated = op === 7 && ('x' in a || 'y' in a);
     if (designated && (a.x == null || a.y == null)) return errors[1];
-    const arg = op === 5 || op === 6 ? kinds.indexOf(a.kind) : op === 7 ? +designated : target;
+    const arg =
+      op === 5 || op === 6
+        ? kinds.indexOf(a.kind)
+        : op === 22
+          ? technology.indexOf(a.tech) + 1
+          : op === 7
+            ? +designated
+            : target;
     if (
       op < 1 ||
       ![id, arg].every((v) => Number.isSafeInteger(v) && v >= 0 && v < 2 ** 32) ||
@@ -391,12 +449,13 @@ export function engine(bytes, options) {
     return errors[w.order(team, id, op, x, y, arg)];
   }
   function resolve(frame, commands) {
-    const replies = [[], []],
+    const replies = teams.map(() => []),
       accepted = [];
     // Rotate initiative for conflicting placements on a shared expansion.
-    const first = (frame.tick / INTERVAL) & 1;
-    for (const team of [first, 1 - first]) {
-      for (const a of commands[team].slice(0, 64)) {
+    const first = Math.floor(frame.tick / INTERVAL) % teams.length;
+    for (const slot of teams) {
+      const team = (first + slot) % teams.length;
+      for (const a of (commands[team] ?? []).slice(0, 64)) {
         const status = apply(team, a);
         replies[team].push(status);
         if (status === 'ok') accepted.push([team, a]);
@@ -417,6 +476,9 @@ export function engine(bytes, options) {
       'converted',
       'boarded',
       'exited',
+      'withdrawn',
+      'salvaged',
+      'researched',
     ];
     const ptr = w.spectator();
     const [n, jobs] = new Float32Array(w.memory.buffer, ptr, 2);
@@ -435,6 +497,9 @@ export function engine(bytes, options) {
   }
   return {
     setup,
+    teams,
+    homes,
+    projects,
     catalog,
     mining,
     capacity: w.capacity(),

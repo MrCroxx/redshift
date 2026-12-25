@@ -1,4 +1,5 @@
 import { flightHeight } from './footprint.js';
+import { specimen as exhibit, releaseActor } from './expedition/demo.js';
 import { models } from './actors.js';
 import { nearestHit, preparePicking } from './picking.js';
 import { quality as renderQuality, shadowClock } from './quality.js';
@@ -45,7 +46,7 @@ function fadeTexture(dark = false) {
   g.fillRect(0, 0, 128, 128);
   return new T.CanvasTexture(c);
 }
-export function renderer(canvas, land, setup) {
+export function renderer(canvas, land, setup, homes) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = T.PCFShadowMap;
@@ -70,7 +71,7 @@ export function renderer(canvas, land, setup) {
   scene.add(sun, sun.target, sky, rim);
   const air = weather(scene);
   const mat = materials(),
-    { height, ore, printMap, ground, flecks } = terrain(scene, land, mat, air, setup?.factions);
+    { height, ore, printMap, ground, flecks } = terrain(scene, land, mat, air, setup?.factions, homes);
   const ring = selectionRing(scene, height);
   const highlightSight = sightLayer(scene, ground);
   let birth = 0;
@@ -284,7 +285,7 @@ export function renderer(canvas, land, setup) {
       return;
     }
     const optical = type === 'pulse';
-    const tint = optical ? (team ? 0x9adeff : 0xff5342) : 0xffac54;
+    const tint = optical ? [0xff5342, 0x9adeff, 0xc2a8e9][team] : 0xffac54;
     spark(a, big ? 0.83 : 0.35, tint, 0.113, new V(), big ? 1.66 : 0.27, shot);
     if (!optical && (big || type === 'flak')) particles.fire(a, path?.v1 ?? b);
   }
@@ -310,7 +311,7 @@ export function renderer(canvas, land, setup) {
       if (k === 8) particles.hit(b.x, b.z);
       return;
     }
-    const tint = type === 'pulse' ? (team ? 0x9adeff : 0xff5342) : 0xff9e48;
+    const tint = type === 'pulse' ? [0xff5342, 0x9adeff, 0xc2a8e9][team] : 0xff9e48;
     spark(b, big ? 1.16 : 0.5, tint, 0.255, new V(0, 0.24, 0), big ? 2.7 : 0.56);
     fragments.burst(b, Math.atan2(x - bx, y - by), big ? 12 : 4, big ? 0.91 : 0.57, big ? 2 : 0);
     if (big) particles.hit(b.x, b.z);
@@ -340,15 +341,7 @@ export function renderer(canvas, land, setup) {
   const cameraSpace = new V();
   scene.fog = new T.Fog(0x8594aa, 49, 73);
   gl.shadowMap.autoUpdate = false;
-  function removeActor(a) {
-    a.root.removeFromParent();
-    a.pulse?.dispose();
-    a.wear?.dispose();
-    for (const light of a.lights) light.material.dispose();
-    a.body.traverse((m) => {
-      if (m.isSkinnedMesh) m.skeleton.dispose();
-    });
-  }
+  const removeActor = releaseActor;
   function reset() {
     for (const a of actors.values()) removeActor(a);
     actors.clear();
@@ -366,13 +359,17 @@ export function renderer(canvas, land, setup) {
   }
   function atDetail(u, width) {
     const old = actors.get(u.id);
-    const high = (special(u) || hasDetail(u.kind)) && width < (old?.high ? 31 : 28);
+    const high =
+      (special(u) || hasDetail(u.kind)) &&
+      width < (quality.economical ? (old?.high ? 30 : 27) : old?.high ? 39 : 35);
     if (old?.high === high && old.motion.u.kind === u.kind) return old;
     const a = actor(u, high);
     if (old) {
-      a.motion = old.motion;
-      a.stamp = old.stamp;
-      a.marks = old.marks;
+      if (old.motion.u.kind === u.kind) {
+        a.motion = old.motion;
+        a.stamp = old.stamp;
+        a.marks = old.marks;
+      }
       removeActor(old);
       shadowSpan = 0;
     }
@@ -425,7 +422,12 @@ export function renderer(canvas, land, setup) {
     for (const [id, a] of actors) {
       if (alive.has(id)) continue;
       actors.delete(id);
-      if (restricted || !events || (a.motion.u.kind === 'pilot' && units.some((u) => u.boarded === id))) {
+      if (
+        restricted ||
+        !events ||
+        (frame.active?.[a.motion.u.team] === false && !shots.some((s) => s.target === id)) ||
+        (a.motion.u.kind === 'pilot' && units.some((u) => u.boarded === id))
+      ) {
         removeActor(a);
       } else {
         poseActor(a, 0, height);
@@ -596,6 +598,8 @@ export function renderer(canvas, land, setup) {
       }
       const a = atDetail(u, width);
       a.root.visible = true;
+      const builder = a.motion.u.builder && actors.get(a.motion.u.builder)?.motion.u;
+      a.builder = builder ? { x: builder.x, y: builder.y, ground: height(builder.x, builder.y) } : null;
       poseActor(a, ratio, height, p);
     }
     illuminate(target);
@@ -740,16 +744,7 @@ export function renderer(canvas, land, setup) {
     const a = actor(u, hasDetail(u.kind) || special(u), true);
     a.root.removeFromParent();
     if (a.spill) a.body.add(a.spill);
-    const flat = () => 0;
-    const still = advanceMotion(null, u, 0);
-    const pose = (seconds) => {
-      a.motion = { ...still, tick: seconds * HZ };
-      const sample = sampleMotion(a.motion, 0);
-      if (u.kind === 'bulwark') sample.strikePreview = ((seconds % 3.6) - 1.83) * 0.42;
-      poseActor(a, 0, flat, sample);
-    };
-    pose(0);
-    return { object: a.root, pose, release: () => removeActor(a) };
+    return exhibit(a, u, removeActor);
   }
   function trajectory(id, tick) {
     const mark = barrages.get(id + '/' + tick);

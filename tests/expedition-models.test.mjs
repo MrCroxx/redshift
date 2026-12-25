@@ -105,7 +105,8 @@ test('both levels of every expedition rig have indexed PBR geometry, finite pose
           poseActor(actor, 0.63, height);
           finite(actor);
         }
-        if (before) assert(muzzle(actor).distanceTo(before) > 0.1, faction + ' ' + kind + ' fixed muzzle');
+        if (before)
+          assert(muzzle(actor).distanceTo(before) > 0.1, faction + ' ' + kind + ' fixed muzzle');
         assert.ok(actor.wear);
         const fallen = wreck(actor, 2, height, () => {});
         for (const time of [2, 2.1, 2.3, 2.8, 3.3]) {
@@ -118,7 +119,7 @@ test('both levels of every expedition rig have indexed PBR geometry, finite pose
         n++;
       }
     }
-  assert.equal(n, 58);
+  assert.equal(n, 64);
 });
 
 test('deployed array receivers physically open and return to travel pose', () => {

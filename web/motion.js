@@ -88,13 +88,17 @@ export function mechanism(body) {
     covers: part('coverL') && [part('coverL'), part('coverR')],
     wheels:
       part('mast') &&
-      [-1, 1].flatMap((s) => axles.map((z, i) => ({ wheel: part('wheel' + s + '_' + i), x: s * 0.374, z }))),
+      [-1, 1].flatMap((s) =>
+        axles.map((z, i) => ({ wheel: part('wheel' + s + '_' + i), x: s * 0.374, z })),
+      ),
     cutters: part('mast') && [part('cutterL'), part('cutterR')],
     bins: part('mast') && [part('loadL'), part('loadR')],
     mast: part('mast'),
     boom: part('boom'),
     wand: part('wand'),
-    soldiers: body.isSkinnedMesh ? [Object.fromEntries(body.skeleton.bones.map((b) => [b.name, b]))] : null,
+    soldiers: body.isSkinnedMesh
+      ? [Object.fromEntries(body.skeleton.bones.map((b) => [b.name, b]))]
+      : null,
   };
 }
 export function machinery(parts, t) {
@@ -208,7 +212,8 @@ export function aimSocket(joint, world, socket, weight) {
   const parallax = Math.asin(clamp(socket.x / flat, -1, 1));
   const yaw = Math.atan2(dir.x, dir.z) - parallax;
   const forward = Math.max(0.001, flat * Math.cos(parallax));
-  const pitch = Math.asin(clamp(socket.y / Math.hypot(dir.y, forward), -1, 1)) - Math.atan2(dir.y, forward);
+  const pitch =
+    Math.asin(clamp(socket.y / Math.hypot(dir.y, forward), -1, 1)) - Math.atan2(dir.y, forward);
   const r = joint.rotation;
   r.set(mix(r.x, pitch, weight), r.y + arc(yaw - r.y) * weight, r.z, 'YXZ');
 }
@@ -229,7 +234,7 @@ export function aimTurret(turret, hull, pose, contact) {
     const offset = Math.asin(clamp((aperture[1] - pivot[1]) / local.length(), -1, 1));
     // The hull can already be pitched by a steep ramp. Leave enough
     // depression and elevation for a level shot across the slope.
-    pitch = mix(pitch, clamp(offset - elevation, lock.k === 8 ? -1.49 : -0.54, 0.48), weight);
+    pitch = mix(pitch, clamp(offset - elevation, lock.k === 8 ? -1.49 : -0.58, 0.62), weight);
   }
   const sag = down * (1 - weight);
   const side = pose.failure?.jaw ?? 1;

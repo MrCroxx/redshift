@@ -73,21 +73,24 @@ test('validated setups, per-side costs, catalogue, order permissions and resets 
     assert.equal(game.apply(0, { id: factory, op: 'train', kind: specialty[f].observer }), 'ok');
     assert.equal(game.apply(0, { id: factory, op: 'train', kind: specialty[f].fighter }), 'ok');
     advance(game, v.roster[f][specialty[f].observer].time + v.roster[f][specialty[f].fighter].time);
-    assert.equal(game.state().units.filter((u) => u.team === 0 && u.kind === specialty[f].fighter).length, 1);
+    assert.equal(
+      game.state().units.filter((u) => u.team === 0 && u.kind === specialty[f].fighter).length,
+      1,
+    );
     game.reset();
     assert.deepEqual(game.state(), before);
     assert.deepEqual(game.observe(0, game.state()), v);
   }
 });
 
-test('all 18 openers are rotationally symmetric and both maps expose 20 workable ore faces', () => {
+test('all 18 openers are rotationally symmetric and both maps expose 32 workable ore faces', () => {
   for (const map of ['basin', 'rift'])
     for (const left of factions)
       for (const right of factions) {
         const g = engine(bytes, { factions: [left, right], map });
         const f = g.state();
         assert.deepEqual(g.land, g.land.slice().reverse());
-        assert.equal(f.deposits.length, 20);
+        assert.equal(f.deposits.length, 32);
         const a = f.units.filter((u) => u.team === 0),
           b = f.units.filter((u) => u.team === 1);
         for (const side of [a, b])
@@ -171,7 +174,10 @@ function checkTransition(frame, land, replay, states) {
     for (const [id, cue] of cues) {
       if (cue.tick !== frame.tick || !poses.has(id)) continue;
       const pose = poses.get(id);
-      assert(Math.hypot(pose.x - cue.x, pose.z - cue.y) < 0.0001, 'shot drift ' + id + ' at ' + frame.tick);
+      assert(
+        Math.hypot(pose.x - cue.x, pose.z - cue.y) < 0.0001,
+        'shot drift ' + id + ' at ' + frame.tick,
+      );
     }
   }
 }
@@ -255,10 +261,31 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
     const reports = new Set(),
       deployed = new Set(),
       effects = new Set();
-    for (const log of matches) {
+    // A shorter direct baseline makes a high-ground relay a situational play.
+    // Exercise a reversed policy matchup where the third node really fires.
+    const swapped = ['vanguard', 'foundry'];
+    const infoRelay = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          resolve('arena.mjs'),
+          '--share',
+          ...swapped.map((p) => JSON.stringify([process.execPath, resolve('agents/baseline.mjs'), p])),
+        ],
+        {
+          cwd: dir,
+          env: { ...process.env, FACTIONS: 'shell,array', BATTLEFIELD: 'basin', REPLAY: 'Relay' },
+          encoding: 'utf8',
+        },
+      ),
+    );
+    const extra = JSON.parse(
+      readFileSync(join(dir, infoRelay.output), 'utf8').match(/id="record">([^<]+)/)[1],
+    );
+    for (const log of [...matches, extra]) {
       const g = engine(bytes, log.setup),
         replay = playback(engine(bytes, log.setup), log);
-      const bots = ['foundry', 'vanguard'].map((s) => createPolicy(s));
+      const bots = (log === extra ? swapped : ['foundry', 'vanguard']).map((s) => createPolicy(s));
       let shown = replay.reset();
       const orders = new Map(log.orders);
       const marks = [log.sound, log.tremor].filter(Boolean);
@@ -382,7 +409,11 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
             }
           }
           if (log.cross.extended) {
-            assert(log.cross.distance > log.cross.range && log.cross.distance <= log.cross.range + 3);
+            assert(
+              log.cross.distance > log.cross.range &&
+                log.cross.distance <=
+                  log.cross.range + (previous.tech[gun.team].includes('specialty') ? 3.6 : 3),
+            );
             effects.add('extended');
           }
         }
@@ -451,7 +482,10 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
               assert(
                 accepted.some(
                   ([team, a]) =>
-                    team === m.team && a.id === m.response.id && a.op === m.response.op && a.evidence === c,
+                    team === m.team &&
+                    a.id === m.response.id &&
+                    a.op === m.response.op &&
+                    a.evidence === c,
                 ),
               );
           }
@@ -463,7 +497,9 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
       if (log.cross) assert.equal(replay.seek(log.cross.shot).frame.tick, log.cross.shot);
       for (const m of marks)
         assert(
-          replay.seek(m.tick).views[m.team].contacts.some((c) => c.channel === m.channel && c.at === m.tick),
+          replay
+            .seek(m.tick)
+            .views[m.team].contacts.some((c) => c.channel === m.channel && c.at === m.tick),
         );
       assert.equal(replay.reset().frame.tick, 0);
     }

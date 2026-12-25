@@ -87,7 +87,10 @@ export function field(map, { own, enemies }) {
       const reach = v.sight + (level(v) ? 2.5 : level(e) ? -1.75 : 0);
       const a = dist(v, e);
       if (a > reach || !clear(v, e, 0)) continue;
-      if ((dist(v, p) > 14 || !clear(v, p, 0)) && !drones.some((d) => dist(d, p) <= 11 && dist(d, v) <= 11))
+      if (
+        (dist(v, p) > 7 || !clear(v, p, 0)) &&
+        !drones.some((d) => dist(d, p) <= 11 && dist(d, v) <= 11)
+      )
         continue;
       for (const peer of seen) {
         const b = dist(peer, e),
@@ -104,7 +107,7 @@ export function field(map, { own, enemies }) {
     const reach = u.kind === 'flak' && e.kind === 'drone' ? 8.5 : range(u);
     const extra =
       d > reach + pad &&
-      d <= reach + pad + 3 &&
+      d <= reach + pad + (u.stats?.fix ?? 3) &&
       u.faction === 'array' &&
       (u.kind === 'lance' || u.kind === 'tank') &&
       u.team === own[0]?.team &&
@@ -125,7 +128,8 @@ export function field(map, { own, enemies }) {
         gap = r + radius(other);
       const occupied = dist(otherAt, p) < gap + 0.04;
       if (occupied && !swap) return;
-      if (!occupied && segmentDistance(u, p, otherAt) >= Math.min(gap, dist(u, otherAt) - 0.001)) continue;
+      if (!occupied && segmentDistance(u, p, otherAt) >= Math.min(gap, dist(u, otherAt) - 0.001))
+        continue;
       if (
         !combat(other) ||
         other.team !== u.team ||

@@ -287,7 +287,9 @@ export function flak(c, high) {
       for (const v of sides) {
         const rank = +(u > 0) + 2 * +(v > 0),
           id = +(s > 0) + rank * 2;
-        const z = (s === u ? 0.59 : 0.648) + (v > 0 ? 0.012 : 0);
+        // The lower ports clear the far corner of either track skirt, even
+        // when the suspension is pitched forward on a ridge.
+        const z = (s === u ? 0.698 : 0.736) + (v > 0 ? 0.012 : 0);
         const pt = (d) => [u * 0.059, 0.01 + v * 0.059, d];
         rod(arm, iron, pt(0.201), pt(0.393), 0.062, 0.044, 8);
         rod(arm, carbon, pt(0.36), pt(z - 0.02), 0.046, 0.041, 8);
@@ -306,7 +308,8 @@ export function flak(c, high) {
       ring(arm, z < 0.3 ? iron : black, [0, 0.01, z], 0.139, 0.018, [0, 0, 0], tau, 12);
       if (high) ring(arm, bronze, [0, 0.01, z + 0.013], 0.138, 0.006, [0, 0, 0], tau, 12);
     }
-    for (const u of sides) beam(arm, iron, [u * 0.094, 0.117, 0.167], [u * 0.074, 0.114, 0.47], 0.016, 0.021);
+    for (const u of sides)
+      beam(arm, iron, [u * 0.094, 0.117, 0.167], [u * 0.074, 0.114, 0.47], 0.016, 0.021);
     tube(
       turret,
       black,

@@ -1,7 +1,7 @@
 import { catalogText } from '../expedition/lexicon.js';
 
-// Kept in field guide order. Both colourways are baked from match geometry.
-export const portraits = [0, 1].flatMap((team) =>
+// Kept in field guide order. All three colourways are baked from match geometry.
+export const portraits = [0, 1, 2].flatMap((team) =>
   Object.entries(catalogText).flatMap(([faction, units]) =>
     Object.keys(units).map((kind) => ({ team, faction, kind })),
   ),

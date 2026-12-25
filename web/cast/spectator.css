@@ -594,3 +594,84 @@ main:has(#choice.unit-info:not([hidden])) #brief{bottom:calc(var(--lower) + 170p
   #choice.unit-info:has(#unit-skills:not([hidden])) .talents{display:none}
   #choice.unit-info>.traits{gap:2px}
 }
+
+/* Three independent scoreboards. The tactical rail changes team in place. */
+.side-2{--team:#c995ff;--glaze:#a065d82e}
+#eyes [data-team="2"].on{background:#633689}
+.eliminated{filter:grayscale(.86);opacity:.75}
+.eliminated .club small{background:#4a5360}
+.unlocked{padding:6px 8px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:10px;color:var(--silver)}
+.unlocked span{background:var(--glaze);color:var(--team);border-radius:2px;padding:2px 4px}
+.triple #clock{order:-1;border-radius:6px 1px 1px 6px;min-width:clamp(68px,7.3vw,100px)}
+.triple #left,.triple #right{border-radius:1px}
+.triple #right,.triple #right .counters,.triple #right .club,.triple #right .veiled{--dir:90deg;flex-direction:row;text-align:left}
+.triple #right .integrity i{float:left}
+.triple #third{border-radius:1px 6px 6px 1px}
+.triple .score,.triple #right{gap:6px;padding-inline:8px}
+.triple .club{gap:6px;padding-inline:1px}
+.triple .metric{min-width:0}
+.triple .metric strong{font-size:clamp(12px,1.2vw,18px)}
+.triple .club strong{font-size:clamp(12px,1.06vw,16px)}
+.triple .club em{max-width:68px}
+.triple #rail-switch{display:flex;width:var(--rack);align-items:center;padding:2px}
+.triple #rail-switch button{font-size:11px;padding:4px 2px;flex:1}
+.triple #rail-switch [aria-pressed=true]{background:var(--glaze);color:var(--team)}
+.triple #rails .rail{top:33px;left:0;right:auto;max-height:calc(100% - 78px)}
+.triple #rails[data-side="0"] .rail:not(#rail0),
+.triple #rails[data-side="1"] .rail:not(#rail1),
+.triple #rails[data-side="2"] .rail:not(#rail2){display:none}
+#summary:has(.side-2){flex-direction:column;align-items:stretch;gap:3px}
+#summary:has(.side-2) .summary{padding:5px 10px;border-top:0;border-left:2px solid var(--team)}
+#summary:has(.side-2) .summary strong{width:105px}
+#summary:has(.side-2) .summary span{display:inline-flex;align-items:center;gap:4px}
+@media(max-width:1460px){
+  .triple .club small{display:none}
+  .triple .club .glyph{width:23px;height:23px}
+  .triple .metric span{font-size:10px;gap:3px}
+}
+@media(max-width:1170px){
+  .triple .metric .glyph{display:none}
+  .triple .club em{max-width:53px;font-size:9px}
+  .triple .club .glyph{width:18px;height:18px}
+  .triple .counters,.triple .club{gap:2px}
+  .triple .score,.triple #right{gap:3px;padding-inline:4px}
+  .triple .metric span{font-size:9px}
+  .triple #cuts button{padding-inline:5px}
+}
+@media(max-width:980px){
+  .triple .score,.triple #right{flex-direction:column;align-items:stretch;gap:1px;padding:0 2px 4px}
+  .triple .club,.triple #right .club{flex-direction:row;justify-content:center;padding:1px 0;gap:5px}
+  .triple .club span{display:flex;align-items:center;gap:5px}
+  .triple .club small{display:block;font-size:9px;padding:1px 3px}
+  .triple .metric{padding:0 1px}
+  .triple #clock{min-width:60px}
+  .triple #clock small{letter-spacing:.03em}
+  .triple #rails .rail{max-height:calc(100% - 34px)}
+}
+@media(max-width:700px){
+  .triple .club em,.triple .club small{display:none}
+  .triple #rails{width:207px}
+  .triple #clock{min-width:53px}
+  .triple .metric strong{font-size:clamp(10px,2.4vw,12px)}
+  .triple #cuts button{padding-inline:4px}
+  #summary:has(.side-2) .summary span{display:grid;gap:1px}
+  #summary:has(.side-2) .summary strong{width:auto}
+}
+@media(max-width:530px){
+  .triple .metric span{font-size:8px}
+  .triple .metric:nth-child(2),.triple #clock small{display:none}
+  .triple .club strong{font-size:10px}
+  .triple .club .glyph{width:12px;height:12px}
+  .triple #clock{min-width:44px}
+  .triple .metric strong{font-size:10px}
+}
+@media(max-width:402px){
+  .triple .metric:nth-child(5){display:none}
+}
+
+@media(max-width:1170px){
+ .triple #rail-switch button{font-size:10px;letter-spacing:0;padding-inline:0}
+}
+@media(min-width:701px) and (max-width:930px){
+ .triple #rail-switch button{font-size:9px}
+}

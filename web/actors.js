@@ -58,6 +58,7 @@ export function models(mat) {
     body.rotation.y = dir;
     return {
       body,
+      exhibit,
       scale,
       defence:
         !custom && k === 'hq'

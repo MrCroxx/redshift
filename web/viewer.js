@@ -1,5 +1,6 @@
 import { guide } from './expedition/guide.js';
-import { landscapes, fighter } from '../roster.js';
+import { framing, volleyDirector } from './director.js';
+import { mapNames, teamNames } from '../roster.js';
 import { board } from './cast/board.js';
 import { report } from './cast/report.js';
 import { inspectionCard, pulseTrack } from './cast/inspection.js';
@@ -11,7 +12,7 @@ import { tacticalLayers, legend } from './expedition/layers.js';
 import { sampleNames } from './expedition/probe.js';
 import { minimap } from './cast/minimap.js';
 import { overlay, perspective, reportLine, media, sectorLine, label } from './intel.js';
-import { engine, HZ, W, H, base } from '../engine.js';
+import { engine, HZ, W, H } from '../engine.js';
 import { playback } from './playback.js';
 import { renderer } from './render.js';
 import { orderOverlay } from './order-overlay.js';
@@ -27,12 +28,33 @@ const game = engine(
   setup,
 );
 const tape = playback(game, log);
-const names = log?.names || ['Foundry', 'Vanguard'];
-if (setup) {
-  $('#place').lastChild.nodeValue = landscapes[setup.map];
-  $('#place small').textContent = 'REDSHIFT　/　' + (setup.map === 'rift' ? '07' : '06');
+const names = log?.names || teamNames.slice(0, game.teams.length);
+const triple = game.teams.length === 3;
+const teamLabel = (t) => ['橙方', '蓝方', '紫方'][t];
+const base = game.homes[0];
+const chooseAction = volleyDirector();
+if (triple) {
+  page.classList.add('triple');
+  for (const [parent, tag, id, classes] of [
+    ['header', 'div', 'third', 'score'],
+    ['#rails', 'div', 'rail2', 'rail side-2'],
+  ]) {
+    const item = document.createElement(tag);
+    item.id = id;
+    item.className = classes;
+    $(parent).append(item);
+  }
+  const eye = document.createElement('button');
+  eye.dataset.team = '2';
+  eye.innerHTML = '紫方<span> 情报</span>';
+  eye.title = '紫方情报（G）';
+  $('#eyes').append(eye);
 }
-const scene = renderer($('#field'), game.land, setup);
+if (setup) {
+  $('#place').lastChild.nodeValue = mapNames[setup.map];
+  $('#place small').textContent = 'REDSHIFT　/　' + (triple ? '08' : setup.map === 'rift' ? '07' : '06');
+}
+const scene = renderer($('#field'), game.land, setup, game.homes);
 scene.prepare(game.catalog);
 const quality = $('#quality');
 try {
@@ -69,9 +91,9 @@ const miner = now.units.find((u) => u.team === 0 && u.kind === 'truck');
 const firstHaul = log
   ? log.mining
   : { id: miner.id, team: miner.team, tick: 0, end: Infinity, amount: views[0].mining.payload };
-const opening = () => ({ x: base[0] + 1.6, y: base[1] - 2.15, detail: 0, orbit: 0 });
+const opening = () => ({ x: base[0] + 2.5, y: base[1] - 2.15, detail: 0, orbit: 0 });
 let focus = opening(),
-  width = 17.3,
+  width = 26.5,
   action = null,
   last = 0;
 const layers = tacticalLayers($('#analysis'), game, scene);
@@ -289,7 +311,7 @@ for (const el of document.querySelectorAll('#eyes button')) {
 }
 // Live bookmarks belong to a decision snapshot. Only expose them after
 // the observer's playhead actually reaches the report, never on prefetch.
-const marks = [{}, {}];
+const marks = game.teams.map(() => ({}));
 function markReports() {
   if (log || now.tick !== views[0].tick) return;
   for (const v of views) {
@@ -317,26 +339,13 @@ function step() {
     const { id } = inspection.cue;
     const truck = now.units.find((u) => u.id === id);
     if (!truck || truck.order !== 'mine') endInspection();
-    else if (!truck.cargo && before.units.find((u) => u.id === id)?.cargo > 0) inspection.cue.end = now.tick;
+    else if (!truck.cargo && before.units.find((u) => u.id === id)?.cargo > 0)
+      inspection.cue.end = now.tick;
   }
   intel = views[pov] || null;
   const collapse = tape.collapse(pov);
   if (collapse) action = { ...collapse, holdUntil: collapse.tick + 2 * HZ };
-  if (now.shots.length && !intel && !(action?.holdUntil > now.tick)) {
-    // Hold one front through a volley. Unrelated shots on a second
-    // front should not pull the camera across empty terrain every tick.
-    const hot = action && now.tick - action.tick < 20;
-    const hit = hot
-      ? now.shots.find((s) => Math.hypot((s.x + s.bx) / 2 - action.x, (s.y + s.by) / 2 - action.y) < 3.4)
-      : (now.shots.find((s) => s.k >= 6) ?? now.shots[0]);
-    if (hit)
-      action = {
-        x: (hit.x + hit.bx) / 2,
-        y: (hit.y + hit.by) / 2,
-        tick: now.tick,
-        span: Math.hypot(hit.x - hit.bx, hit.y - hit.by),
-      };
-  }
+  if (!intel) action = chooseAction(now.tick, now.shots, action);
 }
 function finish() {
   finished = true;
@@ -347,7 +356,7 @@ function finish() {
     .teams.filter((s) => !s.hidden)
     .map((s) => faction(s) + '　兵力 ' + s.army + '　战损 ' + s.lost + '　入库 ' + s.ore)
     .join('\n');
-  $('#result span').textContent = now.result === 2 ? '平局' : names[now.result] + ' 获胜';
+  $('#result span').textContent = now.result === game.teams.length ? '平局' : names[now.result] + ' 获胜';
   $('#pause').textContent = '▶';
 }
 // A critically damped camera keeps its velocity when the next shot changes
@@ -378,51 +387,10 @@ function direct(dt) {
   const t = now.tick / 10,
     hot = action && now.tick - action.tick < 55;
   const aspect = page.clientWidth / page.clientHeight;
-  let dest = opening(),
-    size = 17.3;
-  // A single continuous shot follows construction and the first rollout.
-  // When shots go quiet, pick a nearby group rather than oscillating
-  // between two equally advanced scouts on opposite sides of the map.
-  if (hot) {
-    dest = action;
-    size = Math.max(11.9, (action.span ?? 6) + 4.5);
-  } else if (t >= 12 && !intel) {
-    let point,
-      best = Infinity;
-    for (const u of now.units) {
-      if (!fighter(u.kind) || u.down || u.vacant) continue;
-      const score = Math.abs(u.x - (W - 1) / 2) + 0.37 * Math.hypot(u.x - focus.x, u.y - focus.y);
-      if (score < best) {
-        best = score;
-        point = u;
-      }
-    }
-    if (point) {
-      const linked = now.units.filter(
-        (u) => fighter(u.kind) && !u.down && Math.hypot(u.x - point.x, u.y - point.y) < 8,
-      );
-      const weight = 1 / (linked.length + 1);
-      dest = { x: point.x, y: point.y };
-      for (const u of linked) {
-        dest.x += u.x;
-        dest.y += u.y;
-      }
-      dest.x *= weight;
-      dest.y = dest.y * weight - 0.34;
-      size = linked.length > 2 ? 16 : 12.7;
-    } else if (t < 23) {
-      dest = { x: base[0] + 4.2, y: base[1] - 0.55 };
-      size = 12.6;
-    }
-  }
-  if (intel) {
-    const home = intel.own.find((u) => u.kind === 'hq');
-    const active = intel.contacts.find((c) => intel.tick - c.at <= 10);
-    const lead = intel.enemies.find((u) => u.kind !== 'drone') || intel.enemies[0];
-    const destHome = home || intel.own[0] || focus;
-    dest = lead || active || destHome;
-    size = lead ? 17 : active ? 23 : 19;
-  }
+  const automatic = framing(now, intel, focus, action, aspect, game.homes);
+  let dest = automatic,
+    size = automatic.width;
+  if (close && !inspection) size = hot ? Math.max(11.9, (action.span ?? 6) + 4.5) : 17.3;
   if (shotMark(inspection?.kind)) {
     const c = inspection.cue;
     const relays = c.observers.flatMap((eye) => eye.relay || []);
@@ -441,7 +409,8 @@ function direct(dt) {
       (u) => !u.build && ['microphone', 'well', 'augur', 'listener', 'pilot'].includes(u.kind),
     );
     const ear =
-      receivers.sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0] || c;
+      receivers.sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0] ||
+      c;
     dest = { x: (ear.x + c.x) * 0.5, y: (ear.y + c.y) * 0.5 };
     size = Math.max(22, Math.abs(ear.x - c.x) + 11, (Math.abs(ear.y - c.y) + 10) * aspect * 0.86);
   } else if (inspection?.kind === 'tactics') {
@@ -478,7 +447,7 @@ function direct(dt) {
   } else if (close) {
     const framing = hot && !intel ? Math.max(7.5, (action.span ?? 6.5) + 2.55) : size * 0.63;
     size = Math.min(28, Math.max(framing, (framing * aspect) / 1.78));
-  } else size = Math.min(38, Math.max(10.8, (size * aspect) / 1.78));
+  } else size = Math.min(52, Math.max(25, size));
   const rate =
     inspection?.kind === 'mining'
       ? 10.5
@@ -504,7 +473,13 @@ function direct(dt) {
     mining: 1.16,
     damage: 1.16,
   };
-  focus.detail = follow('detail', focus.detail, inspection ? detail[inspection.kind] : +close, 6, dt);
+  focus.detail = follow(
+    'detail',
+    focus.detail,
+    inspection ? (detail[inspection.kind] ?? 0) : +close,
+    6,
+    dt,
+  );
   width = follow('width', width, size, rate, dt);
 }
 function position(tick) {
@@ -564,7 +539,7 @@ function hud() {
   } else if (['sound', 'tremor'].includes(inspection?.kind)) {
     const c = inspection.cue;
     $('#subject').textContent =
-      (c.team ? '蓝方' : '橙方') +
+      teamLabel(c.team) +
       ' · ' +
       media[inspection.kind] +
       ' · ' +
@@ -573,7 +548,9 @@ function hud() {
       (now.tick < c.tick
         ? '正在监听'
         : c.response
-          ? c.response.id + ' 号' + { scan: '主动复扫', move: '前出查证', push: '前往拦截' }[c.response.op]
+          ? c.response.id +
+            ' 号' +
+            { scan: '主动复扫', move: '前出查证', push: '前往拦截' }[c.response.op]
           : '只有区域情报');
   } else if (inspection?.kind === 'tactics') {
     const { team, tick, retreat, helper, before, first } = inspection.cue;
@@ -586,7 +563,7 @@ function hud() {
           : u && u.hp < before
             ? retreat.id + ' 号受击　' + before + ' → ' + u.hp
             : retreat.id + ' 号' + unitName(u) + '　交火';
-    $('#subject').textContent = (team ? '蓝方' : '橙方') + ' · ' + phase;
+    $('#subject').textContent = teamLabel(team) + ' · ' + phase;
   } else if (inspection?.kind === 'mining') {
     const { team, id, end, amount } = inspection.cue;
     const truck = now.units.find((u) => u.id === id);
@@ -602,14 +579,7 @@ function hud() {
             : '驶向矿脉';
     const load = now.tick >= end ? '' : '　货舱 ' + Math.round(100 * (truck?.fill ?? 0)) + '%';
     $('#subject').textContent =
-      (team ? '蓝方' : '橙方') +
-      ' · ' +
-      (truck ? unitName(truck) : '运输单位') +
-      ' ' +
-      id +
-      '　' +
-      phase +
-      load;
+      teamLabel(team) + ' · ' + (truck ? unitName(truck) : '运输单位') + ' ' + id + '　' + phase + load;
   } else if (inspection) {
     const { team, id, tick, end } = inspection.cue;
     const phase =
@@ -624,7 +594,7 @@ function hud() {
           : now.tick < end
             ? '失能'
             : '击毁';
-    $('#subject').textContent = (team ? '蓝方' : '橙方') + ' · 直射车 ' + id + '　' + phase;
+    $('#subject').textContent = teamLabel(team) + ' · 直射车 ' + id + '　' + phase;
   }
   $('#brief').hidden = !intel;
   if (!intel) updateText($('#brief'), '');
@@ -686,14 +656,13 @@ function restart() {
   clearReturn();
   if (!log) {
     farthest = 0;
-    marks[0] = {};
-    marks[1] = {};
+    for (const team of game.teams) marks[team] = {};
   }
   view(false);
   resetControls();
   focus = opening();
   velocity.x = velocity.y = velocity.detail = velocity.width = velocity.orbit = 0;
-  width = 17.3;
+  width = 26.5;
   restore(0);
   hud();
 }
@@ -736,6 +705,7 @@ function showBookmarks() {
       el.append(stamp);
     }
   }
+  for (const kind of ['crossfire', 'expansion']) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
   if (log) $('#moments').hidden = !log.combat || pov !== -1;
   else updateMarks();
   $('#mining').hidden = !firstHaul || pov !== -1;
@@ -781,6 +751,17 @@ function jump(tick, hold) {
   } else restore(tick);
   paused = hold;
   $('#pause').textContent = paused ? '▶' : 'Ⅱ';
+  direct(10);
+  hud();
+  if (hold && now.result >= 0) finish();
+}
+for (const kind of ['crossfire', 'expansion']) $('#' + kind).onclick = () => landmark(kind);
+function landmark(kind) {
+  const cue = log?.[kind];
+  if (!cue || pov !== -1) return;
+  view(false, false);
+  jump(Math.max(0, cue.tick - (kind === 'expansion' ? 22 : 12)), false);
+  action = { ...cue, tick: now.tick, holdUntil: cue.tick + (kind === 'expansion' ? 145 : 52) };
   direct(10);
   hud();
 }
@@ -838,7 +819,8 @@ progress.onchange = () => {
   jump(progress.valueAsNumber, true);
 };
 window.addEventListener('keydown', (event) => {
-  if (modalOpen || event.target.closest('dialog') || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (modalOpen || event.target.closest('dialog') || event.altKey || event.ctrlKey || event.metaKey)
+    return;
   if (event.key === 'Escape') {
     if (!$('#layers').hidden) menu(false);
     else if (!$('#help').hidden) $('#help').hidden = true;
@@ -864,6 +846,7 @@ window.addEventListener('keydown', (event) => {
     Slash: () => $('#help-open').click(),
     KeyZ: () => $('#eyes [data-team="0"]').click(),
     KeyX: () => $('#eyes [data-team="-1"]').click(),
+    KeyG: () => $('#eyes [data-team="2"]')?.click(),
     KeyC: () => $('#eyes [data-team="1"]').click(),
   };
   if (/^Digit[5-7]$/.test(event.code)) {
@@ -983,6 +966,7 @@ if (!log && !setup) {
 if (incident === 'mining' && firstHaul) inspect('mining');
 else if (['damage', 'repair', 'tactics', ...highlights].includes(incident) && log?.[incident])
   inspect(incident);
+else if (log?.[incident] && ['crossfire', 'expansion'].includes(incident)) landmark(incident);
 else if (log?.combat && (incident === 'combat' || (!requested && page.dataset.cue))) combat();
 if (!staged) stage();
 draw();

@@ -20,7 +20,13 @@ export function crews(view, board, home, raiders, send) {
     const pilot = [...idle].sort((a, b) => dist(a, hull) - dist(b, hull))[0];
     idle.delete(pilot);
     // The bed still has five seconds of double-sided access while sealing.
-    if (hull.max - hull.hp > 60 && supported(hull) && view.materials && !engaged(hull, 4) && hull.still < 145)
+    if (
+      hull.max - hull.hp > 60 &&
+      supported(hull) &&
+      view.materials &&
+      !engaged(hull, 4) &&
+      hull.still < 145
+    )
       continue;
     send(pilot, 'board', { target: hull.id, intent: 'reclaim' });
   }
@@ -49,7 +55,13 @@ export function crews(view, board, home, raiders, send) {
       send(pilot, 'move', { ...site, intent: 'outpost' });
   }
 
-  if (!beds.length || opening.length || open.length || own.filter(combat).length < 4 || view.materials < 5)
+  if (
+    !beds.length ||
+    opening.length ||
+    open.length ||
+    own.filter(combat).length < 3 ||
+    view.materials < 5
+  )
     return;
   const cap = own.reduce((n, u) => n + u.queue.length + Number(!!radius(u) || u.kind === 'drone'), 0);
   if (cap >= 55) return;
@@ -63,7 +75,7 @@ export function crews(view, board, home, raiders, send) {
       !u.deploy &&
       !raiders.has(u.id) &&
       !engaged(u, 3.2) &&
-      u.max - u.hp >= 55,
+      u.max - u.hp >= Math.min(51, u.max * 0.4),
   );
   candidates.sort((a, b) => b.max - b.hp - (a.max - a.hp));
   for (const u of candidates) {
@@ -72,11 +84,12 @@ export function crews(view, board, home, raiders, send) {
       send(u, 'leave', { intent: 'reline' });
       return;
     }
-    const bed = beds.find((v) => dist(u, v) < 9 && dist(u, v) > 4.5);
-    if (!bed || u.hp > u.max * 0.53 || tick < 80) continue;
+    const bed = beds.find((v) => dist(u, v) < 14 && dist(u, v) > 4.5);
+    if (!bed || u.hp > u.max * 0.63 || tick < 80) continue;
     const p = step(bed, bearing(bed, u), 3.1);
     if (!board.clear(u, p, radius(u)) || !board.lane(u, p) || engaged(p, 3.2)) continue;
-    if (u.order !== 'move' || dist(p, { x: u.gx, y: u.gy }) > 0.9) send(u, 'move', { ...p, intent: 'dock' });
+    if (u.order !== 'move' || dist(p, { x: u.gx, y: u.gy }) > 0.9)
+      send(u, 'move', { ...p, intent: 'dock' });
     u.service = true;
     return;
   }

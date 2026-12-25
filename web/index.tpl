@@ -130,7 +130,7 @@ __CAST_CSS__
   <div id="transport">
     <div id="cuts">
       <button id="backmark" hidden></button>
-      <button id="moments">关键帧</button>
+      <button id="moments">关键帧</button><button id="crossfire" hidden>三方交火</button><button id="expansion" hidden>开分矿</button>
       <button id="tactics" title="半速查看受击撤退和队友让位" hidden>看配合</button>
       <button id="mining" title="跟拍采矿车切削、装载和交付">采矿</button>
       <button id="damage" title="慢放直射车失能和解体" hidden>看战损</button>

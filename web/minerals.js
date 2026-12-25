@@ -135,7 +135,18 @@ export function minerals(scene, land, height, metal, stone) {
       // its crystals from the omniscient value in a team view.
       const ratio = remaining == null ? 1 : remaining / capacity;
       ore.visible = ratio > 0;
-      ore.scale.y = 0.22 + 0.78 * ratio;
+      const rich = capacity > 240;
+      if (rich && !ore.userData.gilded) {
+        // Warmer, high-contrast inclusions identify rich deposits from the broadcast camera.
+        const color = ore.geometry.getAttribute('color');
+        for (let i = 0; i < color.count; i++) {
+          const g = color.getY(i);
+          color.setXYZ(i, Math.min(1, g * 1.69 + 0.065), g * 0.86 + 0.017, g * 0.235);
+        }
+        color.needsUpdate = true;
+        ore.userData.gilded = true;
+      }
+      ore.scale.y = (0.22 + 0.78 * ratio) * (rich ? 1.28 : 1);
     }
   };
 }

@@ -1,5 +1,5 @@
 import { flightTicks, longestFlight } from './weapon.js';
-import { mobile } from '../roster.js';
+import { mobile, controllers as policies } from '../roster.js';
 import { INTERVAL } from '../engine.js';
 import { scorebook } from './cast/records.js';
 import { createPolicy } from '../agents/policy.js';
@@ -37,6 +37,7 @@ function waypoints(before, frame, after, releases) {
 // The presentation cursor can read them in any order, even in live games.
 export function playback(game, log) {
   const orders = log && new Map(log.orders);
+  const teams = game.teams ?? [0, 1];
   const scores = scorebook(game);
   let controllers, cursor, latest;
   const archive = [],
@@ -81,7 +82,7 @@ export function playback(game, log) {
           ? orders.get(frame.tick) || []
           : game.resolve(
               frame,
-              controllers.map((decide, t) => decide(views[t])),
+              controllers.map((decide, t) => (frame.active?.[t] === false ? [] : decide(views[t]))),
             ).accepted;
         for (const [team, cmd] of commands) {
           if (orders && game.apply(team, cmd) !== 'ok') continue;
@@ -102,7 +103,7 @@ export function playback(game, log) {
     if (frame.shots.length) frame.shots = shotsAt(frame, previous.frame);
     const views =
       frame.tick % INTERVAL === 0 || frame.result >= 0
-        ? [0, 1].map((t) => game.observe(t, frame))
+        ? teams.map((t) => game.observe(t, frame))
         : previous.views;
     const lost = previous?.frame.units.find(
       (u) => (u.kind === 'factory' || u.kind === 'hq') && !frame.units.some((b) => b.id === u.id),
@@ -145,7 +146,7 @@ export function playback(game, log) {
   function reset() {
     game.reset();
     scores.reset();
-    if (!orders) controllers = [createPolicy('foundry'), createPolicy('vanguard')];
+    if (!orders) controllers = teams.map((t) => createPolicy(policies[t]));
     archive.length = 0;
     decoded.clear();
     latest = undefined;

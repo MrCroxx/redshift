@@ -145,7 +145,7 @@ export function verifyBattles(bytes, matches) {
   for (const match of matches) {
     const g = engine(bytes, match.setup),
       tape = playback(g, match);
-    const height = groundHeight(g.land),
+    const height = groundHeight(g.land, g.homes),
       moving = new Map();
     let { frame } = tape.reset();
     for (;;) {

@@ -22,8 +22,16 @@ const X = -10,
   Z = -11,
   DX = W - 2 * X,
   DZ = H - 2 * Z;
-const aprons = bases.map(([x, y], i) => [x, y, i * Math.PI, 5, 5]);
-function paving(x, z) {
+const pads = (homes = bases) =>
+  homes.map(([x, y], i) => [
+    x,
+    y,
+    homes.length === 3 ? [Math.PI / 2, -Math.PI / 2, 0][i] : i * Math.PI,
+    5,
+    5,
+    i,
+  ]);
+function paving(x, z, aprons) {
   let weight = 0;
   for (const [u, v, yaw, cols, rows] of aprons) {
     const c = Math.cos(yaw),
@@ -34,7 +42,7 @@ function paving(x, z) {
   }
   return weight;
 }
-function surface(land, sides) {
+function surface(land, sides, aprons) {
   const canvas = document.createElement('canvas'),
     s = 38;
   canvas.width = DX * s;
@@ -103,11 +111,11 @@ function surface(land, sides) {
   // landing aprons. Paint them into the ground so ruts and shadows cross
   // the joints without z-fighting.
   const patina = rng(587);
-  for (const [x, z, yaw, cols, rows] of aprons) {
+  for (const [x, z, yaw, cols, rows, team] of aprons) {
     g.save();
     g.translate(x, z);
     g.rotate(-yaw);
-    const faction = sides?.[x < W / 2 ? 0 : 1];
+    const faction = sides?.[team];
     if (faction && faction !== 'human') {
       paintApron(g, faction, cols);
       g.restore();
@@ -239,7 +247,8 @@ function surface(land, sides) {
   map.anisotropy = 4;
   return map;
 }
-export function groundHeight(land) {
+export function groundHeight(land, homes = bases) {
+  const aprons = pads(homes);
   return function height(x, z) {
     // Include the full support of the ridge falloff on both sides of a
     // cell. A 3x3 stencil starting at floor(x) - 1 drops part of the
@@ -253,14 +262,15 @@ export function groundHeight(land) {
           h = Math.max(h, 0.61 * k * k * (3 - 2 * k));
         }
       }
-    const variability = 1 - 0.984 * paving(x, z);
+    const variability = 1 - 0.984 * paving(x, z, aprons);
     return h + variability * (noise(x * 1.6, z * 1.6) * 0.052 + noise(x * 0.5, z * 0.5) * 0.098 - 0.075);
   };
 }
 
-export function terrain(scene, land, material, air, sides) {
+export function terrain(scene, land, material, air, sides, homes) {
+  const aprons = pads(homes);
   const idx = (x, z) => Math.round(x) + W * Math.round(z);
-  const height = groundHeight(land);
+  const height = groundHeight(land, homes);
   const ground = new T.PlaneGeometry(DX, DZ, DX * 4, DZ * 4);
   ground.rotateX(-Math.PI / 2);
   ground.translate(X + DX / 2, 0, Z + DZ / 2);
@@ -268,10 +278,10 @@ export function terrain(scene, land, material, air, sides) {
   for (let i = 0; i < pos.count; i++) pos.setY(i, height(pos.getX(i), pos.getZ(i)));
   ground.computeVertexNormals();
   const apron = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) apron[i] = paving(pos.getX(i), pos.getZ(i));
+  for (let i = 0; i < pos.count; i++) apron[i] = paving(pos.getX(i), pos.getZ(i), aprons);
   ground.setAttribute('apron', new T.BufferAttribute(apron, 1));
   const printMap = new T.WebGLRenderTarget(W * 32, H * 32, { depthBuffer: false });
-  const map = surface(land, sides),
+  const map = surface(land, sides, aprons),
     floor = new T.Mesh(ground, new T.MeshStandardMaterial({ map, ...rockSurface(DX / 9, DZ / 9) }));
   const grain = new T.TextureLoader().load(basalt, () => window.dispatchEvent(new Event('resize')));
   grain.wrapS = grain.wrapT = T.MirroredRepeatWrapping;
@@ -403,7 +413,7 @@ export function terrain(scene, land, material, air, sides) {
           } else {
             for (let i = 0; i < 6; i++) {
               const r = 0.023 + random() ** 5 * 0.082;
-              if (paving(x, z) > 0.5) continue;
+              if (paving(x, z, aprons) > 0.5) continue;
               rock(loose, x + random() - 0.5, z + random() - 0.5, r, 0.052 + r * 0.75, true);
             }
           }
