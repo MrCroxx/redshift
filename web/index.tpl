@@ -108,6 +108,9 @@ __CAST_CSS__
   </dl>
 </section>
 <section id="layers" hidden>
+<label id="render-menu">画质<select id="quality" aria-label="回放画质">
+  <option value="auto">自适应</option><option value="smooth">流畅</option><option value="high">高清</option>
+</select></label>
 <button id="plain">原始画面</button>
 <button id="relief">高地与岩壁</button>
 <button id="reception">探测覆盖</button>

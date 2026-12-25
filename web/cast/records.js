@@ -124,9 +124,7 @@ function counts(units, rule) {
     queued = 0,
     damaged = 0,
     support = 0;
-  let hq = null;
   for (const u of units) {
-    if (u.kind === 'hq') hq = u;
     queued += u.queue.length;
     if (mobile(u.kind)) population++;
     if (u.order === 'leave') queued++;
@@ -140,7 +138,7 @@ function counts(units, rule) {
     } else if (mobile(u.kind) && !fighter(u.kind)) support++;
     if (!u.build && u.hp < u.max) damaged++;
   }
-  return { army, value, workers, miners, cargo, population, queued, damaged, support, hq };
+  return { army, value, workers, miners, cargo, population, queued, damaged, support };
 }
 
 export function scorebook(game) {
@@ -183,12 +181,12 @@ export function scorebook(game) {
         lost: total.lost,
         recent: recent.reduce((n, e) => n + e.amount, 0),
       };
-      return { ...active, ...total, ...point, point, team: t, faction, units };
+      return { ...active, ...total, ...point, point, team: t, faction };
     });
     if (tick % INTERVAL === 0 || frame.result >= 0) samples.push(teams.map((t) => t.point));
     return { tick, teams, lines, nEvents: events.length, nSamples: samples.length };
   }
-  function read(snapshot, view) {
+  function read(snapshot, view, frame) {
     const { tick, teams, lines } = snapshot;
     return {
       tick,
@@ -201,7 +199,7 @@ export function scorebook(game) {
         const rule = game.catalog[faction],
           jobs = [],
           facilities = [];
-        const units = view?.own ?? side.units;
+        const units = view?.own ?? frame.units.filter((u) => u.team === team);
         for (const u of units) {
           let helpers = 0;
           if (u.kind === 'factory')
@@ -222,6 +220,7 @@ export function scorebook(game) {
         return {
           ...side,
           ...masked,
+          hq: facilities.find((u) => u.kind === 'hq') ?? null,
           capacity: game.capacity,
           units,
           jobs,

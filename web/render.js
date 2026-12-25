@@ -1,3 +1,5 @@
+import { nearestHit } from './picking.js';
+import { quality as renderQuality } from './quality.js';
 import { sightLayer } from './cast/sight.js';
 import { selectionRing } from './cast/ring.js';
 import { special, buildBody, joints } from './expedition/rig.js';
@@ -55,6 +57,7 @@ export function renderer(canvas, land, setup) {
   const driver = gl.getContext().getExtension('WEBGL_debug_renderer_info');
   const cpu =
     driver && /swiftshader|llvmpipe/i.test(gl.getContext().getParameter(driver.UNMASKED_RENDERER_WEBGL));
+  const quality = renderQuality(cpu);
   const res = cpu ? 1024 : 2048;
   sun.shadow.mapSize.set(res, res);
   sun.shadow.bias = -0.00023;
@@ -66,7 +69,7 @@ export function renderer(canvas, land, setup) {
   scene.add(sun, sun.target, sky, rim);
   const air = weather(scene);
   const mat = materials(),
-    { height, ore, printMap, ground } = terrain(scene, land, mat, air, setup?.factions);
+    { height, ore, printMap, ground, flecks } = terrain(scene, land, mat, air, setup?.factions);
   const ring = selectionRing(scene, height);
   const highlightSight = sightLayer(scene, ground);
   let birth = 0;
@@ -100,7 +103,25 @@ export function renderer(canvas, land, setup) {
   // Keep the light count fixed during salvos. The strongest nearby flashes
   // illuminate the ground, other vehicles and the airborne debris.
   const bounce = [new T.PointLight(0, 0, 4.8), new T.PointLight(0, 0, 4.8)];
-  scene.add(...bounce);
+  // Changing the light count recompiles every standard material. Keep two
+  // local lamps even as structures come online, fall or vanish into fog.
+  const lamps = [new T.PointLight(0, 0), new T.PointLight(0, 0)];
+  scene.add(...bounce, ...lamps);
+  function illuminate(target) {
+    for (const light of lamps) light.intensity = light.userData.score = 0;
+    for (const { root, body, spill } of actors.values()) {
+      if (!spill || !root.visible) continue;
+      const light = lamps[0].userData.score < lamps[1].userData.score ? lamps[0] : lamps[1];
+      const score = spill.intensity / (1 + root.position.distanceToSquared(target));
+      if (score <= light.userData.score) continue;
+      light.position.copy(spill.position);
+      body.localToWorld(light.position);
+      light.intensity = spill.intensity;
+      light.color.copy(spill.color);
+      light.distance = spill.distance;
+      light.userData.score = score;
+    }
+  }
   function glow(tint, size, x, y, z, opacity = 1) {
     const g = new T.Sprite(
       new T.SpriteMaterial({
@@ -172,7 +193,6 @@ export function renderer(canvas, land, setup) {
         );
         spill = new T.PointLight(tone, k === 'hq' ? 1.47 : 0.78, 2.17);
         spill.position.set(0, 0.61, 0.47);
-        body.add(spill);
       }
     } else {
       if (k === 'hq') {
@@ -183,7 +203,6 @@ export function renderer(canvas, land, setup) {
       if (k === 'hq' || k === 'factory') {
         spill = new T.PointLight(0xff9533, k === 'hq' ? 1.9 : 1.25, 2.9);
         spill.position.set(0, k === 'hq' ? 1.12 : 0.727, k === 'hq' ? 2.26 : 0.44);
-        body.add(spill);
       }
       if (k === 'factory') {
         if (high) {
@@ -285,9 +304,13 @@ export function renderer(canvas, land, setup) {
     e.g.material.dispose();
     if (e.path) e.g.geometry.dispose();
   }
-  let lastTick = -1,
-    lastTime,
-    prevWidth = 0;
+  let lastShadow = -Infinity,
+    shadowSpan = 0;
+  let screenWidth = 1,
+    screenHeight = 1;
+  const cameraSpace = new V();
+  scene.fog = new T.Fog(0x8594aa, 49, 73);
+  gl.shadowMap.autoUpdate = false;
   function removeActor(a) {
     a.root.removeFromParent();
     a.pulse?.dispose();
@@ -306,10 +329,9 @@ export function renderer(canvas, land, setup) {
     fragments.clear();
     particles.clear();
     random = rng(58);
-    lastTime = undefined;
+    lastShadow = -Infinity;
     embers.forEach(remove);
     embers.length = 0;
-    lastTick = -1;
   }
   function atDetail(u, width) {
     const old = actors.get(u.id);
@@ -321,7 +343,7 @@ export function renderer(canvas, land, setup) {
       a.stamp = old.stamp;
       a.marks = old.marks;
       removeActor(old);
-      gl.shadowMap.needsUpdate = true;
+      lastShadow = -Infinity;
     }
     actors.set(u.id, a);
     return a;
@@ -375,6 +397,7 @@ export function renderer(canvas, land, setup) {
         removeActor(a);
       } else {
         poseActor(a, 0, height);
+        a.root.visible = true;
         const w = wreck(a, tick / HZ, height, rupture, landing);
         w.update(tick / HZ);
         wrecks.add(w);
@@ -485,25 +508,15 @@ export function renderer(canvas, land, setup) {
   let observer = -1;
   function draw(tick, ratio, tail, focus, width, selected) {
     const time = (tick + ratio) / HZ + tail;
-    const dt = lastTime === undefined ? 0 : Math.max(0, time - lastTime);
-    lastTime = time;
-    const fresh = lastTick !== tick;
-    gl.shadowMap.autoUpdate = false;
-    gl.shadowMap.needsUpdate =
-      fresh ||
-      (dt > 0 && (wrecks.size > 0 || width < 28) && !cpu) ||
-      Math.abs(sun.target.position.x - focus.x) > 0.005 ||
-      Math.abs(sun.target.position.z - focus.y) > 0.005 ||
-      Math.abs(width - prevWidth) > 0.01;
-    prevWidth = width;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpi = Math.min(devicePixelRatio || 1, cpu ? Math.min(1, 960 / w) : 1.75);
-    if (canvas.width !== Math.floor(w * dpi) || canvas.height !== Math.floor(h * dpi)) {
-      gl.setPixelRatio(dpi);
-      gl.setSize(w, h, false);
-    }
+    screenWidth = w;
+    screenHeight = h;
+    const dpi = quality.ratio(w, h, devicePixelRatio || 1);
+    if (canvas.width !== Math.floor(w * dpi) || canvas.height !== Math.floor(h * dpi))
+      gl.setDrawingBufferSize(w, h, dpi);
+    flecks.visible = width < (quality.economical ? 15 : 36);
     const half = width / 2,
       vertical = (half * h) / w;
     cam.left = -half;
@@ -531,26 +544,50 @@ export function renderer(canvas, land, setup) {
     cam.position.copy(target).addScaledVector(direction, 52);
     cam.lookAt(target);
     cam.updateProjectionMatrix();
-    scene.fog = new T.Fog(0x8594aa, 49 + far * 10, 73 + far * 51);
+    cam.updateMatrixWorld();
+    scene.fog.near = 49 + far * 10;
+    scene.fog.far = 73 + far * 51;
     air.update(time, far);
-    sun.target.position.copy(target);
-    sun.position.copy(target).add(new V(21, 23, -19));
-    const sc = sun.shadow.camera,
-      d = Math.max(12, half * 1.34, vertical * 1.9);
-    sc.left = sc.bottom = -d;
-    sc.right = sc.top = d;
-    sc.updateProjectionMatrix();
+    const d = Math.max(9, half * 1.26, vertical * 1.7);
     const samples = sampleFormation(actors.values(), ratio, tail);
     for (const current of actors.values()) {
       const u = current.motion.u;
+      const p = samples.get(u.id);
+      // Always simulate the whole formation. Only pose and submit rigs that
+      // can contribute pixels or shadows, leaving room for tall structures.
+      cameraSpace.set(p.x, 0.9, p.z).applyMatrix4(cam.matrixWorldInverse);
+      const pad = u.kind === 'hq' || u.kind === 'factory' ? 5.5 : 2.9;
+      if (Math.abs(cameraSpace.x) > half + pad || Math.abs(cameraSpace.y) > vertical + pad) {
+        current.root.visible = false;
+        current.root.position.set(p.x, u.kind === 'drone' ? 1.695 : height(p.x, p.z), p.z);
+        continue;
+      }
       const a = atDetail(u, width);
-      poseActor(a, ratio, height, samples.get(u.id));
+      a.root.visible = true;
+      poseActor(a, ratio, height, p);
+    }
+    illuminate(target);
+    const hz = Math.min(width >= 30 ? 12 : Infinity, quality.shadowRate);
+    gl.shadowMap.needsUpdate =
+      time - lastShadow >= 1 / hz - 1e-6 ||
+      time < lastShadow ||
+      Math.abs(d - shadowSpan) > 0.15 ||
+      sun.target.position.distanceToSquared(target) > 0.35;
+    if (gl.shadowMap.needsUpdate) {
+      lastShadow = time;
+      shadowSpan = d;
+      sun.target.position.copy(target);
+      sun.position.copy(target).add(new V(21, 23, -19));
+      const sc = sun.shadow.camera;
+      sc.left = sc.bottom = -d;
+      sc.right = sc.top = d;
+      sc.updateProjectionMatrix();
     }
     ring(actors.get(selected), width / w);
     settle(time);
     fragments.draw(time);
     particles.draw(gl, time, far);
-    lastTick = tick;
+
     for (const light of bounce) light.intensity = light.userData.score = 0;
     for (let i = embers.length - 1; i >= 0; i--) {
       const e = embers[i],
@@ -591,7 +628,7 @@ export function renderer(canvas, land, setup) {
   }
   function project(x, y, h = 0) {
     const v = new V(x, h, y).project(cam);
-    return [((v.x + 1) * canvas.clientWidth) / 2, ((1 - v.y) * canvas.clientHeight) / 2];
+    return [((v.x + 1) * screenWidth) / 2, ((1 - v.y) * screenHeight) / 2];
   }
   // Orthographic rays are parallel. Intersect the four image corners with
   // the ground plane so that the map follows the camera during a haul.
@@ -655,7 +692,6 @@ export function renderer(canvas, land, setup) {
       nearest = Infinity,
       fallback = null,
       pad = 10;
-    const hits = [];
     for (const [id, a] of actors) {
       const [px, py] = actorPoint(id);
       const dist = Math.hypot(px - x, py - y);
@@ -664,22 +700,18 @@ export function renderer(canvas, land, setup) {
         pad = dist;
       }
       if (dist * reach > 4.5) continue;
-      a.body.traverseVisible((m) => {
-        if (!m.isMesh) return;
-        hits.length = 0;
-        m.raycast(ray, hits);
-        for (const h of hits)
-          if (h.distance < nearest) {
-            picked = id;
-            nearest = h.distance;
-          }
-      });
+      const h = nearestHit(a.body, ray);
+      if (h && h.distance < nearest) {
+        picked = id;
+        nearest = h.distance;
+      }
     }
     return picked ?? fallback;
   }
   function specimen(u) {
     const a = actor(u, hasDetail(u.kind) || special(u));
     a.root.removeFromParent();
+    if (a.spill) a.body.add(a.spill);
     const flat = () => 0;
     const still = advanceMotion(null, u, 0);
     const pose = (seconds) => {
@@ -696,6 +728,7 @@ export function renderer(canvas, land, setup) {
     return [v0, v1, v2].map((v) => project(v.x, v.z, v.y));
   }
   return {
+    quality,
     present,
     draw,
     reset,

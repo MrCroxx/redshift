@@ -40,16 +40,18 @@ function waypoints(before, frame, after) {
     });
 }
 
-// Keep a short rolling window rather than a second game or a recording of all
-// units. Simulation and decision snapshots advance together at the far end.
-// The HUD and both team views stay on the presented tick at the near end.
+// The simulation only moves forward. Behind it we retain compact WASM
+// packets, not meshes or a graph of unit objects for every rendered frame.
+// The presentation cursor can read them in any order, even in live games.
 export function playback(game, log) {
   const orders = log && new Map(log.orders);
   const scores = scorebook(game);
-  let controllers;
-  const queue = [],
-    past = [];
-  function append(previous) {
+  let controllers, cursor, latest;
+  const archive = [],
+    decoded = new Map();
+  const horizon = 8;
+  function append() {
+    const previous = latest;
     const jobs = new Map(previous?.jobs);
     if (previous) {
       const { frame, views } = previous;
@@ -67,7 +69,8 @@ export function playback(game, log) {
       }
       game.step();
     }
-    const frame = game.state();
+    const raw = game.snapshot();
+    const frame = game.state(raw);
     for (const [id, target] of jobs) {
       if (
         !frame.units.some((u) => u.id === id && u.order === 'repair') ||
@@ -76,7 +79,6 @@ export function playback(game, log) {
         jobs.delete(id);
     }
     if (frame.shots.length) frame.shots = shotsAt(frame, previous.frame);
-    if (previous) previous.points = waypoints(queue.at(-2)?.frame, previous.frame, frame);
     const views =
       frame.tick % INTERVAL === 0 || frame.result >= 0
         ? [0, 1].map((t) => game.observe(t, frame))
@@ -92,50 +94,69 @@ export function playback(game, log) {
     };
     const score = scores.append(frame);
     const decision = views === previous?.views ? previous.decision : score;
-    queue.push({ frame, views, points: waypoints(null, frame), jobs, collapse, score, decision });
+    archive.push({ raw, shots: frame.shots, views, jobs, collapse, score, decision });
+    latest = { frame, views, jobs, collapse, score, decision };
+    remember(latest);
+  }
+  function remember(item) {
+    decoded.set(item.frame.tick, item);
+    if (decoded.size > 96) decoded.delete(decoded.keys().next().value);
+    return item;
+  }
+  function at(t) {
+    if (t < 0 || t >= archive.length) return;
+    if (decoded.has(t)) return decoded.get(t);
+    const { raw, shots, ...item } = archive[t];
+    const frame = game.state(raw);
+    frame.shots = shots;
+    return remember({ frame, ...item });
+  }
+  function seek(tick) {
+    if (!latest) reset();
+    while (archive.length < tick + horizon && latest.frame.result < 0) append();
+    cursor = Math.max(0, Math.min(tick, archive.length - 1));
+    return at(cursor);
   }
   function advance() {
-    if (queue[0]?.frame.result >= 0) return queue[0];
-    if (queue.length) past.push(queue.shift());
-    if (past.length > 120) past.shift();
-    while (queue.length < 8 && !(queue.at(-1)?.frame.result >= 0)) append(queue.at(-1));
-    return queue[0];
+    return seek(cursor + 1);
   }
   function reset() {
     game.reset();
     scores.reset();
     if (!orders) controllers = [createPolicy('foundry'), createPolicy('vanguard')];
-    past.length = 0;
-    queue.length = 0;
-    return advance();
+    archive.length = 0;
+    decoded.clear();
+    latest = undefined;
+    append();
+    return seek(0);
   }
-  // Retain a short strip for backward steps. The simulation stays at
-  // the far end. Re-reading a cached decision must not apply it twice.
-  function seek(tick) {
-    if (!queue.length || tick < (past[0] ?? queue[0]).frame.tick) reset();
-    while (queue[0].frame.tick > tick && past.length) queue.unshift(past.pop());
-    while (queue[0].frame.tick < tick && queue[0].frame.result < 0) advance();
-    return queue[0];
+  // Idle prefetch is exclusive to a completed command tape. Live policy
+  // decisions stay at the ordinary look-ahead. Never expose the write head.
+  function prefetch() {
+    if (!orders || latest.frame.result >= 0) return false;
+    append();
+    return latest.frame.result < 0;
   }
   function cues(pov) {
     const next = new Map();
     if (pov !== -1) return next;
-    for (const { frame } of queue.slice(0, 8)) {
-      for (const shot of frame.shots) {
+    for (let t = cursor; t < cursor + horizon && t < archive.length; t++) {
+      for (const shot of archive[t].shots) {
         if (shot.source && !next.has(shot.source)) next.set(shot.source, shot);
       }
     }
     return next;
   }
-  // A spectator can see a chassis turn in place before it pulls away.
-  // Never interpolate a team view through a future decision snapshot.
   function paths(pov) {
     if (pov !== -1) return;
     const paths = new Map();
-    for (const [i, item] of queue.slice(0, 8).entries()) {
-      // The last visible endpoint may already have an eighth future
-      // sample after a rewind. Never use it to smooth the seven-step preview.
-      const points = i === 7 ? waypoints(null, item.frame) : item.points;
+    for (let t = cursor; t < cursor + horizon && t < archive.length; t++) {
+      const item = at(t);
+      // The eighth pose never consumes the ninth, including after a seek.
+      const points =
+        t === cursor + horizon - 1
+          ? waypoints(null, item.frame)
+          : (item.points ??= waypoints(at(t - 1)?.frame, item.frame, at(t + 1)?.frame));
       for (const u of points) {
         if (!paths.has(u.id)) paths.set(u.id, []);
         paths.get(u.id).push(u);
@@ -146,7 +167,7 @@ export function playback(game, log) {
   // The order log is authoritative even when two disabled tanks touch.
   // This association is presentation-only and never added to an agent view.
   function repairs(pov) {
-    const { jobs, frame } = queue[0],
+    const { jobs, frame } = at(cursor),
       active = new Map();
     for (const [id, target] of jobs) {
       const truck = frame.units.find((u) => u.id === id);
@@ -158,15 +179,18 @@ export function playback(game, log) {
     return active;
   }
   function collapse(pov) {
-    return pov === -1 ? queue.slice(0, 8).find((item) => item.collapse)?.collapse : undefined;
+    if (pov !== -1) return;
+    for (let t = cursor; t < cursor + horizon && t < archive.length; t++) {
+      if (archive[t].collapse) return archive[t].collapse;
+    }
   }
   function stats(pov = -1) {
-    const item = queue[0];
-    return scores.read(pov === -1 ? item.score : item.decision, item.views[pov]);
+    const item = at(cursor);
+    return scores.read(pov === -1 ? item.score : item.decision, item.views[pov], item.frame);
   }
   function history(pov = -1) {
-    const item = queue[0];
+    const item = at(cursor);
     return scores.history(pov === -1 ? item.score : item.decision, pov);
   }
-  return { reset, advance, cues, paths, seek, repairs, collapse, stats, history };
+  return { reset, advance, prefetch, cues, paths, seek, repairs, collapse, stats, history };
 }

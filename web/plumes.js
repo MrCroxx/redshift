@@ -144,7 +144,8 @@ export function plumes(scene, field, height, printMap, clock = () => 0) {
   ink.background = new T.Color(0);
   const clouds = pool(scene, field, 448, false),
     marks = pool(ink, field, 1250, true);
-  let rand = rng(899);
+  let rand = rng(899),
+    imprint = -1;
   function puff(x, y, z, size, life, rgb, alpha, rise, vx, vz, aspect = 1, flame = false) {
     const [r, g, b] = rgb;
     clouds.add({
@@ -191,6 +192,7 @@ export function plumes(scene, field, height, printMap, clock = () => 0) {
     clear() {
       clouds.clear();
       marks.clear();
+      imprint = -1;
       rand = rng(899);
     },
     drive(x, z, face, tank, step) {
@@ -392,6 +394,11 @@ export function plumes(scene, field, height, printMap, clock = () => 0) {
     },
     draw(gl, time, far) {
       clouds.draw(time, 1 - 0.62 * far);
+      // Tyre marks are emitted at 10 Hz, fade over 7–17 seconds and do
+      // not move. Do not repaint the entire battlefield at display rate.
+      const step = Math.floor(time * 10 + 1e-6);
+      if (step === imprint) return;
+      imprint = step;
       marks.draw(time, 1);
       gl.setRenderTarget(printMap);
       gl.render(ink, cam);

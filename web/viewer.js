@@ -34,6 +34,24 @@ if (setup) {
   if (!log) $('#moments').hidden = true;
 }
 const scene = renderer($('#field'), game.land, setup);
+const quality = $('#quality');
+try {
+  scene.quality.choose(localStorage.getItem('redshift.quality'));
+} catch {
+  /* Some offline viewers disable local storage. */
+}
+quality.value = scene.quality.mode;
+quality.onchange = () => {
+  scene.quality.choose(quality.value);
+  try {
+    localStorage.setItem('redshift.quality', quality.value);
+  } catch {
+    /* session only */
+  }
+  quality.blur();
+  menu(false);
+  dirty = true;
+};
 const paintMap = minimap($('#map'), game.land, scene);
 let finished = false;
 let paused = false,
@@ -185,7 +203,7 @@ if (setup)
     () => modal(false),
     () => observed?.teams.flatMap((s) => s.units).find((u) => u.id === nav.chosen),
   );
-else $('#layers-toggle').hidden = true;
+else for (const id of ['plain', 'reception', 'links', 'relief']) $('#' + id).hidden = true;
 const ticks = pulseTrack(tape);
 const summary = report({
   snapshot: () => tape.stats(pov),
@@ -443,7 +461,7 @@ function direct(dt) {
   width = follow('width', width, size, rate, dt);
 }
 function position(tick) {
-  $('#stamp').textContent = stamp(tick);
+  updateText($('#stamp'), stamp(tick));
   progress.setAttribute('aria-valuetext', stamp(tick));
   progress.style.setProperty('--position', (100 * tick) / Math.max(farthest, 1) + '%');
 }
@@ -862,6 +880,10 @@ function frame(ts) {
     requestAnimationFrame(frame);
     return;
   }
+  const changed = dirty;
+  const before = now.tick,
+    chosen = nav.chosen;
+  if (!paused && !changed) scene.quality.sample(real);
   dirty = false;
   const dt = paused ? 0 : real * speed;
   if (!staged) stage();
@@ -883,7 +905,9 @@ function frame(ts) {
   if (inspection && inspectionEnded(now.tick)) endInspection();
   nav.update(real, acc);
   if (!paused || nav.active) direct(real);
-  hud();
+  // Counters change at simulation rate. Never invalidate the DOM on each
+  // interpolated frame just because the camera or a turret moved.
+  if (changed || dirty || before !== now.tick || chosen !== nav.chosen) hud();
   draw();
   requestAnimationFrame(frame);
 }
@@ -900,3 +924,17 @@ if (!staged) stage();
 draw();
 $('#loading').hidden = true;
 requestAnimationFrame(frame);
+
+// Keep the replay index warm in short idle slices. All motion cues, histories
+// and observations are restricted to the presentation window in playback.js.
+if (log && window.requestIdleCallback) {
+  function spool(deadline) {
+    const until = performance.now() + Math.min(1.6, deadline.timeRemaining() - 1);
+    for (let n = 0; n < 8 && performance.now() < until; n++) if (!tape.prefetch()) return;
+    requestIdleCallback(spool);
+  }
+  requestIdleCallback(spool);
+}
+document.addEventListener('visibilitychange', () => {
+  last = 0;
+});

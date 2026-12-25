@@ -95,12 +95,17 @@ export function engine(bytes, options) {
   );
   const clear = (a, b) => !!w.clear(a.x, a.y, b.x, b.y);
   const terrain = setup ? { ...propagation(land, W), clear } : null;
-  function state() {
+  // The output region belongs to the next WASM call. Copy it only when a
+  // spectator keeps a compressed frame beyond this turn of the simulation.
+  const stride = 45;
+  function packet() {
     const ptr = w.view(),
       mem = w.memory.buffer;
-    const [tick, result, m0, p0, m1, p1, n, s, k0, k1, count] = new Float32Array(mem, ptr, 11);
-    const stride = 45;
-    const a = new Float32Array(mem, ptr, 11 + stride * n + 6 * s + 4 * count);
+    const head = new Float32Array(mem, ptr, 11);
+    return new Float32Array(mem, ptr, 11 + stride * head[6] + 6 * head[7] + 4 * head[10]);
+  }
+  function state(a = packet()) {
+    const [tick, result, m0, p0, m1, p1, n, s, k0, k1, count] = a;
     const units = [],
       shots = [],
       deposits = [];
@@ -434,6 +439,7 @@ export function engine(bytes, options) {
     terrain,
     land,
     state,
+    snapshot: () => packet().slice(),
     observe,
     resolve,
     apply,

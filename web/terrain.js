@@ -364,9 +364,12 @@ export function terrain(scene, land, material, air, sides) {
       col,
     );
   }
+  const flecks = new T.Group();
+  scene.add(flecks);
   for (let tx = -8; tx < 55; tx += 8)
     for (let tz = -8; tz < 38; tz += 8) {
-      const p = new Parts();
+      const p = new Parts(),
+        loose = new Parts();
       for (let x = tx; x < tx + 8; x++)
         for (let z = tz; z < tz + 8; z++) {
           const outside = x < 0 || z < 0 || x >= W || z >= H;
@@ -394,17 +397,24 @@ export function terrain(scene, land, material, air, sides) {
                 const u = x + random() * 1.39 - 0.695,
                   v = z + random() * 1.39 - 0.695;
                 const r = 0.028 + random() ** 3 * 0.132;
-                rock(p, u, v, r, r * (1 + random() * 1.28), i % 3 !== 0);
+                rock(loose, u, v, r, r * (1 + random() * 1.28), i % 3 !== 0);
               }
           } else {
             for (let i = 0; i < 6; i++) {
               const r = 0.023 + random() ** 5 * 0.082;
               if (paving(x, z) > 0.5) continue;
-              rock(p, x + random() - 0.5, z + random() - 0.5, r, 0.052 + r * 0.75, true);
+              rock(loose, x + random() - 0.5, z + random() - 0.5, r, 0.052 + r * 0.75, true);
             }
           }
         }
       if (p.vertices.length) scene.add(p.finish(rockMat));
+      // Gravel receives light but its sub-pixel shadow is both unstable
+      // and expensive. The large columns still cast their full silhouette.
+      if (loose.vertices.length) {
+        const chips = loose.finish(rockMat);
+        chips.castShadow = false;
+        flecks.add(chips);
+      }
     }
   // Low-profile transfer grates in the landing apron. Loading lights on
   // the truck illuminate the slots as the paired bins empty.
@@ -430,5 +440,5 @@ export function terrain(scene, land, material, air, sides) {
   }
   scene.add(grates.finish(material));
   const ore = minerals(scene, land, height, material, rockMat);
-  return { height, ore, printMap, ground };
+  return { height, ore, printMap, ground, flecks };
 }

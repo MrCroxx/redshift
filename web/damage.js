@@ -1,3 +1,4 @@
+import { nearestHit } from './picking.js';
 import * as T from 'three';
 import { HZ } from '../engine.js';
 import { clamp, ease } from './kinematics.js';
@@ -91,11 +92,7 @@ function surface(body, from, to) {
   body.updateWorldMatrix(true, true);
   ray.set(from, to.clone().sub(from).normalize());
   ray.far = from.distanceTo(to) + 0.97;
-  const surfaces = [];
-  body.traverse((m) => {
-    if (m.isMesh && (Array.isArray(m.material) || m.material.isMeshStandardMaterial)) surfaces.push(m);
-  });
-  return ray.intersectObjects(surfaces, false)[0];
+  return nearestHit(body, ray, (m) => Array.isArray(m.material) || m.material.isMeshStandardMaterial);
 }
 export function weldSite(body, truck, job, time) {
   const dir = Math.atan2(job.x - truck.x, job.y - truck.y);
