@@ -59,6 +59,64 @@ async function check(dir) {
     await pause();
     assert.equal(await $('.score').count(), 3);
     assert.equal(await $('#eyes [data-team]').count(), 4);
+    // The filmstrip must preserve the cue time when two markers share a
+    // few pixels. The alternative, keyboard-operable list uses the very
+    // same actions, and neither surface retains intel from another POV.
+    assert(await $('#rails').isHidden());
+    assert(await $('#feed').isHidden());
+    assert.match(await page.title(), /UTC\+8/);
+    assert.equal(await $('#pause').getAttribute('aria-label'), '继续');
+    await click('#chapters-open');
+    const ids = await $('#chapter-list button').evaluateAll((nodes) =>
+      nodes.map((n) => n.dataset.chapter),
+    );
+    const times = ids.map((k) => log[k === 'moments' ? 'combat' : k].tick);
+    assert.deepEqual(
+      times,
+      times.toSorted((a, b) => a - b),
+    );
+    assert(ids.includes('crossfire') && ids.includes('expansion'));
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.chapter), ids[0]);
+    await page.keyboard.press('Escape');
+    assert(await $('#chapter-list').isHidden());
+    await click('#chapters-open');
+    await click('[data-chapter="crossfire"]');
+    await pause();
+    assert(await $('#chapter-list').isHidden());
+    assert(Math.abs(log.crossfire.tick - Number(await $('#progress').inputValue())) <= 18);
+    await click('#guide-open');
+    const frozen = await $('#progress').inputValue();
+    for (const [f, phase] of [
+      ['human', '吊装骨架'],
+      ['shell', '自行生长'],
+      ['array', '同步组装'],
+    ]) {
+      await click('#races [data-race="' + f + '"]');
+      await click('#catalog [data-kind="lab"]');
+      if (await $('#site-study').isHidden()) await click('#turntable-build');
+      for (const value of [1000, 425]) {
+        await $('#site-progress').evaluate((input, v) => {
+          input.value = v;
+          input.dispatchEvent(new Event('input'));
+        }, value);
+        await page.waitForFunction(
+          (s) => document.getElementById('site-phase').textContent === s,
+          value === 1000 ? '建成' : phase,
+        );
+        assert.equal(await $('#site-play').textContent(), '继续');
+      }
+      await click('#site-play');
+      await page.waitForFunction(() => +document.querySelector('#site-progress').value > 425);
+      await click('#catalog [data-kind="truck"]');
+      assert(await $('#turntable-build').isHidden());
+      assert(await $('#site-study').isHidden());
+    }
+    await click('#guide-exit');
+    assert.equal(await $('#progress').inputValue(), frozen);
+    console.log(
+      'Chapter order, shortcuts and interactive construction without advancing the match passed',
+    );
     for (const key of ['crossfire', 'expansion']) {
       await click('#' + key);
       await pause();
@@ -78,6 +136,11 @@ async function check(dir) {
       assert.equal(await $('.score .veiled:not([hidden])').count(), 2);
       assert(await $('#crossfire').isHidden());
       assert(await $('#expansion').isHidden());
+      assert(await $('#chapters').isHidden());
+      assert.equal(await $('#chapter-list').textContent(), '');
+      assert.equal(await $('#cuts [data-label]').count(), 0);
+      assert.equal(await $('#cuts [aria-label]').count(), 0);
+      assert.equal(await $('#eyes [aria-pressed=true]').getAttribute('data-team'), String(team));
       assert.equal(await $('#feed').textContent(), '');
       await page.keyboard.press('b');
       assert.equal(await $('#summary .summary').count(), 1);
@@ -91,6 +154,65 @@ async function check(dir) {
     await page.keyboard.press('Escape');
     await seek(log.tick);
     assert.match(await $('#result span').textContent(), new RegExp(log.names[log.result]));
+    assert.equal(await $('#end-stats tbody tr').count(), 3);
+    await click('#eyes [data-team="2"]');
+    assert.equal(await $('#end-stats tbody tr').count(), 1);
+    await page.keyboard.press('x');
+    // Include near-final four-digit resource stocks and an eliminated
+    // faction. Check real pointer targets, not merely their CSS visibility.
+    await seek(log.tick - 92);
+    await click('#auto');
+    if (await $('#rails').isVisible()) await click('[data-panel=""]');
+    for (const [width, height] of [
+      [1920, 1080],
+      [1541, 930],
+      [1440, 900],
+      [1341, 820],
+      [1281, 800],
+      [1024, 720],
+      [926, 640],
+      [844, 390],
+      [701, 365],
+      [640, 360],
+      [390, 844],
+      [320, 540],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const status = await page.evaluate(async () => {
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const controls = document.querySelectorAll(
+          '#tools button,#progress,#controls nav button,#map,#eyes button,#boards button,.score button,#cuts button',
+        );
+        const misses = [];
+        for (const el of controls) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          const x = r.left + r.width / 2,
+            y = r.top + r.height / 2;
+          if (
+            r.left < 0 ||
+            r.right > innerWidth ||
+            r.top < 0 ||
+            r.bottom > innerHeight ||
+            !el.contains(document.elementFromPoint(x, y))
+          )
+            misses.push(el.id || el.className || el.innerText);
+        }
+        const strip = document.getElementById('cuts').getBoundingClientRect();
+        const cue = document.getElementById('crossfire').getBoundingClientRect();
+        return { misses, x: (cue.left + cue.width / 2 - strip.left) / strip.width };
+      });
+      assert.deepEqual(status.misses, [], width + ' px has a clipped or occluded control');
+      assert(
+        Math.abs(status.x - log.crossfire.tick / log.tick) < 0.0001,
+        width + ' px has a displaced cue at ' + status.x,
+      );
+    }
+    await click('#chapters-open');
+    await click('[data-chapter="expansion"]');
+    await pause();
+    assert(Math.abs(log.expansion.tick - Number(await $('#progress').inputValue())) <= 28);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await seek(0);
     await page.waitForFunction(() => !document.querySelector('.score.eliminated'));
     assert.equal(await $('.score.eliminated').count(), 0);

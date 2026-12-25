@@ -45,13 +45,13 @@ function relief(land) {
           (at(a, b + 1) !== 1 && y - b > 0.15 ? 15 : 0)
         : 0;
       const common = shade + line + lift;
-      data[n] = 23 + 56 * rock + 66 * hill + common;
-      data[n + 1] = 33 + 56 * rock + 46 * hill + common;
-      data[n + 2] = 44 + 55 * rock + 19 * hill + common;
+      data[n] = 18 + 44 * rock + 49 * hill + common;
+      data[n + 1] = 23 + 44 * rock + 38 * hill + common;
+      data[n + 2] = 26 + 44 * rock + 24 * hill + common;
       data[n + 3] = 255;
     }
   g.putImageData(image, 0, 0);
-  g.fillStyle = '#bccfe312';
+  g.fillStyle = '#a1b3b411';
   for (let x = 4; x < W; x += 4) g.fillRect(x * size, 0, 1, h);
   for (let y = 4; y < H; y += 4) g.fillRect(0, y * size, w, 1);
   return surface;
@@ -73,7 +73,7 @@ export function minimap(canvas, land, scene) {
       y = px(u.y);
     c.save();
     c.translate(x, y);
-    c.fillStyle = ['#ff814a', '#59cfff', '#cf9aff'][u.team];
+    c.fillStyle = ['#d69b77', '#82b9cd', '#bca3d2'][u.team];
     c.strokeStyle = '#070e16';
     c.lineWidth = 0.85;
     if (u.vacant || u.down) c.globalAlpha = 0.58;
@@ -108,7 +108,7 @@ export function minimap(canvas, land, scene) {
     for (const p of frame.deposits) {
       if (p.remaining === 0) continue;
       const rich = p.capacity > 240;
-      c.fillStyle = rich ? '#ffe191' : '#78e8bf';
+      c.fillStyle = rich ? '#cab27b' : '#92b5a5';
       c.save();
       c.translate(px(p.x), px(p.y));
       c.rotate(Math.PI / 4);
@@ -121,9 +121,9 @@ export function minimap(canvas, land, scene) {
     c.beginPath();
     for (const [x, y] of corners) c.lineTo(px(x), px(y));
     c.closePath();
-    c.fillStyle = '#b5daff10';
+    c.fillStyle = '#c8cec70b';
     c.fill();
-    c.strokeStyle = '#f0f6ffaf';
+    c.strokeStyle = '#cfdbd3ab';
     c.lineWidth = 1.35;
     c.stroke();
     // The wedge is the upper edge of the viewport even when orbiting.
@@ -158,7 +158,7 @@ export function minimap(canvas, land, scene) {
       }
       c.save();
       c.lineWidth = 1.5;
-      c.strokeStyle = '#ffdb93';
+      c.strokeStyle = '#c09e73';
       for (const [key, s] of echoes) {
         const age = (frame.tick - s.at + acc) / 18;
         if (age > 1) {

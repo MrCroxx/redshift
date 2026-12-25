@@ -15,6 +15,11 @@ export const faction = (s) => names[s.faction];
 // All markup here is fixed vocabulary or bounded numeric simulation data.
 // In particular, labels from untrusted agent logs are never inserted as HTML.
 const icons = {
+  restart: '<path d="M4 5v6h6M4 11a8 8 0 1 1 2.2 6"/>',
+  expand: '<path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/>',
+  layers: '<path d="m2.5 8 9.5-5 9.5 5-9.5 5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+  chapter: '<path d="M4 5h16v14H4zM9 5v14m11-8H9"/>',
+  book: '<path d="M3 4q6-1 9 2 3-3 9-2v15q-5-1-9 2-4-3-9-2Zm9 2v15"/>',
   human:
     '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 0 23 7V18L18 21V9L15 7V22L12 24L9 22V7L6 9V21L1 18V7ZM12 4 10 5.5 12 7 14 5.5Z"/>',
   array:
@@ -44,7 +49,7 @@ const icons = {
   hq: '<path d="M3 20V7l9-5 9 5v13h-6v-8H9v8Z"/>',
 };
 export const icon = (key) =>
-  `<svg aria-hidden="true" class="glyph ico-${key}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${icons[key]}</svg>`;
+  `<svg aria-hidden="true" class="glyph ico-${key}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${icons[key]}</svg>`;
 
 export const eventText = {
   lost: '被摧毁',

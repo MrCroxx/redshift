@@ -105,6 +105,8 @@ async function test(dir) {
     };
     await open(url + '#match=1&cue=start');
     await seek(24);
+    assert(await $('#rails').isHidden());
+    await click('[data-panel="jobs"]');
     await check(24);
     assert.equal(
       await $('.job').count(),

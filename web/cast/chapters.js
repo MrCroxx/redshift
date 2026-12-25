@@ -1,0 +1,126 @@
+import { byId, clock, icon } from './common.js';
+
+// A chapter has one action, shared by a tick on the filmstrip and an
+// accessible, time-ordered menu. Never retain a label across a POV switch.
+export function chapters(log) {
+  const clips = byId('cuts'),
+    menu = byId('chapter-list'),
+    button = byId('chapters-open'),
+    group = byId('chapters');
+  for (const [id, glyph] of Object.entries({
+    again: 'restart',
+    full: 'expand',
+    'layers-toggle': 'layers',
+    'chapters-open': 'chapter',
+    'guide-open': 'book',
+  })) {
+    const el = byId(id);
+    el.insertAdjacentHTML('afterbegin', icon(glyph));
+  }
+  if (!log) {
+    group.hidden = true;
+    group.after(clips);
+    return () => {};
+  }
+  document.querySelector('main').classList.add('recorded');
+  const entries = Array.from(clips.children, (el) => ({
+    el,
+    title: el.textContent,
+    tick: log[el.id === 'moments' ? 'combat' : el.id]?.tick,
+  }))
+    .filter(({ tick }) => Number.isInteger(tick) && tick >= 0 && tick <= log.tick)
+    .sort((a, b) => a.tick - b.tick);
+  for (const { el } of entries) clips.append(el);
+  let shown = [];
+  function opened(value) {
+    menu.hidden = !value;
+    button.setAttribute('aria-expanded', String(value));
+  }
+  function arrange() {
+    const width = clips.clientWidth;
+    if (!width || !shown.length) return;
+    // Two cues seconds apart can be nearly coincident on a phone.
+    // Place neighbours on separate rows so neither drifts in time.
+    const ends = [];
+    for (const { el, tick } of shown) {
+      const position = tick / Math.max(1, log.tick);
+      const x = width * position;
+      let lane = ends.findIndex((end) => end + 18 <= x);
+      if (lane === -1) lane = ends.length;
+      ends[lane] = x;
+      el.style.left = position * 100 + '%';
+      el.style.bottom = lane * 14 + 'px';
+      const half = Math.min(76, width / 2);
+      el.style.setProperty('--nudge', Math.min(width - half, Math.max(half, x)) - x + 'px');
+    }
+  }
+  const size = new ResizeObserver(arrange);
+  size.observe(clips);
+  group.addEventListener('keydown', (e) => {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    opened(true);
+    const items = Array.from(menu.children);
+    const at = items.indexOf(e.target),
+      n = items.length;
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? n - 1
+          : e.key === 'ArrowUp'
+            ? at <= 0
+              ? n - 1
+              : at - 1
+            : (at + 1) % n;
+    items[next]?.focus();
+  });
+  button.onclick = () => opened(menu.hidden);
+  document.addEventListener('pointerdown', (e) => {
+    if (!group.contains(e.target) && !menu.hidden) opened(false);
+  });
+  document.addEventListener('focusin', (e) => {
+    if (!group.contains(e.target) && !menu.hidden) opened(false);
+  });
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && !menu.hidden) {
+        opened(false);
+        button.focus({ preventScroll: true });
+        e.stopImmediatePropagation();
+      }
+    },
+    true,
+  );
+  return () => {
+    opened(false);
+    shown = entries.filter(({ el }) => !el.hidden);
+    group.hidden = !shown.length;
+    for (const { el } of entries)
+      if (el.hidden) {
+        el.removeAttribute('aria-label');
+        el.removeAttribute('data-label');
+        el.removeAttribute('style');
+      }
+    menu.replaceChildren(
+      ...shown.map(({ el, title, tick }) => {
+        const item = document.createElement('button');
+        const time = document.createElement('span');
+        time.textContent = clock(tick);
+        item.dataset.chapter = el.id;
+        item.append(time, title);
+        const label = clock(tick) + '　' + title;
+        el.dataset.label = label;
+        el.setAttribute('aria-label', label);
+        item.onclick = () => {
+          opened(false);
+          button.focus({ preventScroll: true });
+          el.click();
+        };
+        return item;
+      }),
+    );
+    arrange();
+  };
+}

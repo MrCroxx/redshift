@@ -196,9 +196,11 @@ async function check(dir) {
         await team(-1);
       }
       await seek(log.tick);
-      await page.click('#pause');
       await page.waitForSelector('#result:not([hidden])');
       assert.ok((await locator('#result span').textContent()).includes(log.names[log.result]));
+      await page.click('#pause');
+      await page.waitForSelector('#result[hidden]', { state: 'attached' });
+      assert.ok(Number(await locator('#progress').inputValue()) < log.tick);
       assert.deepEqual(errors, []);
       console.log('Game', i + 1, 'sight lines, marks, team restrictions, outcome and shaders passed');
     }

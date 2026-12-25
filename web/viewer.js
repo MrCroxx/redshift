@@ -1,6 +1,7 @@
+import { chapters } from './cast/chapters.js';
 import { guide } from './expedition/guide.js';
 import { framing, volleyDirector } from './director.js';
-import { mapNames, teamNames } from '../roster.js';
+import { mapNames, teamNames, names as factionNames } from '../roster.js';
 import { board } from './cast/board.js';
 import { report } from './cast/report.js';
 import { inspectionCard, pulseTrack } from './cast/inspection.js';
@@ -46,14 +47,26 @@ if (triple) {
   }
   const eye = document.createElement('button');
   eye.dataset.team = '2';
-  eye.innerHTML = '紫方<span> 情报</span>';
+  eye.textContent = '紫方';
+  eye.className = 'side-2';
   eye.title = '紫方情报（G）';
   $('#eyes').append(eye);
 }
 if (setup) {
-  $('#place').lastChild.nodeValue = mapNames[setup.map];
-  $('#place small').textContent = 'REDSHIFT　/　' + (triple ? '08' : setup.map === 'rift' ? '07' : '06');
+  $('#place').textContent = mapNames[setup.map];
+  if (new Set(setup.factions).size === setup.factions.length)
+    for (const [team, f] of setup.factions.entries()) {
+      const b = $('#eyes [data-team="' + team + '"]');
+      b.textContent = factionNames[f];
+    }
 }
+const matchTitle = $('#matches').selectedOptions[0]?.textContent ?? $('#place').textContent;
+$('#matches').title = matchTitle;
+document.title = document.title.replace(
+  '自动对战',
+  (setup ? mapNames[setup.map] : '第六泵站') +
+    (triple ? ' · 三族混战' : log ? ' · 对战回放' : ' · 自动对战'),
+);
 const scene = renderer($('#field'), game.land, setup, game.homes);
 scene.prepare(game.catalog);
 const quality = $('#quality');
@@ -86,6 +99,19 @@ let paused = false,
 let inspection = null,
   dragging = false;
 const progress = $('#progress');
+// The recording keeps its score and map at rest. Bring secondary
+// controls back on pointer, keyboard or touch, including paused replays.
+let retreatTimer = 0;
+function revealTools() {
+  if (page.classList.contains('quiet')) page.classList.remove('quiet');
+  if (retreatTimer) clearTimeout(retreatTimer);
+  retreatTimer = setTimeout(() => {
+    retreatTimer = 0;
+    if (!paused && !modalOpen && !dragging && !nav.active && !inspection) page.classList.add('quiet');
+  }, 4100);
+}
+for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'focusin'])
+  window.addEventListener(type, revealTools, { passive: true });
 let { frame: now, views } = tape.reset();
 const miner = now.units.find((u) => u.team === 0 && u.kind === 'truck');
 const firstHaul = log
@@ -276,7 +302,7 @@ $('#cinema').onclick = $('#show-ui').onclick = cinema;
 $('#dismiss-result').onclick = () => {
   $('#result').hidden = true;
 };
-$('#free').insertAdjacentHTML('afterbegin', icon('free'));
+if (log) $('#moments').textContent = '初次交火';
 $('#report-open').insertAdjacentHTML('afterbegin', icon('sheet'));
 function stage(events = false) {
   scene.present(
@@ -288,6 +314,7 @@ function stage(events = false) {
   staged = true;
 }
 for (const el of document.querySelectorAll('#eyes button')) {
+  el.setAttribute('aria-pressed', String(pov === Number(el.dataset.team)));
   el.onclick = () => {
     if (pov === Number(el.dataset.team)) return;
     endInspection();
@@ -295,12 +322,15 @@ for (const el of document.querySelectorAll('#eyes button')) {
     clearReturn();
     $('#toast').hidden = true;
     $('#toast').textContent = '';
-    $('#end-stats').textContent = '';
+    $('#end-stats tbody').replaceChildren();
     pov = Number(el.dataset.team);
     nav.switchPins();
     if (pov !== -1) boards.side(pov);
     showBookmarks();
-    for (const b of document.querySelectorAll('#eyes button')) b.classList.toggle('on', b === el);
+    for (const b of document.querySelectorAll('#eyes button')) {
+      b.classList.toggle('on', b === el);
+      b.setAttribute('aria-pressed', String(b === el));
+    }
     restore(now.tick);
     hud();
     if (!$('#result').hidden) finish();
@@ -348,16 +378,20 @@ function step() {
   if (!intel) action = chooseAction(now.tick, now.shots, action);
 }
 function finish() {
+  page.classList.remove('quiet');
   finished = true;
-  paused = true;
+  setPaused(true);
   $('#result').hidden = false;
-  $('#end-stats').textContent = tape
+  $('#elapsed').textContent = stamp(now.tick);
+  $('#end-stats tbody').innerHTML = tape
     .stats(pov)
     .teams.filter((s) => !s.hidden)
-    .map((s) => faction(s) + '　兵力 ' + s.army + '　战损 ' + s.lost + '　入库 ' + s.ore)
-    .join('\n');
+    .map(
+      (s) =>
+        `<tr class="side-${s.team}"><th scope="row">${icon(s.faction)}${faction(s)}</th><td>${s.army}</td><td>${s.lost}</td><td>${s.ore}</td></tr>`,
+    )
+    .join('');
   $('#result span').textContent = now.result === game.teams.length ? '平局' : names[now.result] + ' 获胜';
-  $('#pause').textContent = '▶';
 }
 // A critically damped camera keeps its velocity when the next shot changes
 // the subject. Explicit jumps (bookmarks and paused camera changes) settle
@@ -646,8 +680,7 @@ function resetControls() {
   finished = false;
   last = 0;
   dirty = true;
-  paused = false;
-  $('#pause').textContent = 'Ⅱ';
+  setPaused(false);
   $('#review').hidden = true;
   for (const b of document.querySelectorAll('#review button')) b.classList.remove('on');
   $('#result').hidden = true;
@@ -667,11 +700,20 @@ function restart() {
   hud();
 }
 $('#again').onclick = $('#restart').onclick = restart;
+function setPaused(value) {
+  const control = $('#pause');
+  paused = value;
+  const action = finished ? '重新观看' : paused ? '继续' : '暂停';
+  control.textContent = paused ? '▶' : 'Ⅱ';
+  control.classList.toggle('paused', paused);
+  control.setAttribute('aria-label', action);
+  control.title = action + '（空格）';
+  if (paused) page.classList.remove('quiet');
+}
 $('#pause').onclick = () => {
   if (finished) return restart();
-  paused = !paused;
+  setPaused(!paused);
   if (!paused) $('#review').hidden = true;
-  $('#pause').textContent = paused ? '▶' : 'Ⅱ';
 };
 function setSpeed(value) {
   speed = value;
@@ -693,6 +735,7 @@ function endInspection() {
   $('#subject').textContent = '';
   $('#close').classList.toggle('on', close);
 }
+const syncChapters = chapters(log);
 function showBookmarks() {
   for (const k of highlights) {
     const el = $('#' + k),
@@ -710,6 +753,7 @@ function showBookmarks() {
   else updateMarks();
   $('#mining').hidden = !firstHaul || pov !== -1;
   for (const kind of ['damage', 'repair', 'tactics']) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
+  syncChapters();
 }
 function inspectionEnded(tick) {
   return tick >= inspection.cue.end + (inspection.kind === 'tactics' ? 5 : 2 * HZ);
@@ -732,10 +776,7 @@ if (log) {
   progress.max = log.tick;
   $('#duration').textContent = stamp(log.tick);
   showBookmarks();
-  $('#moments').hidden = !log.combat;
-  $('#moments').textContent = '看交火';
-  $('#again').textContent = '从头看';
-  $('#clock small').textContent = 'AGENT REPLAY';
+  $('#clock small').textContent = 'REPLAY';
 }
 // Rebuild poses and active effects from the same commands. No live
 // agent, network or pre-rendered movie is needed for a backward seek.
@@ -749,8 +790,7 @@ function jump(tick, hold) {
       stage(true);
     }
   } else restore(tick);
-  paused = hold;
-  $('#pause').textContent = paused ? '▶' : 'Ⅱ';
+  setPaused(hold);
   direct(10);
   hud();
   if (hold && now.result >= 0) finish();
@@ -810,8 +850,7 @@ function inspect(kind) {
 for (const kind of ['mining', 'damage', 'repair', 'tactics']) $('#' + kind).onclick = () => inspect(kind);
 progress.oninput = () => {
   dragging = true;
-  paused = true;
-  $('#pause').textContent = '▶';
+  if (!paused) setPaused(true);
   position(progress.valueAsNumber);
 };
 progress.onchange = () => {
@@ -901,7 +940,7 @@ $('#full').onclick = async () => {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await page.requestFullscreen();
   } catch {
-    $('#full').textContent = '请打开离线版';
+    toast('当前浏览器不支持全屏，可在新标签页打开回放');
   }
 };
 function size() {
@@ -971,6 +1010,7 @@ else if (log?.combat && (incident === 'combat' || (!requested && page.dataset.cu
 if (!staged) stage();
 draw();
 $('#loading').hidden = true;
+revealTools();
 requestAnimationFrame(frame);
 
 // Keep the replay index warm in short idle slices. All motion cues, histories

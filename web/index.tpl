@@ -1,78 +1,32 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>REDSHIFT · 第六泵站</title>
+<title>Redshift · 自动对战</title>
 <style>
 __CAST_CSS__
-#guide{width:min(1050px,96vw);height:min(664px,93dvh);padding:0;max-width:none;max-height:none;color:#e5e6e8;border:1px solid #939ca44f;border-radius:7px;background:#14181e;box-shadow:0 35px 120px #000a}
-#guide::backdrop{background:#03060bb8;backdrop-filter:blur(6px)}
-#guide article{display:flex;flex-direction:column;height:100%}
-#guide-top{display:flex;justify-content:space-between;align-items:center;padding:12px 17px;border-bottom:1px solid #858e9b34}
-#guide-top strong{font-size:14px;letter-spacing:.13em}
-#guide-top button,#catalog button{letter-spacing:.04em}
-#guide [aria-pressed=true]{background:#ca935325;color:#ffd598}
-#guide-exit{font:23px/1 monospace;color:#c5c9d2}
-#guide-grid{flex:1;min-height:0;display:grid;grid-template-columns:130px 1fr 274px}
-#catalog{display:flex;flex-direction:column;gap:3px;padding:14px 11px;overflow:auto;background:#0e1117}
-#catalog button{padding:11px 12px;text-align:left;white-space:nowrap}
-#turntable{min-height:0;min-width:0;position:relative;background:radial-gradient(ellipse at 45% 37%,#474649,#282932 54%,#16171c)}
-#turntable:before{content:"";position:absolute;inset:0;opacity:.12;background-image:linear-gradient(#a2acbd4d 1px,transparent 1px),linear-gradient(90deg,#a2acbd4d 1px,transparent 1px);background-size:44px 44px;pointer-events:none}
-#specimen{display:block;width:100%;height:100%;position:relative;cursor:grab;touch-action:none}
-#specimen:active{cursor:grabbing}
-#turntable>span{position:absolute;bottom:18px;left:18px;font-size:11px;color:#c0c3c9}
-#turntable-reset{position:absolute;right:12px;bottom:10px;font-size:11px}
-#specs{padding:25px 20px;min-height:0;overflow:auto;color:#ced0d2}
-#model-code{font:12px monospace;letter-spacing:.12em;color:#b4a895}
-#model-title{font-size:29px;font-weight:650;letter-spacing:.04em;color:#f9f3ea;margin:12px 0}
-#model-copy{line-height:1.85;font-size:13px;margin:16px 0}
-#model-source{padding:10px 0;font:11.5px/1.7 system-ui;border-block:1px solid #858e9b43;color:#eec893}
-#model-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:13px}
-#model-stats dt{font-size:11px;color:#959eae}
-#model-stats dd{margin:4px 0 0;font:17px monospace;color:#f0eff2}
-#specs small{font-size:11px;color:#959eae}
-@media(max-width:860px){
- #guide-grid{grid-template-columns:1fr 213px;grid-template-rows:auto 1fr}
- #catalog{grid-column:1/-1;flex-direction:row;padding:6px}
- #catalog button{padding:7px 9px}
- #specs{padding:14px}
- #model-title{font-size:23px}
- #model-copy{font-size:12px}
-}
-@media(max-width:625px) and (orientation:portrait){
- #guide-grid{grid-template-columns:1fr;grid-template-rows:auto 46% 1fr}
- #guide-top{padding:7px}
- #guide-top strong{font-size:12px}
- #specs{padding:12px 17px}
- #model-title{font-size:20px;margin:3px 0}
- #model-copy{margin:5px 0 9px}
- #model-stats{grid-template-columns:repeat(4,1fr)}
- #model-code{float:right;margin-top:6px}
-}
-@media(max-height:510px){#guide-top{padding:3px 8px}#catalog{padding:2px}#catalog button{padding:6px}#turntable span{display:none}}
-.inspectable,.inspectable #field{cursor:crosshair}
-#layer-note small{display:block;margin-top:4px;color:#b8c8e4;font-size:10px}
-#signal-sample{display:block;color:#ffe0aa;background:#253143;border:1px solid #62748a75;cursor:pointer;border-radius:4px;font:600 11px system-ui;width:100%;padding:4px 7px;margin:5px 0 8px}
 </style>
 <div><main>
 <canvas id="field"></canvas><canvas id="intel" hidden></canvas><canvas id="analysis" hidden></canvas><canvas id="orders" hidden></canvas><canvas id="marks" hidden></canvas>
-<header>
+<header aria-label="战场概况">
   <div class="score" id="left"></div>
-  <div id="clock"><small>AGENT LIVE</small><time>00:00</time></div>
   <div class="score" id="right"></div>
 </header>
 <div id="deck">
-  <div id="map-name"><select id="matches" aria-label="选择对阵与战场"></select><div id="place"><small>REDSHIFT　/　06</small>第六泵站</div></div>
-  <section id="eyes" aria-label="情报视角">
-    <button data-team="0" title="橙方情报（Z）">橙方<span>情报</span></button>
-    <button data-team="-1" class="on" title="全知视角（X）">全知</button>
-    <button data-team="1" title="蓝方情报（C）">蓝方<span>情报</span></button>
-  </section>
-  <section id="panels" aria-label="双方对比">
+  <div id="map-name">
+    <svg id="brand" width="25" height="30" viewBox="0 0 36 40" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">
+      <path d="M2 29 18 1l16 28M2 36 18 8l16 28M9 36l9-16 9 16M16 36l2-4 2 4"/>
+    </svg>
+    <div id="identity"><b>REDSHIFT</b><select id="matches" aria-label="选择对阵与战场"></select><div id="place">第六泵站</div></div>
+    <div id="clock"><small>LIVE</small><time>00:00</time></div>
+  </div>
+  <section id="panels" aria-label="场边数据">
     <div id="boards"></div>
-    <button id="report-open" title="查看战报（B）">战报</button>
   </section>
   <section id="tools" aria-label="观战工具">
-    <button id="layers-toggle" aria-expanded="false" aria-controls="layers">图层 ▾</button><button id="guide-open" hidden>图鉴</button>
+    <button id="guide-open" title="作战图鉴" aria-label="图鉴" hidden>图鉴</button>
+    <button id="report-open" title="战报（B）" aria-label="战报">战报</button>
+    <i class="divide"></i>
+    <button id="layers-toggle" title="战术图层和画质" aria-label="图层" aria-expanded="false" aria-controls="layers"></button>
     <button id="bars" title="切换血条（V）" aria-label="血条"></button>
     <button id="cinema" title="纯净画面（H）" aria-label="纯净画面"></button>
     <button id="help-open" title="操作帮助（?）" aria-label="操作帮助">?</button>
@@ -101,7 +55,7 @@ __CAST_CSS__
   <b>观战与复盘</b>
   <dl>
     <dt>1 – 4　·　B</dt><dd>切换面板 · 战报</dd>
-    <dt>Z / X / C</dt><dd>橙方 · 全知 · 蓝方</dd>
+    <dt>Z / X / C</dt><dd>橙方 · 全知 · 蓝方</dd><dt class="third-tip">G</dt><dd class="third-tip">紫方情报</dd>
     <dt>空格　·　← / →</dt><dd>暂停 · 逐帧</dd>
     <dt>Shift + ← / →</dt><dd>前后 1 秒</dd>
     <dt>V　·　H</dt><dd>血条 · 纯净画面</dd>
@@ -126,40 +80,56 @@ __CAST_CSS__
 <div id="brief" hidden></div>
 <div id="subject" hidden></div>
 <footer>
-  <div id="terrain-map"><canvas id="map" width="240" height="150" title="点击或拖动定位 · 滚轮缩放" aria-label="战场小地图"></canvas></div>
+  <div id="terrain-map">
+    <section id="eyes" aria-label="情报视角">
+      <button data-team="-1" class="on" title="全知视角（X）">全知</button>
+      <button data-team="0" class="side-0" title="橙方情报（Z）">橙方</button>
+      <button data-team="1" class="side-1" title="蓝方情报（C）">蓝方</button>
+    </section>
+    <div id="map-frame"><canvas id="map" width="240" height="150" title="点击或拖动定位 · 滚轮缩放" aria-label="战场小地图"></canvas></div>
+  </div>
   <div id="transport">
-    <div id="cuts">
-      <button id="backmark" hidden></button>
-      <button id="moments">关键帧</button><button id="crossfire" hidden>三方交火</button><button id="expansion" hidden>开分矿</button>
-      <button id="tactics" title="半速查看受击撤退和队友让位" hidden>看配合</button>
-      <button id="mining" title="跟拍采矿车切削、装载和交付">采矿</button>
-      <button id="damage" title="慢放直射车失能和解体" hidden>看战损</button>
-      <button id="repair" title="跟拍工程车抢修" hidden>抢修</button>
-    </div>
     <section id="controls" aria-label="播放控制">
       <div id="timeline">
-        <output id="stamp" for="progress"></output>
         <div id="scrub"><canvas id="pulse-track"></canvas><div id="peek" hidden></div>
           <input id="progress" type="range" min="0" step="1" value="0" aria-label="对局时间" title="拖动后暂停，左右键逐步查看">
-        </div><span id="duration"></span>
+          <div id="cuts" aria-label="片段标记">
+            <button id="moments">关键帧</button>
+            <button id="crossfire" hidden>三方交火</button>
+            <button id="expansion" hidden>开分矿</button>
+            <button id="tactics" hidden>撤退与掩护</button>
+            <button id="mining">采矿</button>
+            <button id="damage" hidden>直射车损毁</button>
+            <button id="repair" hidden>战地抢修</button>
+          </div>
+        </div>
       </div>
-      <nav>
-        <button id="again" title="从头观看">回放</button>
-        <button id="pause" title="暂停或继续（空格）" aria-label="暂停或继续">Ⅱ</button>
+      <nav aria-label="时间与镜头">
+        <button id="again" title="从头观看" aria-label="从头观看"></button>
+        <button id="pause" title="暂停（空格）" aria-label="暂停">Ⅱ</button>
         <button id="speed" title="调整播放速度">1×</button>
-        <span class="divide"></span>
+        <div id="counter"><output id="stamp" for="progress"></output><span id="duration"></span></div>
+        <div id="chapters">
+          <button id="chapters-open" aria-controls="chapter-list" aria-expanded="false" title="定位片段" aria-label="定位片段"><span>片段</span></button>
+          <div id="chapter-list" hidden></div>
+        </div>
+        <button id="backmark" hidden></button>
+        <span class="space"></span>
         <button id="auto" class="on">自动<span>镜头</span></button>
         <button id="free" title="拖动平移，滚轮缩放，右键旋转">自由<span>浏览</span></button>
         <button id="close" title="拉近镜头，跟随当前交火">特写</button>
         <button id="wide">全图</button>
-        <span class="divide"></span>
-        <button id="full">全屏</button>
+        <i class="divide"></i>
+        <button id="full" title="全屏" aria-label="全屏"></button>
       </nav>
     </section>
   </div>
 </footer>
-<div id="result" hidden>
-  <small>本局结束</small><span></span><div id="end-stats"></div>
+<div id="result" role="region" aria-label="终局" hidden>
+  <small>本局结束　/　<output id="elapsed"></output></small><span></span><table id="end-stats">
+    <thead><tr><th scope="col">阵营</th><th scope="col">兵力</th><th scope="col">战损</th><th scope="col">入库</th></tr></thead>
+    <tbody></tbody>
+  </table>
   <button id="result-report">本局战报</button><button id="restart">重新观看</button>
   <button id="dismiss-result" aria-label="浏览终局">×</button>
 </div>
@@ -188,7 +158,21 @@ __CAST_CSS__
 <div id="guide-top"><strong>作战图鉴</strong><div id="races"></div><button id="guide-exit" aria-label="返回观战">×</button></div>
 <div id="guide-grid">
 <div id="catalog"></div>
-<div id="turntable"><canvas id="specimen"></canvas><span>拖动旋转 · 滚轮缩放</span><button id="turntable-reset">自动旋转</button></div>
+<div id="turntable">
+  <canvas id="specimen"></canvas>
+  <div id="turntable-dock">
+    <div id="site-study" hidden>
+    <output id="site-phase" for="site-progress"></output>
+    <input id="site-progress" type="range" min="0" max="1000" step="1" value="0" aria-label="建造演示进度">
+    <output id="site-ratio" for="site-progress"></output>
+    <button id="site-play">暂停</button>
+  </div>
+  <div id="turntable-bar"><span>拖动旋转 · 滚轮缩放</span>
+    <button id="turntable-build" aria-pressed="false" aria-controls="site-study" hidden>建造演示</button>
+    <button id="turntable-reset">自动旋转</button>
+    </div>
+  </div>
+</div>
 <section id="specs"><div id="model-code"></div><h2 id="model-title"></h2><p id="model-copy"></p><div id="model-source"></div><dl id="model-stats"></dl><small>距离单位为格，移速单位为格 / 秒</small></section>
 </div></article></dialog>
 <aside id="loading"><b>REDSHIFT</b><span>正在载入对局…</span><small>如果预览无法播放，请保存 HTML 文件，用支持 WebGL 2 的桌面浏览器打开。</small></aside>

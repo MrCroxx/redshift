@@ -25,9 +25,10 @@ for (const [entry, page] of [
   const license = readFileSync('node_modules/three/LICENSE', 'utf8');
   const html = readFileSync('web/' + page + '.tpl', 'utf8')
     .replace('__CAST_CSS__', () =>
-      readFileSync('web/cast/spectator.css', 'utf8').replace('__PORTRAITS__', () =>
-        readFileSync('web/cast/portraits.webp').toString('base64'),
-      ),
+      ['spectator', 'guide', 'details']
+        .map((file) => readFileSync('web/cast/' + file + '.css', 'utf8'))
+        .join('\n')
+        .replace('__PORTRAITS__', () => readFileSync('web/cast/portraits.webp').toString('base64')),
     )
     .replace('__CODEX_CSS__', () =>
       readFileSync('web/codex.css', 'utf8').replace('__PORTRAITS__', () =>

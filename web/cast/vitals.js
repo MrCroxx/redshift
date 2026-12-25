@@ -47,9 +47,9 @@ const height = {
   },
 };
 const colors = [
-  ['#ff8953', '#ffc393'],
-  ['#66ccfc', '#bcf2ff'],
-  ['#c58aff', '#efdaff'],
+  ['#cc8966', '#dcb397'],
+  ['#78adc1', '#acc5cc'],
+  ['#a78cb9', '#c9bcd2'],
 ];
 
 // The recent-loss segment follows simulation time. An id from another
@@ -182,34 +182,34 @@ export function drawBars(canvas, scene, game) {
       const { hp, chip } = health.get(u.id),
         [team, edge] = colors[u.team];
       const warning = !u.build && (u.down || hp <= 0.25);
-      const tint = warning ? '#ff6256' : u.vacant ? '#aeafbb' : team;
+      const tint = warning ? '#bd6754' : u.vacant ? '#aeafbb' : team;
       const shell = barHeight - (picked ? 5 : 0);
       bevel(g, x - 2, y - 1.5, len + 4, shell, 2);
-      g.fillStyle = '#080f18f0';
+      g.fillStyle = '#0a0d0ee0';
       g.fill();
       g.lineWidth = picked ? 1 : 0.65;
-      g.strokeStyle = picked ? edge : '#c4d5e353';
+      g.strokeStyle = picked ? edge : '#a9b1b12e';
       g.stroke();
-      g.fillStyle = '#2e3b49';
+      g.fillStyle = '#22292b';
       g.fillRect(x, y, len, thickness);
       if (chip > hp) {
-        g.fillStyle = '#fbe2b3';
+        g.fillStyle = '#d5c5aa';
         g.fillRect(x, y, chip * len, thickness);
       }
       const filled = Math.max(1, hp * len);
       g.fillStyle = tint;
       g.fillRect(x, y, filled, thickness);
-      g.fillStyle = '#ffffff5c';
+      g.fillStyle = '#ffffff27';
       g.fillRect(x, y, filled, 0.75);
       if (len >= 27) {
         const steps = big ? Math.min(10, Math.floor(len / 8)) : len >= 39 ? 5 : 3;
-        g.fillStyle = '#06111d91';
+        g.fillStyle = '#12171a88';
         for (let j = 1; j < steps; j++) g.fillRect(x + Math.round((len * j) / steps), y, 1, thickness);
       }
       if (construction != null) {
         g.fillStyle = '#4f422e';
         g.fillRect(x, y + thickness + 1, len, 2);
-        g.fillStyle = '#f5cc8c';
+        g.fillStyle = '#c1a984';
         g.fillRect(x, y + thickness + 1, len * construction, 2);
       }
       if (picked) {
@@ -225,7 +225,7 @@ export function drawBars(canvas, scene, game) {
         g.fillRect(x - 7, y - 1, 2, 3);
         g.fillRect(x - 7, y + 3, 2, 1.4);
       } else if (u.resin) {
-        g.fillStyle = '#dfed88';
+        g.fillStyle = '#aeba80';
         g.beginPath();
         g.arc(x - 6, y + 1, 2, 0, Math.PI * 2);
         g.fill();

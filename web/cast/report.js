@@ -16,20 +16,25 @@ const filters = {
   生产: (e) => ['trained', 'built', 'converted', 'boarded', 'exited', 'researched'].includes(e.type),
   采集: (e) => e.type === 'delivery' || e.type === 'salvaged',
 };
-const colors = ['#ff8953', '#65ceff', '#c995ff'];
+const colors = ['#c69071', '#86a7b7', '#b29dbf'];
 const fallback = (pair) => pair.find(Boolean);
-function totals(side) {
-  const stats = [
-    ['兵力', side.army],
-    ['采集', side.ore],
-    ['出厂', side.trained],
-    ['建成', side.built],
-    ['战损', side.lost],
-    ['损失材料', side.lossCost],
+function totals(teams) {
+  const columns = [
+    ['兵力', 'army'],
+    ['采集', 'ore'],
+    ['出厂', 'trained'],
+    ['建成', 'built'],
+    ['战损', 'lost'],
+    ['损失材料', 'lossCost'],
   ];
-  return `<div class="summary side-${side.team}">
-    <strong>${icon(side.faction)}${faction(side)}</strong>
-    ${stats.map(([label, value]) => `<span>${label}<b>${value}</b></span>`).join('')}</div>`;
+  return `<table aria-label="战况统计"><thead><tr><th scope="col">阵营</th>${columns.map(([label]) => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+   <tbody>${teams
+     .map(
+       (side) => `<tr class="summary side-${side.team}">
+    <th scope="row">${icon(side.faction)}${faction(side)}</th>
+    ${columns.map(([, key]) => `<td>${side[key]}</td>`).join('')}</tr>`,
+     )
+     .join('')}</tbody></table>`;
 }
 
 function ceiling(n) {
@@ -115,7 +120,7 @@ export function report({ snapshot, history, jump, revisit, modal }) {
       grad.addColorStop(1, colors[t] + '02');
       g.strokeStyle = colors[t];
       g.lineWidth = 2;
-      if (t === 1 && teams.length > 1) g.setLineDash([6, 2]);
+      if (teams.length > 1) g.setLineDash([[], [6, 2], [2, 2]][t]);
       g.stroke(line);
       g.setLineDash([]);
       line.lineTo(x(end), bottom);
@@ -149,6 +154,7 @@ export function report({ snapshot, history, jump, revisit, modal }) {
       .map((t) => `<span class="side-${t.team}">${faction(t)}　<b>${pair[t.team][key]}</b></span>`)
       .join('');
     range.value = at;
+    range.style.setProperty('--position', (at / Math.max(1, samples.length - 1)) * 100 + '%');
     range.setAttribute('aria-valuetext', stamp(tick));
     updateText(byId('graph-seek'), '定位至 ' + stamp(tick));
     paint();
@@ -192,7 +198,7 @@ export function report({ snapshot, history, jump, revisit, modal }) {
     events = h.events;
     at = samples.length - 1;
     end = s.tick;
-    byId('summary').innerHTML = teams.map(totals).join('');
+    byId('summary').innerHTML = totals(teams);
     byId('report-state').textContent =
       (s.pov === -1 ? '全知' : faction(teams[0]) + '情报 · 仅本方') + '　/　' + stamp(end);
     byId('incidents').hidden = s.pov !== -1;

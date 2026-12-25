@@ -4,6 +4,7 @@ import { acoustics, channel } from '../../acoustics.js';
 import { radarRadius } from '../../sensors.js';
 import { atmosphere } from '../pbr.js';
 import { catalogText } from './lexicon.js';
+import { buildSeconds, siteProgress, sitePhase } from './demo.js';
 
 // The guide instantiates the same high-detail actors as the match. It has
 // a separate camera and no access to the orders or the opposing observation.
@@ -130,7 +131,7 @@ export function turntable(canvas) {
       baseZoom = kind === 'hq' || kind === 'factory' ? 0.91 : 1;
       this.reset();
     },
-    draw(ts) {
+    draw(ts, assembling = false) {
       const dt = last ? Math.min(70, ts - last) : 0;
       if (turn) yaw += dt * 0.000169;
       last = ts;
@@ -140,7 +141,9 @@ export function turntable(canvas) {
       const ratio = Math.min(2, devicePixelRatio);
       if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio))
         gl.setSize(Math.round(w * ratio), Math.round(h * ratio), false);
-      cam.top = (1.256 / (zoom * baseZoom)) * Math.max(1, h / w);
+      // Leave space for the crane and suspended modules, which extend
+      // past the bounds of the completed building.
+      cam.top = ((assembling ? 1.65 : 1.256) / (zoom * baseZoom)) * Math.max(1, h / w);
       cam.bottom = -cam.top;
       cam.right = (cam.top * w) / h;
       cam.left = -cam.right;
@@ -222,6 +225,31 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     faction = game.setup?.factions[0] || 'human',
     kind,
     frame;
+  const build = el('turntable-build'),
+    progress = el('site-progress'),
+    toggle = el('site-play');
+  let assembling = false,
+    held = false,
+    seconds = 0,
+    previous = 0;
+  function pauseDemo(value) {
+    held = value;
+    toggle.textContent = value ? '继续' : '暂停';
+  }
+  function assembly(value) {
+    assembling = value;
+    seconds = previous = 0;
+    pauseDemo(false);
+    el('site-study').hidden = !value;
+    build.setAttribute('aria-pressed', String(value));
+    build.textContent = value ? '退出演示' : '建造演示';
+  }
+  build.onclick = () => assembly(!assembling);
+  toggle.onclick = () => pauseDemo(!held);
+  progress.oninput = () => {
+    pauseDemo(true);
+    seconds = (progress.valueAsNumber / 1000) * buildSeconds;
+  };
   const make = (tag, text) => {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -233,6 +261,8 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     active?.release();
     active = renderer.specimen(displayUnit(team, faction, k, spec.hp));
     display.show(active, k);
+    build.hidden = mobile(k);
+    assembly(assembling && !mobile(k));
     const [title, description] = catalogText[faction][k];
     el('model-title').textContent = title;
     el('model-copy').textContent = description;
@@ -286,6 +316,7 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     cancelAnimationFrame(frame);
     active?.release();
     active = null;
+    assembly(false);
     onClose();
   });
   panel.addEventListener('click', (e) => {
@@ -301,8 +332,23 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     else choose(faction);
     function loop(ts) {
       if (!panel.open) return;
-      active.pose(ts / 1000, 'action');
-      display.draw(ts);
+      if (assembling) {
+        if (previous && !held) seconds += Math.min(0.08, (ts - previous) / 1000);
+        previous = ts;
+        const v = siteProgress(seconds),
+          phase = sitePhase(faction, v),
+          percent = Math.floor(v * 100) + '%';
+        const position = Math.round(v * 1000);
+        if (progress.valueAsNumber !== position) progress.value = position;
+        if (el('site-phase').textContent !== phase) el('site-phase').textContent = phase;
+        if (el('site-ratio').textContent !== percent) {
+          el('site-ratio').textContent = percent;
+          progress.style.setProperty('--position', percent);
+          progress.setAttribute('aria-valuetext', phase + ' ' + percent);
+        }
+        active.pose(seconds, 'build', v);
+      } else active.pose(ts / 1000, 'action');
+      display.draw(ts, assembling);
       frame = requestAnimationFrame(loop);
     }
     loop(performance.now());

@@ -34,8 +34,8 @@ const metric = (
   label,
   panel,
   title,
-) => `<button class="metric" data-open="${panel}" title="${title}">
-  <span>${icon(key)}${label}</span><strong class="number-${key}"></strong></button>`;
+) => `<button class="metric stat-${key}" data-open="${panel}" aria-label="${label}" title="${label} · ${title}">
+  <span>${icon(key)}<span class="stat-label">${label}</span></span><strong class="number-${key}"></strong></button>`;
 const contents = new WeakMap();
 function put(el, markup) {
   if (contents.get(el) === markup) return;
@@ -45,9 +45,9 @@ function put(el, markup) {
 function scoreboard(el, s, names, classic) {
   el.classList.add('side-' + s.team);
   el.innerHTML = `<button class="club" data-base title="轮巡基地和工厂">
-    ${icon(s.faction)}<span><strong></strong><em></em></span><small></small></button>
+    ${icon(s.faction)}<span><strong></strong><em></em><small></small></span><i class="integrity"><i></i></i></button>
     <div class="counters">${metrics.map((m) => metric(...m)).join('')}</div>
-    <div class="veiled" hidden>${icon('lock')}<span>战争迷雾</span><b></b></div><div class="integrity"><i></i></div>`;
+    <div class="veiled" hidden>${icon('lock')}<span>战争迷雾</span><b></b></div>`;
   const name = names[s.team];
   el.querySelector('.club strong').textContent = classic ? name : faction(s);
   el.querySelector('.club em').textContent = classic ? (s.team ? '蓝方' : '橙方') : name;
@@ -64,6 +64,7 @@ function scoreboard(el, s, names, classic) {
     line.hidden = counters.hidden = !!side.hidden;
     club.disabled = side.hidden || !side.facilities.some((u) => u.kind !== 'lab');
     el.classList.toggle('eliminated', !side.hidden && side.active === false);
+    el.classList.toggle('rescue', !side.hidden && !!side.rescue && side.active !== false);
     if (side.hidden) {
       el.classList.remove('critical');
       values.forEach((v) => updateText(v, ''));
@@ -77,6 +78,7 @@ function scoreboard(el, s, names, classic) {
     const industry = homes.length ? homes : side.facilities.filter((u) => u.kind === 'factory');
     const ratio = industry.reduce((n, u) => n + u.hp / u.max, 0) / Math.max(1, industry.length);
     const health = percent(ratio);
+    line.hidden = ratio >= 1 || !ratio;
     hp.style.width = health;
     el.classList.toggle('critical', ratio < 0.3);
     updateText(
@@ -84,7 +86,7 @@ function scoreboard(el, s, names, classic) {
       side.active === false
         ? '出局'
         : side.rescue
-          ? Math.ceil(side.rescue / 10) + 's'
+          ? '重建 ' + Math.ceil(side.rescue / 10) + 's'
           : homes.length > 1
             ? '基地 ×' + homes.length
             : homes.length
@@ -252,8 +254,7 @@ export function board({ game, names, tape, locate, revisit, selection }) {
       `<button data-panel="${key}" title="${label}（${i + 1}）">${icon(key)}${label}</button>`,
   );
   tabsEl.innerHTML =
-    buttons.join('') +
-    `<button data-panel="" title="收起场边信息" aria-label="收起场边信息">${icon('collapsed')}</button>`;
+    buttons.join('') + `<button data-panel="" aria-controls="rails">${icon('collapsed')}</button>`;
   const initial = tape.stats();
   const header = headers.map((el, t) => scoreboard(el, initial.teams[t], names, !game.setup));
   const phone = matchMedia('(max-width: 700px)');
@@ -264,7 +265,7 @@ export function board({ game, names, tape, locate, revisit, selection }) {
         `<button class="side-${s.team}" data-side="${s.team}">${['橙', '蓝', '紫'][s.team]}方 · ${faction(s)}</button>`,
     )
     .join('');
-  let tab = phone.matches ? '' : 'jobs',
+  let tab = '',
     side = 0,
     visible,
     recent = [];
@@ -298,13 +299,23 @@ export function board({ game, names, tape, locate, revisit, selection }) {
     tab = panel;
     container.hidden = !tab;
     container.dataset.side = side;
-    for (const b of tabsEl.children) b.setAttribute('aria-pressed', String(b.dataset.panel === tab));
+    for (const b of tabsEl.children) {
+      if (b.dataset.panel) b.setAttribute('aria-pressed', String(b.dataset.panel === tab));
+      else {
+        const label = tab ? '收起场边信息' : '展开生产队列';
+        b.setAttribute('aria-expanded', String(!!tab));
+        b.setAttribute('aria-label', label);
+        b.title = label;
+      }
+    }
     for (const b of switcher.children)
       b.setAttribute('aria-pressed', String(Number(b.dataset.side) === side));
     if (visible) draw(visible);
   }
   for (const b of switcher.children) b.onclick = () => open(tab, +b.dataset.side);
-  for (const b of tabsEl.children) b.onclick = () => open(tab === b.dataset.panel ? '' : b.dataset.panel);
+  for (const b of tabsEl.children)
+    b.onclick = () =>
+      open(b.dataset.panel ? (tab === b.dataset.panel ? '' : b.dataset.panel) : tab ? '' : 'jobs');
   for (const [team, el] of headers.entries()) {
     el.querySelector('[data-base]').onclick = () => {
       const sites =
@@ -336,7 +347,7 @@ export function board({ game, names, tape, locate, revisit, selection }) {
     const item = recent[e.target.closest('button')?.dataset.incident];
     if (item) revisit(item);
   };
-  phone.addEventListener('change', () => open(phone.matches ? '' : 'jobs'));
+  phone.addEventListener('change', () => open(''));
   open(tab);
   return { draw, mark, open, side: (t) => open(tab, t), toggle: (i) => tabsEl.children[i].click() };
 }

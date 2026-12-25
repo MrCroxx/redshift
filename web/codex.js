@@ -7,10 +7,11 @@ import { models } from './actors.js';
 import { hasDetail } from './pbr.js';
 import { special } from './expedition/rig.js';
 import { turntable, displayUnit, stats, madeBy, sourceLabel } from './expedition/guide.js';
-import { specimen, releaseActor } from './expedition/demo.js';
+import { specimen, releaseActor, buildSeconds, siteProgress, sitePhase } from './expedition/demo.js';
 import { catalogText, projectName, projectEffects, unitName } from './expedition/lexicon.js';
 
 const $ = (id) => document.getElementById(id);
+const exportTime = document.title.match(/ · \d{4}-.* UTC\+8$/)?.[0] ?? '';
 const core = engine(
   Uint8Array.from(atob($('core').textContent), (c) => c.charCodeAt(0)),
   caldera,
@@ -177,7 +178,7 @@ function show(u, push = true) {
   const spec = access();
   if (push) history.replaceState(null, '', '#' + f + '/' + k);
   document.body.dataset.faction = f;
-  document.title = name + ' · ' + names[f] + '　/　REDSHIFT';
+  document.title = name + ' · ' + names[f] + '　/　REDSHIFT' + exportTime;
   for (const el of $('factions').children) pressed(el, el.dataset.faction === f);
   const category = mobile(k) ? (k === 'drone' ? '空中单位' : '地面单位') : '建筑';
   $('count').textContent = 'INDEX　' + number(entries.indexOf(u) + 1) + '　/　' + entries.length;
@@ -246,7 +247,6 @@ $('plus').onclick = () => {
   table.zoomBy(1.1);
   dirty = true;
 };
-const buildSeconds = 6;
 $('time').oninput = () => {
   pause(true);
   elapsed = (+$('time').value / 1000) * buildSeconds;
@@ -288,19 +288,14 @@ function render(ts) {
   if (!paused && last) elapsed += Math.min(0.08, (ts - last) / 1000);
   last = ts;
   if (!paused || dirty) {
-    const v = mode === 'build' ? Math.min(1, (elapsed % (buildSeconds + 1.9)) / buildSeconds) : 1;
+    const v = mode === 'build' ? siteProgress(elapsed) : 1;
     if (mode === 'build') {
       $('time').value = Math.round(v * 1000);
       $('percent').textContent = Math.floor(v * 100) + '%';
-      const phases = {
-        human: ['铺设基座', '吊装骨架', '闭合装甲'],
-        shell: ['培植基床', '自行生长', '外壳矿化'],
-        array: ['放置锚点', '同步组装', '阵列校准'],
-      };
-      $('phase').textContent = v === 1 ? '建成' : phases[entry.faction][v < 0.35 ? 0 : v < 0.76 ? 1 : 2];
+      $('phase').textContent = sitePhase(entry.faction, v);
     }
     active.pose(elapsed, mode, v);
-    table.draw(elapsed * 1000);
+    table.draw(elapsed * 1000, mode === 'build');
     pressed($('rotate'), table.rotating);
     dirty = false;
   }

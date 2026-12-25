@@ -5,6 +5,19 @@ import { poseActor } from '../pose.js';
 
 // The guide animates the real joints and site geometry on a local clock,
 // independent from the match and from the spectator's information stream.
+// Both catalogues use an accelerated six-second demonstration with a
+// short dwell on the completed silhouette. The real cost and construction
+// time are always taken from the simulation catalogue.
+export const buildSeconds = 6;
+const phases = {
+  human: ['铺设基座', '吊装骨架', '闭合装甲'],
+  shell: ['培植基床', '自行生长', '外壳矿化'],
+  array: ['放置锚点', '同步组装', '阵列校准'],
+};
+export const siteProgress = (elapsed) => Math.min(1, (elapsed % (buildSeconds + 1.9)) / buildSeconds);
+export const sitePhase = (faction, v) =>
+  v === 1 ? '建成' : phases[faction][v < 0.35 ? 0 : v < 0.76 ? 1 : 2];
+
 const flat = () => 0;
 export function specimen(a, u, remove) {
   const still = advanceMotion(null, u, 0);

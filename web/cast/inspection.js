@@ -249,7 +249,7 @@ export function pulseTrack(tape) {
     for (const e of losses) {
       const x = Math.round((e.tick / end) * w),
         len = large(e) ? 9 : 5;
-      g.fillStyle = ['#ff8752d4', '#63cbffc4', '#dca3ffdd'][e.team];
+      g.fillStyle = ['#bd8b71b8', '#86afc2b8', '#b79bc2b8'][e.team];
       if (e.team === 2) g.fillRect(x - 0.6, h / 2 - len * 0.36, 2.8, len * 0.72);
       else g.fillRect(x, h / 2 + (e.team ? 3 : -3), 1.6, e.team ? len : -len);
     }
