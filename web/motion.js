@@ -102,7 +102,7 @@ export function mechanism(body) {
       : null,
   };
 }
-export function machinery(parts, t) {
+export function machinery(parts, t, line) {
   if (parts.fan) {
     parts.fan.rotation.y = t * 1.83;
     const lift = Math.max(0, Math.sin(t * 2.25)) ** 2;
@@ -110,8 +110,11 @@ export function machinery(parts, t) {
     return 1 - lift;
   }
   if (parts.port) {
-    parts.port.position.z = -0.208 + 0.21 * Math.sin(t * 1.34);
-    parts.starboard.position.z = -0.093 + 0.182 * Math.sin(t * 1.57 + 0.9);
+    const phase = line ? line.fraction * 4 * Math.PI : t * 1.34;
+    const power = line?.power ?? 1;
+    parts.port.position.z = -0.208 + 0.21 * Math.sin(phase) * power;
+    parts.starboard.position.z = -0.093 + 0.182 * Math.sin(phase + 0.9) * power;
+    return power;
   }
   return 1;
 }

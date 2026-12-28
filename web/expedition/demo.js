@@ -31,10 +31,26 @@ export function specimen(a, u, remove) {
       build: stage ? (1 - completion) * duration : 0,
       duration,
       project: k === 'lab' && work ? 'weapons' : null,
-      queue: work && ['factory', 'hq'].includes(k) ? ['truck'] : [],
+      queue: work && k === 'factory' ? ['guard', 'tank'] : work && k === 'hq' ? ['truck'] : [],
+      ...(work && { progress: (time % 4.5) / 4.5 }),
+      ...(work &&
+        u.faction === 'shell' &&
+        k === 'factory' && {
+          brood: { right: time % 9 >= 4.5, progress: ((time % 4.5) / 4.5) * 0.5 },
+          progress: 0.5 + 0.5 * ((time % 4.5) / 4.5),
+        }),
     };
-    a.motion = { ...still, u: unit, prior: unit, tick: time * HZ };
+    a.motion =
+      work && (k === 'factory' || k === 'hq')
+        ? advanceMotion(null, unit, time * HZ)
+        : { ...still, u: unit, prior: unit, tick: time * HZ };
     const p = sampleMotion(a.motion, 0);
+    if (work && p.line?.chambers) {
+      // The newly vacated mouth folds back under the shell lip instead
+      // of snapping shut at the start of the next demonstration cycle.
+      const free = Number(!unit.brood.right);
+      p.line.chambers[free] += (1 - p.line.chambers[free]) * (1 - ease((time % 4.5) / 0.68));
+    }
     if (stage) p.time = 0;
     if (work) {
       const phase = time % 3.6;

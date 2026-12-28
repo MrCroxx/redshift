@@ -121,7 +121,11 @@ export function production(u, rule, tick, meta, helpers = 0, projects) {
   const stalled = type === 'build' && !u.growing && !u.builder;
   const moving = type === 'dispatch' || ((type === 'repair' || type === 'board') && !u.work);
   const eta = stalled || blocked || moving ? null : workTicks(remaining, helpers, tick);
-  const progress = blocked ? 1 : Math.max(0, Math.min(1, 1 - remaining / duration));
+  // Keep prepaid growth visible when the second chamber becomes the
+  // active job. Its remaining wall clock is shorter than the full cycle.
+  const progress = blocked
+    ? 1
+    : Math.max(0, Math.min(1, 1 - remaining / (reduced ? rule[kind].time : duration)));
   return {
     u,
     kind,
@@ -176,8 +180,8 @@ export function scorebook(game) {
     for (const list of deliveries) list.length = 0;
     totals = deliveries.map(() => side());
   }
-  function append(frame) {
-    const { events: changes, lines } = game.spectator();
+  function append(frame, receipt = game.spectator()) {
+    const { events: changes, lines } = receipt;
     const { tick } = frame;
     if (changes.length) {
       totals = totals.map((s) => ({ ...s }));

@@ -43,7 +43,7 @@ export function arrival(u, p, board) {
   const minimum = (u.siege ? u.stats.siegeWeapon.minRange : u.stats.minRange) || 0;
   if (!mobile(u.kind) || u.siege) return gap || !path || distanceToPoint < minimum ? Infinity : 0;
   // Estimate the detour, never ask the engine to path through hidden units.
-  const speed = u.stats.speed * (u.resin ? 0.65 : 1);
+  const speed = u.stats.speed * (u.resin || (u.coated && !u.age) ? 0.65 : 1);
   return (gap + (path ? 0 : 3.5)) / Math.max(0.1, speed);
 }
 

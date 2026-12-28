@@ -159,6 +159,10 @@ pub extern "C" fn view() -> *const f32 {
                     },
                     u.growing as u8 as f32,
                     u.concentrate as u8 as f32,
+                    u.job.incubation as f32,
+                    u.job.right as u8 as f32,
+                    u.job.blocked as u8 as f32,
+                    u.saved as u8 as f32,
                 ]);
             }
             for s in &g.shots {

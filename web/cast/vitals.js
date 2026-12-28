@@ -233,7 +233,7 @@ export function drawBars(canvas, scene, game) {
         g.fillStyle = u.vacant ? '#d1d7e2' : '#ffac8c';
         g.fillRect(x - 7, y - 1, 2, 3);
         g.fillRect(x - 7, y + 3, 2, 1.4);
-      } else if (u.resin) {
+      } else if (u.resin || u.coated) {
         g.fillStyle = '#aeba80';
         g.beginPath();
         g.arc(x - 6, y + 1, 2, 0, Math.PI * 2);

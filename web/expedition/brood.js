@@ -298,7 +298,7 @@ export function brood(kind, c, { feet, eyes, emitter }) {
           ...point(
             radial,
             phi,
-            0.081 + 0.459 * v + 0.215 * Math.sin(u * PI) ** 2 * v * v + 0.106 * (i % 2) * v,
+            0.081 + 0.424 * v + 0.163 * Math.sin(u * PI) ** 2 * v * v + 0.082 * (i % 2) * v,
           ),
           0.72 + 0.15 * Math.cos(15 * u + 7 * v) + 0.18 * v,
         ];
@@ -350,7 +350,8 @@ export function brood(kind, c, { feet, eyes, emitter }) {
         }
       }
     }
-    const neck = group(body, 'throatStem', [0, 0.417, 0]);
+    // The throat must clear the near lip even on a downward shot.
+    const neck = group(body, 'throatStem', [0, 0.443, 0]);
     ball(neck, flesh, [0, 0.186, 0], [0.238, 0.321, 0.226]);
     for (let j = 0; j < 5; j++)
       ring(neck, j % 2 ? scar : ivory, [0, 0.125 + j * 0.071, 0], 0.213 - 0.009 * j, 0.028);

@@ -31,8 +31,12 @@ test('the factory clock distinguishes prepaid shells from the next fresh order',
   const second = line(guard.time);
   assert.equal(second.kind, 'tank');
   assert.equal(second.reduced, true);
-  assert.equal(second.progress, 0);
-  assert.equal(second.eta, Math.ceil(0.75 * tank.time));
+  const accrued = Math.floor(Math.min(guard.time, tank.time) / 2);
+  assert.equal(second.progress, 1 - (tank.time - accrued) / tank.time);
+  assert.equal(second.eta, tank.time - accrued);
+  assert.equal(second.u.brood.work, 0);
+  assert.equal(second.u.brood.right, true);
+  assert.equal(line(guard.time - 1).u.brood.progress, Math.floor((guard.time - 1) / 2) / tank.time);
   assert.equal(line(guard.time + second.eta), undefined);
   assert.equal(tape.stats().teams[1].trained, 2);
   assert.equal(line(guard.time - 1).kind, 'guard');

@@ -13,10 +13,23 @@ pub(super) const TOOL_REACH: f32 = 0.14;
 pub(super) const DOCK_TICKS: u32 = 3;
 
 impl Entity {
+    // An array node uses the same driver, footprint, and coupler as a
+    // construction crew. The output ramp is never a service socket.
+    fn service_size(&self) -> i32 {
+        if self.order == LINK {
+            size(FACTORY)
+        } else {
+            size(self.blueprint)
+        }
+    }
+    pub(super) fn service_side(&self, p: P, face: f32) -> bool {
+        let (s, c) = face.sin_cos();
+        (p.0 - self.goal.0) * c + (p.1 - self.goal.1) * s < 1.5
+    }
     fn socket(&self, map: &Map) -> Option<P> {
         let (x, y) = self.p;
         let (dx, dy) = ((x - self.goal.0).abs(), (y - self.goal.1).abs());
-        let half = size(self.blueprint) as f32 + 0.5;
+        let half = self.service_size() as f32 + 0.5;
         let edge = half + radius(TRUCK);
         if !(edge..=edge + TOOL_REACH).contains(&dx.max(dy))
             || dx.min(dy) > half - 0.1
@@ -32,7 +45,7 @@ impl Entity {
         map.los(self.p, contact).then_some(contact)
     }
 
-    fn building(&self, map: &Map) -> bool {
+    pub(super) fn building(&self, map: &Map) -> bool {
         self.drive_speed == 0.
             && self.work >= DOCK_TICKS
             && self
@@ -52,7 +65,26 @@ impl Entity {
     }
 
     pub(super) fn approach(&mut self, map: &Map, snapshot: &[Entity]) {
-        if let Some(socket) = self.socket(map) {
+        let front = if self.order == LINK {
+            snapshot
+                .iter()
+                .find(|v| v.id == self.target)
+                .map(|v| v.face)
+        } else {
+            None
+        };
+        let valid = |p| {
+            front.is_none_or(|face| {
+                self.service_side(p, face)
+                    && !snapshot.iter().any(|v| {
+                        v.id != self.target
+                            && v.team == self.team
+                            && matches!(v.kind, HQ | FACTORY)
+                            && v.crosses_gate(p, radius(TRUCK))
+                    })
+            })
+        };
+        if let Some(socket) = self.socket(map).filter(|_| valid(self.p)) {
             self.drive_speed = 0.;
             self.work = if self.turn_to(socket) {
                 self.work + 1
@@ -81,7 +113,7 @@ impl Entity {
             |p| !map.fits(p, radius(TRUCK)) || self.still > 20 && self.still.is_multiple_of(HZ),
         ) {
             // Leave room for the navigation tolerance on both sides.
-            let r = size(self.blueprint);
+            let r = self.service_size();
             let offset = r as f32 + 0.5 + radius(TRUCK) + TOOL_REACH * 0.5;
             let mut positions = vec![];
             for (dx, dy) in [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)] {
@@ -91,14 +123,20 @@ impl Entity {
                         self.goal.0 + dx * offset - dy * side,
                         self.goal.1 + dy * offset + dx * side,
                     );
-                    if !map.fits(q, radius(TRUCK)) || !map.los(q, self.goal) {
+                    if !valid(q) || !map.fits(q, radius(TRUCK)) || !map.los(q, self.goal) {
                         continue;
                     }
                     let crowded = snapshot.iter().any(|v| {
                         v.id != self.id
                             && mobile(v.kind)
                             && v.kind != DRONE
-                            && dist(q, v.p) < radius(TRUCK) + radius(v.kind) + 0.05
+                            && (dist(q, v.p) < radius(TRUCK) + radius(v.kind) + 0.05
+                                || (self.order == LINK
+                                    && v.order == LINK
+                                    && v.target == self.target
+                                    && v.bay.is_some_and(|bay| {
+                                        dist(q, bay) < radius(TRUCK) * 2. + 0.04
+                                    })))
                     });
                     // Prefer a central socket to a long diagonal run along a
                     // wall. A parked vehicle or blocked lane takes priority.

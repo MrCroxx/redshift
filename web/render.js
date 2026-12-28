@@ -1,3 +1,4 @@
+import { factoryFloor, emptyFloor } from './line.js';
 import { flightHeight } from './footprint.js';
 import { specimen as exhibit, releaseActor } from './expedition/demo.js';
 import { models } from './actors.js';
@@ -363,7 +364,10 @@ export function renderer(canvas, land, setup, homes) {
   const cameraSpace = new V();
   scene.fog = new T.Fog(0x8594aa, 49, 73);
   gl.shadowMap.autoUpdate = false;
-  const removeActor = releaseActor;
+  function removeActor(a) {
+    emptyFloor(a);
+    releaseActor(a);
+  }
   function reset() {
     for (const a of actors.values()) removeActor(a);
     actors.clear();
@@ -398,7 +402,9 @@ export function renderer(canvas, land, setup, homes) {
     actors.set(u.id, a);
     return a;
   }
-  function present(frame, { cues, paths, repairs }, width, events) {
+  const feeds = new Map();
+  function present(frame, { cues, paths, repairs, departures }, width, events) {
+    feeds.clear();
     const { units, shots, restricted, tick } = frame;
     for (const [id, mark] of barrages) if (tick - mark.tick > 4 * HZ || restricted) barrages.delete(id);
     eventTime(tick / HZ);
@@ -410,6 +416,17 @@ export function renderer(canvas, land, setup, homes) {
       const a = atDetail(u, width);
       const hit = !restricted && events ? impact(a.motion?.u, u, shots, tick) : null;
       a.motion = advanceMotion(a.motion, u, tick, cues.get(u.id), hit, observer, paths?.get(u.id));
+      // Only a real disembarkation emerges from a closing mantle. A paid
+      // pilot is already full size on the ramp, as is a newly seen scout.
+      if (u.kind === 'pilot' && a.motion.prior === u && !a.motion.hatch) {
+        const hull = units.find((v) => v.vacant && v.sources?.[0] === u.id);
+        if (hull) a.motion.hatch = { x: hull.x, y: hull.y, time: tick / HZ };
+      }
+      if (u.kind === 'factory' || u.kind === 'hq') a.motion.departure = departures?.get(u.id);
+      if (u.kind === 'truck' && u.link && u.link === u.sources[0]) {
+        if (!feeds.has(u.link)) feeds.set(u.link, []);
+        feeds.get(u.link).push(u);
+      }
       alive.add(u.id);
     }
     for (const [id, job] of repairs) {
@@ -444,6 +461,7 @@ export function renderer(canvas, land, setup, homes) {
     for (const [id, a] of actors) {
       if (alive.has(id)) continue;
       actors.delete(id);
+      emptyFloor(a);
       if (
         restricted ||
         !events ||
@@ -623,6 +641,8 @@ export function renderer(canvas, land, setup, homes) {
       const builder = u.builder && samples.get(u.builder);
       a.builder = builder ? { x: builder.x, y: builder.z, ground: height(builder.x, builder.z) } : null;
       poseActor(a, ratio, height, p);
+      if (u.kind === 'factory' || u.kind === 'hq')
+        factoryFloor(a, modelsOfMatch, ratio, height, feeds.get(u.id));
     }
     illuminate(target);
     const hz = Math.min(width >= 30 ? 12 : Infinity, quality.shadowRate);

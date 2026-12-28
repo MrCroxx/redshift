@@ -99,9 +99,11 @@ function hull(p) {
     p.box(0, 2.542, 0.976, 0.112, 0.35, 0.112, frame, 0.023, 1, -0.076);
     p.box(0, 2.586, 1.02, 0.091, 0.015, 0.027, warm);
     if (i % 2 === 1) {
-      p.cyl(0, 2.776, 0.857, 0.043, 0.159, steel);
-      p.cyl(0, 2.98, 0.857, 0.006, 0.451, frame);
-      p.cyl(0, 3.21, 0.857, 0.009, 0.012, warm);
+      // Recess the four identification lights into the rim. A whip above
+      // this shoulder cuts through the cupola's downhill field of fire.
+      p.cyl(0, 2.739, 0.857, 0.063, 0.073, steel);
+      p.cyl(0, 2.782, 0.857, 0.052, 0.022, frame);
+      p.cyl(0, 2.805, 0.857, 0.034, 0.028, warm);
     }
   });
   // Corners wrapping the two shoulders of the working aperture.
@@ -167,7 +169,8 @@ function strut(p) {
       0.029,
       black,
     );
-    for (let i = 0; i < 6; i++) p.box(s * 0.355, 0.138, 2.437 + 0.132 * i, 0.071, 0.083, 0.089, plate, 0.01);
+    for (let i = 0; i < 6; i++)
+      p.box(s * 0.355, 0.138, 2.437 + 0.132 * i, 0.071, 0.083, 0.089, plate, 0.01);
   }
   p.at(
     0,
@@ -417,7 +420,11 @@ export function lander() {
           [2.232, 2.767, skin],
         ]) {
           p.layers(
-            [face(lo, start, end, 0.089), face(hi - 0.021, start, end, 0.089), face(hi, start, end, 0.075)],
+            [
+              face(lo, start, end, 0.089),
+              face(hi - 0.021, start, end, 0.089),
+              face(hi, start, end, 0.075),
+            ],
             c,
             true,
           );

@@ -71,7 +71,7 @@ const { tmpdir } = require('node:os');
         for (const [report, pattern] of [
           ['sight', /目视 1.*警戒兵/],
           ['trace', /移动回波.*未知动静/],
-          ['scan', /主动扫描.*步兵.*车辆/],
+          ['scan', /主动扫描.*(?:步兵.*车辆|车辆.*步兵)/],
         ]) {
           await page.click('[data-report="' + report + '"]');
           await page.waitForFunction(

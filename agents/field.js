@@ -7,6 +7,19 @@ import {
   firingDistance as gap,
 } from '../roster.js';
 export { large, gap };
+// The footprint is solid. Reserve the narrow strip just outside a
+// production exit for moving traffic, including both nursery mouths.
+export function runway(g, p, r = 0, far = 3.33) {
+  if (!large(g) || !Number.isFinite(g.face)) return false;
+  const dx = p.x - g.x,
+    dy = p.y - g.y,
+    c = Math.cos(g.face),
+    s = Math.sin(g.face);
+  const along = dx * c + dy * s,
+    across = Math.abs(dy * c - dx * s);
+  return along > 1.5 - r && along < far + r && across < r + (g.brood ? 1.38 : 0.93);
+}
+
 // A local planner built from the same map and visible units as a JSONL client.
 // Distances and expected hits are estimates from the public unit rules. The
 // simulator still owns pathfinding, target legality, cooldowns and collision.
@@ -76,16 +89,21 @@ export function field(map, { own, enemies }) {
       u.faction === 'array' &&
       !u.build &&
       !u.silent &&
+      !u.resin &&
       !u.deploy &&
       (u.station ||
         ['beacon', 'needle', 'lens'].includes(u.kind) ||
         (u.kind === 'guard' && u.still >= 10)),
   );
   const drones = own.filter((u) => u.kind === 'drone');
-  function bearingPair(p, e, shooter = p) {
+  function bearingPair(p, e, shooter = p, candidate) {
     if (e.kind === 'drone') return null;
     const seen = [];
-    for (const v of eyes) {
+    // A projected guard anchors after one second at rest. Replace its
+    // old position so that a mobile sensor can never pair with itself.
+    const sources =
+      candidate && !candidate.resin ? [candidate, ...eyes.filter((v) => v.id !== candidate.id)] : eyes;
+    for (const v of sources) {
       if (v === shooter || (shooter.id != null && v.id === shooter.id)) continue;
       const reach = v.sight + (level(v) ? 2.5 : level(e) ? -1.75 : 0);
       const a = dist(v, e);

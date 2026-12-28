@@ -1,5 +1,5 @@
 import { decisionCue } from './decisions.js';
-import { skirmishes, siteChapters, siteReplay } from './skirmish.js';
+import { skirmishes, siteChapters, siteReplay, lineChapters, productionReplay } from './skirmish.js';
 import { signalReplay, terrainReplay } from './signal-replay.mjs';
 import { formations, config, firingDistance, caldera, controllers, teamNames } from './roster.js';
 import { readFileSync } from 'node:fs';
@@ -76,7 +76,8 @@ async function play(setup) {
   try {
     for (const t of game.teams) agents.push(connect(args[t], t));
     let frame = game.state();
-    const sites = siteReplay();
+    const sites = siteReplay(),
+      lines = productionReplay();
     const meetings = game.teams.length === 3 ? skirmishes() : null;
     let firstShot, firstVolley, damage, repair, mining, tactics, cross;
     const acoustics = signalReplay();
@@ -106,6 +107,7 @@ async function play(setup) {
         frame = game.state();
         const { tick, shots, units } = frame;
         sites.advance(frame);
+        lines.advance(previous, frame, game.spectator().events);
         meetings?.advance(frame);
         if (setup && shots.length) terrain.advance(previous, frame);
         if (setup)
@@ -206,7 +208,7 @@ async function play(setup) {
         // Bookmark an actual disable followed by destruction. Prefer the
         // engagement already featured at the start of the shared replay.
         for (const { id, team, kind, down, x, y } of units) {
-          if (kind === 'tank' && down && !disabled.has(id)) disabled.set(id, { id, team, tick, x, y });
+          if (down && !disabled.has(id)) disabled.set(id, { id, team, kind, tick, x, y });
         }
         for (const [id, entry] of disabled) {
           const survivor = units.find((u) => u.id === id);
@@ -235,6 +237,7 @@ async function play(setup) {
       ...(setup && { setup, ...acoustics.best, ...terrain.best, cross, transfer }),
       ...meetings?.summary(),
       ...sites.clips,
+      ...lines.clips,
       decision: decisionCue(orders, setup, game.catalog),
       combat: firstVolley ?? firstShot,
       damage,
@@ -262,6 +265,7 @@ async function main() {
       'expansion',
       'rebuild',
       ...Object.values(siteChapters),
+      ...Object.values(lineChapters),
       'combat',
       'mining',
       'repair',

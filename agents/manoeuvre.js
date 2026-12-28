@@ -1,6 +1,8 @@
 import { doctrine, specialty, mobile } from '../roster.js';
 import { at, near } from './foundations.js';
 import { bearing, dist, step, radius, range, large } from './field.js';
+import { establishPair, screenGuns } from './network.js';
+import { shellColumn } from './crews.js';
 import { armed } from './assessment.js';
 
 // Decide what is missing before comparing optional reinforcements. Each
@@ -10,14 +12,40 @@ export function recruit(view, plan, has, lab, style) {
   const d = doctrine[faction],
     n = specialty[faction];
   const { request, urgent } = plan;
-  if (!has('guard') || (urgent && has('guard') < 2 && !has('tank'))) return 'guard';
-  if (!has(d.scout) && !urgent) return d.scout;
+  // A home alarm or verified counter can interrupt any opening.
+  if (urgent && !has('guard') && !has('tank')) return 'guard';
   if (
     request.priority &&
+    !has(request.priority) &&
     (!view.roster[faction][request.priority].requires || lab) &&
-    !has(request.priority)
+    (request.air || urgent || plan.enemy || plan.alerts?.length)
   )
     return request.priority;
+  const opener = {
+    human:
+      style === 'vanguard'
+        ? ['guard', 'outrider', 'flak', 'tank']
+        : ['guard', 'tank', 'outrider', 'flak'],
+    shell:
+      style === 'vanguard'
+        ? ['skitter', 'bulwark', 'guard', 'tank']
+        : ['skitter', 'bulwark', 'tank', 'guard'],
+    array: ['needle', 'lance', 'guard', 'tank'],
+  }[faction];
+  const ready = own.filter((u) => mobile(u.kind) && !u.down && !u.vacant && u.stats.damage);
+  if (!urgent && ready.length < 4) {
+    const next = opener.find((k) => !has(k));
+    if (next) return next;
+  }
+  if (!has('guard') || (urgent && has('guard') < 2 && !has('tank'))) return 'guard';
+  if (!has(d.scout) && !urgent) return d.scout;
+  if (faction === 'array' && !urgent && has('lance') && has('tank') && has('needle') < 2) return 'needle';
+  if (faction === 'shell' && !urgent) {
+    // Resin slows targets for the shield and closes the gap for the
+    // raiders. A refitted worker is useful but cannot fill this role.
+    if (!has('tank')) return 'tank';
+    if (has('skitter') < 2 && has('bulwark')) return 'skitter';
+  }
   const first = style === 'foundry' ? 'tank' : n.fighter;
   if (!has(first)) return first;
   if (!has(n.observer) && !urgent) return n.observer;
@@ -25,7 +53,7 @@ export function recruit(view, plan, has, lab, style) {
   if (!has(n.fighter)) return n.fighter;
   if (lab && !has(d.heavy)) return d.heavy;
   if (!has('drone') && !urgent) return 'drone';
-  const counts = own.filter((u) => mobile(u.kind) && !u.down && !u.vacant && u.stats.damage);
+  const counts = ready;
   const mix = [
     ['guard', 2.5 + (counts.length > 7 ? 1 : 0) + (urgent ? 1 : 0)],
     ['tank', 2.4 + (request.armour || request.standoff ? 1 : 0) + (style === 'foundry' ? 0.5 : 0)],
@@ -76,7 +104,7 @@ export function reconnaissanceOrders(view, plan, board, force, home, target, pat
     const tower = u.kind === 'prism',
       air = u.kind === 'drone',
       truck = u.kind === 'outrider';
-    if (u.deploy || u.build) continue;
+    if (u.deploy || u.build || u.yielding) continue;
     const active = u.stats.sensors.scan && (u.kind !== 'fan' || u.station);
     let scanned = false;
     if (active && !u.recovery) {
@@ -190,6 +218,7 @@ export function manoeuvre(view, plan, board, free, force, states, home, target, 
       send(u, 'normal', { intent: 'surface' });
   const threat = enemies.filter(armed);
   const staging = !plan.launch;
+  const wave = faction === 'shell' ? shellColumn(plan, force, target, threat) : null;
   const observers = new Set();
   if (faction === 'array')
     for (const u of force) {
@@ -197,6 +226,8 @@ export function manoeuvre(view, plan, board, free, force, states, home, target, 
       for (const e of enemies)
         if (board.inRange(u, e)) for (const v of board.bearingPair(u, e) || []) observers.add(v.id);
     }
+  const flanks = faction === 'array' ? establishPair(view, board, plan, free, force, observers) : null;
+  if (flanks) screenGuns(view, board, plan, free, force, target, observers, flanks);
   const guns = force.filter((u) => range(u) >= 5.2);
   const lead = near(
     target,
@@ -234,6 +265,13 @@ export function manoeuvre(view, plan, board, free, force, states, home, target, 
     } else if (observers.has(u.id)) {
       if (u.order !== 'idle') send(u, 'stop', { intent: 'spot' });
       continue;
+    } else if (flanks?.has(u.id)) {
+      p = flanks.get(u.id);
+      op = u.kind === 'guard' ? 'move' : 'push';
+      intent = 'baseline';
+    } else if (wave?.has(u.id)) {
+      p = wave.get(u.id);
+      intent = p.kind ? 'engage' : 'screen';
     } else if (patrol && (plan.clue || staging || force.length >= 4)) {
       const suspect = plan.clue?.report;
       const danger = near(u, threat);

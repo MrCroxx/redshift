@@ -1,4 +1,4 @@
-import { bearing, dist, large, radius, step } from './field.js';
+import { bearing, dist, large, radius, step, runway } from './field.js';
 
 export const near = (p, units) =>
   units.reduce((best, u) => (!best || dist(u, p) < dist(best, p) ? u : best), null);
@@ -67,6 +67,13 @@ export function foundationPlanner(map, view, board) {
       Math.max(Math.abs(p.x - u.x), Math.abs(p.y - u.y)) <
       r + (large(u) ? 3 : radius(u) ? 0.51 + radius(u) : 1.5);
     if (obstacles.some((u) => u !== root && conflict(u)) || pending.some(conflict)) return false;
+    // Preserve each launch lane, including the offset mouths of a
+    // shell factory. Scaffolds have a facing too.
+    if (own.some((g) => runway(g, p, r + 0.62, 5.84))) return false;
+    // A travelling kit has no facing yet. Keep a turning apron on
+    // every possible face until its worker sets the foundations.
+    if (pending.some((g) => large(g) && Math.max(Math.abs(p.x - g.x), Math.abs(p.y - g.y)) < 4.55 + r))
+      return false;
     // Don't seal the last usable face or put a wall across the apron.
     return (
       !deposits.some((d) => dist(p, d) < r + 2.17) &&
@@ -212,4 +219,45 @@ export function safeApproach(from, goal, board, worker) {
     if (board.clear(q, q, radius(worker))) return q;
   }
   return goal;
+}
+
+// Friendly units can temporarily pass through a door, but may not
+// park on a finished chassis. Do not try to move a hostile blockader.
+export function releaseLane(view, board, used, send) {
+  const exits = view.own.filter((g) => g.blocked && large(g));
+  for (const u of view.own) {
+    if (
+      used.has(u.id) ||
+      !radius(u) ||
+      u.still < 8 ||
+      u.siege ||
+      u.deploy ||
+      u.station ||
+      u.down ||
+      u.vacant ||
+      u.refit ||
+      u.silent ||
+      u.work ||
+      !['idle', 'push', 'focus', 'mine', 'salvage', 'move'].includes(u.order)
+    )
+      continue;
+    const g = exits.find((g) => runway(g, u, radius(u)));
+    if (!g) continue;
+    const sign = (u.y - g.y) * Math.cos(g.face) - (u.x - g.x) * Math.sin(g.face) < 0 ? -1 : 1;
+    for (const a of [1.13, -1.13, 0.48, -0.48, 0, 1.48, -1.48]) {
+      const q = step(u, g.face + sign * a, 2.17);
+      if (
+        !board.clear(u, q, radius(u)) ||
+        exits.some((e) => runway(e, q, radius(u))) ||
+        [...view.own, ...view.enemies].some(
+          (v) => v !== u && dist(q, v) < radius(u) + radius(v) + 0.09,
+        ) ||
+        view.enemies.some((e) => board.inRange(e, q) && !board.inRange(e, u))
+      )
+        continue;
+      u.yielding = true;
+      send(u, 'move', { ...q, intent: 'yield' });
+      break;
+    }
+  }
 }

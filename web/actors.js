@@ -88,10 +88,8 @@ export function models(mat) {
       pivot.position.z = -0.028;
       pivot.scale.z = 0.91;
     }
-    // Keep landing struts inside their paved square.
-    // The opposing base is a half-turn of the same layout.
-    const dir =
-      k === 'hq' ? u.team * Math.PI : k === 'factory' ? (u.team ? -0.45 : 0.4) : Math.PI / 2 - u.face;
+    // Facing comes from the physical exit chosen at groundbreaking.
+    const dir = Math.PI / 2 - (u.face ?? Math.PI / 2);
     body.rotation.y = dir;
     return {
       source,

@@ -158,7 +158,7 @@ export function engine(bytes, options, { compactFog = false } = {}) {
   // The output region belongs to the next WASM call. Copy it only when a
   // spectator keeps a compressed frame beyond this turn of the simulation.
   const shotStride = 12,
-    stride = 52,
+    stride = 56,
     flags = freeForAll ? 14 : 11,
     header = flags + 1 + teams.length * 2;
   function packet() {
@@ -227,6 +227,10 @@ export function engine(bytes, options, { compactFog = false } = {}) {
         construction,
         growing,
         concentrate,
+        incubation,
+        right,
+        blocked,
+        saved,
       ] = a.subarray(i, i + stride);
       units.push({
         id,
@@ -271,6 +275,19 @@ export function engine(bytes, options, { compactFog = false } = {}) {
         }),
         build,
         left,
+        ...(kinds[k] === 'factory' &&
+          sides[team] === 'shell' && {
+            brood: {
+              right: !!right,
+              work: Math.floor(incubation / 2),
+              progress: q2 ? Math.floor(incubation / 2) / catalog.shell[kinds[q2]].time : 0,
+            },
+          }),
+        ...(q1 && {
+          blocked: !!blocked,
+          progress: blocked ? 1 : 1 - left / catalog[sides[team]][kinds[q1]].time,
+        }),
+        ...(saved && { saved: true }),
         cargo,
         work,
         down,
@@ -413,9 +430,27 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     // allocate a permanent identifier in a later decision snapshot.
     let preview = firstTrack + books[team].size;
     const enemies = sightings(team, units, fog).map(
-      ({ id, kind, faction, x, y, hp, max, down, siege, station, vacant, build, team: owner }) => ({
+      ({
+        id,
+        kind,
+        faction,
+        x,
+        y,
+        hp,
+        max,
+        down,
+        siege,
+        station,
+        vacant,
+        build,
+        face,
+        resin,
+        team: owner,
+      }) => ({
         ...(freeForAll && { team: owner }),
         ...(setup && build && { constructing: true }),
+        ...(setup && resin > 0 && { coated: true }),
+        ...(setup && (kind === 'hq' || kind === 'factory') && { face }),
         id: setup ? (books[team].get(id) ?? preview++) : id,
         kind,
         faction,
@@ -547,7 +582,17 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     let i = 0;
     for (let j = 0; j < n; j++, i += 7) {
       const [tag, team, k, id, x, y, amount] = packet.subarray(i, i + 7);
-      events.push({ type: changes[tag], team, faction: sides[team], kind: kinds[k], id, x, y, amount });
+      const type = changes[tag];
+      events.push({
+        type,
+        team,
+        faction: sides[team],
+        kind: kinds[k],
+        id,
+        x,
+        y,
+        ...(type === 'trained' ? { producer: amount, amount: 0 } : { amount }),
+      });
     }
     for (let j = 0; j < jobs; j++, i += 3) {
       lines.set(packet[i], { duration: packet[i + 1], blocked: !!packet[i + 2] });

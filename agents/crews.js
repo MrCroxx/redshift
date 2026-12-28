@@ -1,9 +1,12 @@
-import { dist, range, radius, bearing, step, combat } from './field.js';
+import { dist, range, radius, bearing, step, combat, runway } from './field.js';
+
+import { near } from './foundations.js';
 
 // Inputs are annotated copies of the decision snapshot. Mark a shell as
 // reserved before the line commander hands out attacks and retreats.
 export function crews(view, board, home, raiders, send) {
   const { own, enemies, tick } = view;
+  const obstructs = (p, r) => own.some((g) => runway(g, p, r));
   const beds = own.filter((u) => u.kind === 'reef' && !u.build);
   const pilots = own.filter((u) => u.kind === 'pilot');
   const open = own.filter((u) => u.vacant);
@@ -68,6 +71,7 @@ export function crews(view, board, home, raiders, send) {
   if (cap >= 55) return;
   const candidates = own.filter(
     (u) =>
+      !u.yielding &&
       combat(u) &&
       u.crewHP &&
       !u.boarded &&
@@ -80,7 +84,7 @@ export function crews(view, board, home, raiders, send) {
   );
   candidates.sort((a, b) => b.max - b.hp - (a.max - a.hp));
   for (const u of candidates) {
-    if (supported(u)) {
+    if (supported(u) && !obstructs(u, radius(u))) {
       u.service = true;
       send(u, 'leave', { intent: 'reline' });
       return;
@@ -91,12 +95,13 @@ export function crews(view, board, home, raiders, send) {
     const bed = beds.slice().sort((a, b) => dist(u, a) - dist(u, b))[0];
     if (!bed || dist(u, bed) > Math.min(38, 15 * u.stats.speed) || u.hp > u.max * 0.66 || tick < 80)
       continue;
-    const p = [0, 0.65, -0.65, 1.3, -1.3, 2.3, -2.3]
+    const p = [0, 0.65, -0.65, 1.3, -1.3, 2.3, -2.3, Math.PI]
       .map((a) => step(bed, bearing(bed, u) + a, 3.15))
       .find(
         (q) =>
           board.clear(q, q, radius(u)) &&
           board.clear(bed, q, 0) &&
+          !obstructs(q, radius(u)) &&
           !engaged(q, 3.2) &&
           !own.some((v) => v !== u && dist(v, q) < radius(u) + (radius(v) || 0.62)),
       );
@@ -106,4 +111,46 @@ export function crews(view, board, home, raiders, send) {
     u.service = true;
     return;
   }
+}
+
+// A shield has to face the fire to work. Let it take the near shoulder
+// of a resin gun, keeping the faster shells within one rush of support.
+// A real raid or an alarm can detach units from this formation.
+export function shellColumn(plan, force, target, threat) {
+  if (!plan.launch || plan.urgent) return;
+  const line = force.filter((u) => !plan.screens.has(u.id) && !u.silent && !u.deploy && !u.siege);
+  const gun =
+    near(
+      target,
+      line.filter((u) => u.kind === 'tank' || u.kind === 'spitter'),
+    ) ||
+    near(
+      target,
+      line.filter((u) => u.kind === 'bulwark'),
+    );
+  if (!gun) return;
+  const enemy = near(gun, threat);
+  const goal = enemy && dist(gun, enemy) < 13 ? enemy : target;
+  const heading = bearing(gun, goal);
+  const orders = new Map();
+  for (const u of line) {
+    if (
+      u === gun ||
+      !['guard', 'skitter', 'warden', 'bulwark'].includes(u.kind) ||
+      (plan.firstScout === u && (plan.raid || plan.clue)) ||
+      dist(gun, u) > 18
+    )
+      continue;
+    const shield = u.kind === 'bulwark',
+      flanker = u.kind === 'skitter';
+    const side = (u.y - gun.y) * Math.cos(heading) - (u.x - gun.x) * Math.sin(heading);
+    const lane = (Math.sign(side) || 1) * (shield ? 0.12 : flanker ? 0.79 : 0.66);
+    if (enemy && dist(enemy, gun) < 7.3) {
+      if (flanker || shield) orders.set(u.id, enemy);
+    } else if (dist(goal, gun) > 7.3) {
+      const spread = shield ? 3.26 : flanker ? 4.86 : 2.46;
+      orders.set(u.id, step(gun, heading + lane, spread));
+    }
+  }
+  return orders;
 }

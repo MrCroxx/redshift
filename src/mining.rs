@@ -235,7 +235,18 @@ impl Game {
                         }
                     }
                 }
-                bays.sort_by(|&a, &b| dist(a, u.p).total_cmp(&dist(b, u.p)));
+                // A truck may still deliver if the launch side is the only
+                // accessible wall. Prefer an open cargo bay off the ramp.
+                let score = |q: P| {
+                    let ramp = self.units.iter().any(|v| {
+                        v.team == u.team
+                            && v.kind == HQ
+                            && !v.queue.is_empty()
+                            && v.crosses_gate(q, radius(TRUCK))
+                    });
+                    dist(q, u.p) + if ramp { 4.0 } else { 0. }
+                };
+                bays.sort_by(|&a, &b| score(a).total_cmp(&score(b)));
                 let bay = bays.into_iter().find(|&q| {
                     self.map.traversable(u.p, q, radius(TRUCK))
                         || self.map.route(u.p, q, radius(TRUCK)).first() == Some(&q)

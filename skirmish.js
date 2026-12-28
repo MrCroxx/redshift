@@ -1,3 +1,5 @@
+import { HZ } from './engine.js';
+
 // The observer may bookmark a meeting only if all three teams actually
 // fired into the same area. Kills, map centre and spawn order are irrelevant.
 export function skirmishes() {
@@ -80,6 +82,77 @@ export function siteReplay() {
         clips[key] = { ...pending, end: frame.tick };
       }
     }
+  }
+  return { advance, clips };
+}
+
+// Only the replay director receives these receipts. A paid order can still
+// be cancelled or block indefinitely, so never predict a future release.
+export const lineChapters = { human: 'dispatch', shell: 'brood', array: 'linkup' };
+export function productionReplay() {
+  const clips = {},
+    pairs = new Map(),
+    uplinks = new Map();
+  function advance(previous, frame, events) {
+    const { tick, units } = frame;
+    if (!clips.linkup) {
+      for (const v of units) {
+        if (v.kind !== 'truck' || !v.link || v.sources[0] !== v.link) continue;
+        const f = units.find((u) => u.id === v.link && u.kind === 'factory' && u.team === v.team);
+        if (!f?.left || f.blocked) continue;
+        const old = previous.units.find((u) => u.id === f.id);
+        if (!old || old.left - f.left <= 1) continue;
+        // Follow one actual worker for the entire approach. Two simultaneous
+        // sockets must not keep resetting one another's timer.
+        let run = uplinks.get(v.id);
+        if (!run || run.clip.id !== f.id || tick - run.last > 3) {
+          const clip = { ...gate(f, tick), worker: v.id, dx: v.x - f.x, dy: v.y - f.y };
+          run = { clip, last: tick };
+          uplinks.set(v.id, run);
+        }
+        run.last = tick;
+        if (tick - run.clip.tick >= 12) {
+          clips.linkup = { ...run.clip, end: tick + 15 };
+          break;
+        }
+      }
+    }
+    // A cancelled second egg cannot earn a chapter if an unrelated
+    // replacement of the same type later comes out of that mouth.
+    for (const [id, pair] of pairs) {
+      const f = units.find((u) => u.id === id);
+      if (!f || tick - pair.tick > 12 * HZ) pairs.delete(id);
+      else if (f.brood?.right !== pair.right) {
+        const prev = previous.units.find((u) => u.id === id);
+        if (f.queue[0] !== pair.second || f.left > prev.left) pairs.delete(id);
+      }
+    }
+    for (const e of events) {
+      if (e.type !== 'trained' || e.kind === 'truck') continue;
+      const f = previous.units.find((v) => v.id === e.producer && v.kind === 'factory');
+      if (!f || !units.some((v) => v.id === f.id)) continue;
+      if (f.faction === 'human' && ['tank', 'flak', 'breaker'].includes(e.kind)) {
+        if (!clips.dispatch || (e.kind === 'tank' && clips.dispatch.kind !== 'tank'))
+          clips.dispatch = { ...gate(f, tick), kind: e.kind, unit: e.id, end: tick + 19 };
+      }
+      if (!f.brood || clips.brood) continue;
+      const prior = pairs.get(f.id);
+      if (prior && f.brood.right !== prior.right && e.kind === prior.second)
+        clips.brood = { ...prior, other: e.id, end: tick };
+      pairs.delete(f.id);
+      if (f.brood.work > 0 && f.queue[1])
+        pairs.set(f.id, {
+          ...gate(f, tick),
+          unit: e.id,
+          kind: e.kind,
+          second: f.queue[1],
+          right: f.brood.right,
+          work: f.brood.work,
+        });
+    }
+  }
+  function gate(f, tick) {
+    return { tick, id: f.id, team: f.team, x: f.x, y: f.y, dx: Math.cos(f.face), dy: Math.sin(f.face) };
   }
   return { advance, clips };
 }

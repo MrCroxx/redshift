@@ -26,6 +26,7 @@ pub struct Event {
     pub kind: usize,
     pub id: u32,
     pub pos: P,
+    // Materials, project number or (for Trained) the producer id.
     pub amount: i32,
 }
 
@@ -39,28 +40,6 @@ impl Event {
             pos: u.p,
             amount,
         }
-    }
-}
-
-// The first shell in a run and a subsequent prepaid shell can have different
-// work budgets. At a blocked exit the final tick is retried until a bay opens.
-#[derive(Clone, Default)]
-pub(super) struct Job {
-    pub duration: u32,
-    pub blocked: bool,
-}
-
-impl Entity {
-    pub fn production(&self) -> (u32, bool) {
-        (self.job.duration, self.job.blocked)
-    }
-
-    pub(super) fn start_job(&mut self, ticks: u32) {
-        self.left = ticks;
-        self.job = Job {
-            duration: ticks,
-            blocked: false,
-        };
     }
 }
 
@@ -90,9 +69,10 @@ mod tests {
         game.step();
         assert_eq!(game.events[0].change, Change::Trained);
         assert_eq!(game.events[0].kind, GUARD);
+        assert_eq!(game.events[0].amount as u32, id);
         assert_eq!(
             game.units[0].production(),
-            ((TIME[TANK] * 3).div_ceil(4), false)
+            (TIME[TANK] - TIME[GUARD] / 2, false)
         );
         assert_eq!(game.order(0, id, 11, HOME, 0), 0);
         assert_eq!(game.units[0].production(), (0, false));

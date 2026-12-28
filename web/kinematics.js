@@ -117,6 +117,44 @@ function level(change, time) {
   return mix(change.start, change.target, ease((time - change.time) / change.length));
 }
 
+// A partly grown shell stays in its own chamber during a queue
+// shift. Return from a release or cancellation over several frames.
+function fabrication(last, u) {
+  const main = u.queue?.length && !u.build && !u.constructing ? (u.progress ?? 0) : 0;
+  const other = u.brood?.progress ?? 0;
+  const left = u.brood?.right ? other : main;
+  const right = u.brood?.right ? main : other;
+  const press = ease(main / 0.74) * (1 - ease((main - 0.76) / 0.24));
+  const power = u.blocked ? 0 : ease(main / 0.095) * (1 - ease((main - 0.87) / 0.13));
+  function stroke(value, prior) {
+    const start = prior?.end ?? value;
+    return { start, end: start + clamp(value - start, -0.157, 0.113) };
+  }
+  // Keep the hoist on a continuous rotation. A cancelled job may
+  // jump back to zero from any angle. Limit its return stroke and
+  // unwrap a normal rollover through the nearest whole turn.
+  const start = last?.turn.end ?? main;
+  const delta = main - start - Math.round(main - start);
+  const turn = { start, end: start + clamp(delta, -0.056, 0.056) };
+  return {
+    turn,
+    advance: stroke(press, last?.advance),
+    power: stroke(power, last?.power),
+    ...(u.brood && { left: stroke(left, last?.left), right: stroke(right, last?.right) }),
+  };
+}
+function sampleLine(m, ratio) {
+  if (!m.line) return;
+  const { turn, advance, power, left, right } = m.line;
+  const sample = (v) => mix(v.start, v.end, ratio);
+  return {
+    fraction: sample(turn),
+    advance: sample(advance),
+    power: sample(power),
+    ...(left && { chambers: [sample(left), sample(right)] }),
+  };
+}
+
 // Each actor owns only the current interval and six ticks of impact impulses.
 // No mesh transforms are integrated in render time, so changing detail levels,
 // pausing or rendering several ticks in one frame cannot reset a servo.
@@ -207,7 +245,8 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
     prior,
     u,
     tick,
-    firstSeen: last?.firstSeen ?? time,
+    hatch: last?.hatch,
+    line: large(u) ? fabrication(last?.line, u) : undefined,
     online: prior.build && !u.build ? time + 1 / HZ : last?.online,
     shipment: truck ? transition(last?.shipment, +(u.order === 'build' && !u.site), time, 0.58) : null,
     heading,
@@ -291,6 +330,7 @@ export function sampleMotion(m, ratio, tail = 0) {
     down,
     empty: m.empty ? level(m.empty, time) : 0,
     outage,
+    line: sampleLine(m, ratio),
     failure: m.failure,
     struck,
     fired,

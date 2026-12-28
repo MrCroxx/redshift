@@ -15,6 +15,13 @@
 | 能否生产 | `production.by` 给出执行单位，`production.op` 给出指令，`production.requires` 是前置建筑。`price`、`rare`、`time` 分别是材料、精材和工期 |
 | 能下什么命令 | `commands` 列出支持的动作。实际可用性取决于形态、施工进度、冷却、资源和视野。拒绝原因见下一轮 `feedback` |
 
+## 队列与出口
+
+- 己方基地和车间的 `face` 是固定出口方向，以弧度表示。方向向量为 `(cos(face), sin(face))`。首包名册的 `exit.offsets` 沿垂直方向 `(sin(face), -cos(face))` 给出门的位置。保持门前畅通，出口被堵时先移走友军或清除封锁。
+- 观察 `queue`、`left`、`progress` 和 `blocked` 可区分生产中、已完成但堵门及已交付。用 `own` 中新增的单位确认出厂。敌方的队列和生产进度不公开。
+- 人类的 `recovery` 给出可抢修车辆的代价、距离与恢复比例。寄居种的 `incubation` 给出第二腔的速率和上限，实况 `brood.right` 表示当前出壳口，`brood.work` 和 `brood.progress` 是下一单已完成的步数和比例。阵列制造台的 `couplers` 给出停靠规则。采集节点的 `link` 是申请目标，`sources[0]` 与其相同才代表已接入。
+- `coating` 说明黏液能让地面机动单位减速，并暂停其为队友提供的测距方位。被命中的观察点仍有目视。不要把黏液当作致盲效果。
+
 ## 只比较已知兵力
 
 每轮 `strength.own` 提供己方统计。`strength.visible` 只列出本轮有目视目标的敌方队伍，按 `team` 区分。双方都分机动火力 `army` 和固定防御 `defence`。每组给出可战数量 `units`、剩余耐久合计 `hp`、对装甲 2 地面目标的参考秒伤 `groundDps` 和对无甲空中目标的参考秒伤 `airDps`。

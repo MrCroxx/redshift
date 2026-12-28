@@ -28,7 +28,7 @@ const abilities = {
     spitter: '破片扩散 · 对地群攻 · 离壳',
     snare: '地振监听 · 滞液减速',
     hq: '矿料回收 · 孵育 · 喷射防御',
-    factory: '连续成壳 · 接续加速',
+    factory: '双腔预育 · 交替出壳',
     turret: '固定喷射 · 对空防御',
     guard: '硬棘喷射 · 静默 · 离壳',
     tank: '黏液减速 · 展开抛射 · 离壳',
@@ -131,7 +131,7 @@ export function unitInfo(game, side, u) {
       description: catalogText[f][k][1],
       stats,
       status: statusOf({ down: u.down, vacant: u.vacant, siege: u.siege, station: u.station }),
-      live: '仅目视 · 指令、冷却和生产未知',
+      live: (u.coated ? '黏液减速 · ' : '') + '仅目视 · 指令、冷却和生产未知',
       detail: '公开参数　' + more.join('　'),
       reach: 0,
     };
@@ -141,6 +141,8 @@ export function unitInfo(game, side, u) {
   const lines = [];
   if (u.resin) {
     lines.push('黏液减速 ' + seconds(u.resin));
+    if (f === 'array' && ['guard', 'needle', 'fan', 'truck'].includes(k))
+      lines.push('测距中断 · 仍可目视');
     alarm = true;
   }
   if (job) {
@@ -153,10 +155,19 @@ export function unitInfo(game, side, u) {
     lines.push(jobLabels[job.type] + name + ' ' + percent(job.progress) + ' · ' + etaText(job));
     if (u.build)
       more.push(u.growing ? '自行生长' : u.builder ? '施工单位 #' + u.builder : '等待工兵接手');
-    if (job.waiting.length)
-      more.push('待产 ' + job.waiting.map((kind) => unitName({ kind, faction: f })).join('、'));
+    if (u.brood && job.waiting.length)
+      lines.push(
+        (u.brood.right ? '左腔' : '右腔') +
+          '预育 · ' +
+          unitName({ kind: job.waiting[0], faction: f }) +
+          ' ' +
+          percent(u.brood.progress),
+      );
+    const waiting = job.waiting.slice(u.brood ? 1 : 0);
+    if (waiting.length)
+      more.push('待产 ' + waiting.map((kind) => unitName({ kind, faction: f })).join('、'));
     if (job.helpers) more.push(job.helpers + ' 台接入加速');
-    if (job.reduced) more.push('连续成壳加速');
+    if (job.reduced) more.push('已接续预育进度');
     progress = job.progress;
   }
   if (k === 'truck' && u.order === 'build' && u.site) {
@@ -166,6 +177,8 @@ export function unitInfo(game, side, u) {
         (target.builder === u.id ? '施工中' : '前往接手') + ' · ' + unitName(target) + ' #' + target.id,
       );
   }
+  if (!side.hidden && f === 'human' && ['tank', 'breaker', 'flak'].includes(k) && !u.down)
+    more.push(u.saved ? '已抢修过 · 再次失能将报废' : '首次失能可抢修 · 恢复 60% 耐久');
   if (u.down) {
     lines.push('失能 · 等待抢修');
     alarm = true;

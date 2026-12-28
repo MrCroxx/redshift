@@ -122,7 +122,15 @@ function jobRow(j) {
     type === 'research' ? projectName(u.project, u.faction) : unitName({ kind, faction: u.faction });
   const source = type === 'train' ? unitName(u) : jobLabels[type];
   const title = `${source} #${u.id} · ${jobLabels[type]}${label}　点击定位`;
-  const boost = helpers ? '接入 ×' + helpers : reduced ? '连造' : '';
+  const boost = helpers
+    ? '接入 ×' + helpers
+    : u.brood
+      ? u.brood.right
+        ? '右腔'
+        : '左腔'
+      : reduced
+        ? '接续'
+        : '';
   return `<button class="job" data-unit="${u.id}" title="${title}">
     ${portrait(u, kind)}
     <span class="job-main">
@@ -130,7 +138,7 @@ function jobRow(j) {
       ${fill(0)}
       <small class="row"><span>${source} #${u.id}</span><em>${boost}</em></small>
     </span>
-    ${waiting.length ? `<span class="waiting">待产${waiting.map((k) => `<span title="${unitName({ kind: k, faction: u.faction })}">${portrait(u, k)}</span>`).join('')}</span>` : ''}
+    ${waiting.length ? `<span class="waiting">${u.brood ? '<em class="incubating"></em>' : '待产'}${waiting.map((k) => `<span title="${unitName({ kind: k, faction: u.faction })}">${portrait(u, k)}</span>`).join('')}</span>` : ''}
   </button>`;
 }
 
@@ -236,6 +244,8 @@ function renderRail(el, side, tab, rule) {
       const job = side.jobs[i];
       row.querySelector('.meter i').style.width = percent(job.progress);
       updateText(row.querySelector('.eta'), etaText(job));
+      const egg = row.querySelector('.incubating');
+      if (egg) updateText(egg, '预育 ' + percent(job.u.brood.progress));
     });
   } else if (tab === 'economy') {
     put(el, economy(side));

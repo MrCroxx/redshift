@@ -211,7 +211,11 @@ export function upgraded(stats, kind, faction, tech = []) {
     ).toFixed(3),
     pen: stats.pen + pierce,
     ...(kind === 'bulwark' && { shield: special ? 6 : 4 }),
-    ...(faction === 'shell' && kind === 'tank' && { resin: special ? 30 : 25 }),
+    ...(faction === 'shell' &&
+      kind === 'tank' && {
+        resin: special ? 30 : 25,
+        ...(stats.coating && { coating: { ...stats.coating, ticks: special ? 30 : 25 } }),
+      }),
     ...(faction === 'array' && ['tank', 'lance', 'lens'].includes(kind) && { fix: special ? 3.6 : 3 }),
   };
 }

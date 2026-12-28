@@ -8,6 +8,12 @@
 
 每方从一座基地、三个采集单位、215 材料和 30 精材起步。采集单位需要到场施工，截击施工队能延缓对方投产。基地可以多造，资源可以分区采运。三族各有一种实验建筑，单项研究用时 45 至 70 秒。
 
+| 阵营 | 出兵与战场取舍 | 回放片段 |
+| --- | --- | --- |
+| 人类 | 装甲沿车间坡道驶出。重车瘫痪后，可以停一条矿线去救车，也能留下回收车捡残骸。 | 装甲出厂、战地抢修 |
+| 寄居种 | 两个壳腔交替出兵。早付下一单可以同时育壳，受伤的乘员也能转移。 | 双腔出壳、离壳接管 |
+| 阵列 | 运矿节点可停靠制造台加速生产，也可在前线展开。把两个观察点分开，远程武器就有机会获得额外射程。 | 节点接入、交叉观测 |
+
 顶栏优先显示阵营、可战兵力和材料，宽屏补充采集、战损及精材。点阵营名可轮巡基地与车间，点击兵力或采集数查看明细。开局收起统计与事件流。桌面自动跟拍时，闲置约 4 秒会淡出操作栏，移动指针或使用键盘即可恢复。
 
 | 操作 | 用途 |
@@ -25,21 +31,23 @@
 
 **血条**　按 V 在自动、全显、隐藏间循环。自动模式突出受伤、失能、空壳、施工和选中目标。浅色段显示刚损失的耐久，金色细线为施工进度，绿点表示黏液减速。H 切换纯净画面，空格暂停。
 
-回放可拖动到任意时刻，实时观战可回看已经播放的部分。统计和曲线只展示到当前时刻。产线预计时间按当前接入节点数计算，寄居种的连造减时只对已预付的接续订单生效。出口堵住时会显示「等待出厂」。
+回放可拖动到任意时刻，实时观战可回看已经播放的部分。统计和曲线只展示到当前时刻。产线预计时间按当前接入节点数计算，寄居种的第二腔只在下一单已付款时积累进度。出口堵住时会显示「等待出厂」。
 
 ## 三方混战
 
 ```sh
 npm run ffa
-FACTIONS=shell,array,human REPLAY_CUE=decision node arena.mjs --ffa vanguard foundry parallax
-FACTIONS=shell,array,human REPLAY_CUE=construction node arena.mjs --ffa vanguard foundry parallax
+FACTIONS=array,shell,human REPLAY_CUE=dispatch node arena.mjs --ffa foundry parallax vanguard
+FACTIONS=array,shell,human REPLAY_CUE=decision node arena.mjs --ffa foundry parallax vanguard
+FACTIONS=shell,array,human REPLAY_CUE=rebuild node arena.mjs --ffa vanguard parallax vanguard
 ```
 
 每次对局输出一份 `Redshift-Caldera-时间戳.html`。默认由 Foundry、Vanguard 和 Parallax 分别指挥人类、寄居种和阵列。`--ffa` 在三峰环谷使用三个不同种族，可以按队伍编号传入最多三个进程命令。
 
-- 「出兵判断」会暂停并切换到下令方，打开该方的「编成」。上述第二条命令可直接查看。
-- 「人类装配」「寄居种育壳」「阵列架设」跟拍从工人驶近、停稳接驳到建筑投产的过程。第三条命令从人类工地开场。拖动时间轴可逐帧查看，图鉴中的施工滑杆也使用同一模型。
-- 「开分矿」跟随第一座分基地施工。「基地重建」只在一方进入重建倒计时，随后成功建成基地时出现。
+- 第二条命令从「装甲出厂」切入。用「片段」切到「双腔出壳」「节点接入」，再看这三支部队的抢修、换壳和交叉观测。
+- 第三条命令停在「出兵判断」，切换到下令方，打开该方的「编成」。
+- 「人类装配」「寄居种育壳」「阵列架设」跟拍工人驶近、停稳接驳到建筑投产。拖动时间轴可逐帧查看，图鉴中的施工滑杆也使用同一模型。
+- 「开分矿」跟随第一座分基地施工。「基地重建」只在一方进入重建倒计时、随后成功建成基地时出现。第四条命令可复现一次重建。
 - 「三方交火」要求 3 秒内三支军队在同一区域实际开火，优先选三方都有持续火力的片段。
 - 在底部打开「片段」，或在文件地址后加 `#expansion`、`#rebuild`、`#crossfire`。回放从事件前切入。按 Esc 或点「自动镜头」结束特写。
 
@@ -83,12 +91,12 @@ npm run series
 | 时间轴 / 左右键 | 拖动后暂停。左右键每次移动 0.1 秒，按住 Shift 时每次移动 1 秒。可在特写内逐步查看。 |
 | 播放速度 | 在 0.25×、0.5×、1×、2×、4× 间循环切换。 |
 
-用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `opening`、`construction`、`growth`、`unfold`、`decision`、`expansion`、`rebuild`、`crossfire`、`combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例沿用[经典测试对手](tests/fixtures/delayed.mjs)。
+用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `opening`、`construction`、`growth`、`unfold`、`dispatch`、`brood`、`linkup`、`decision`、`expansion`、`rebuild`、`crossfire`、`combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例使用[矿区侦察对手](tests/fixtures/ore-scout.mjs)。
 
 ```sh
 REPLAY_CUE=tactics REPLAY=Redshift-Tactics.html node arena.mjs --share
 REPLAY_CUE=mining REPLAY=Redshift-Mining.html node arena.mjs --share
-FACTIONS=classic REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --share '["node","agents/baseline.mjs","foundry"]' '["node","tests/fixtures/delayed.mjs"]'
+FACTIONS=classic REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --share '["node","agents/baseline.mjs","foundry"]' '["node","tests/fixtures/ore-scout.mjs"]'
 ```
 
 ## 3D 资产
@@ -107,7 +115,7 @@ FACTIONS=classic REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --
 
 全知视角按真实来弹方向计算冲击。最近三处弹痕随被击中的零件移动。直射车失能后会向受损侧下沉，钳臂松脱，装甲盖翘起。工程车到位后展开双节机械臂，沿装甲表面焊接，修复完成才恢复供电。彻底击毁后，钳臂、护盖和炮塔分别翻滚，按[碎片外形和地面高度](web/fragment.js)计算落点。弹道、烟尘和残骸按回放时间消散。切换阵营时按对应情报重建画面，隐藏弹道和击毁特效，只保留己方车辙和移动扬尘。全知视角会在比赛时钟停止后播完最后的倒塌动作。
 
-修改 [模型或材质生成代码](art/source) 后执行 `npm run assets` 重新烘焙并校验 GLB，再执行 `npm run build` 更新比赛和两个展台的独立 HTML。浏览器从生成代码和每顶点一个字节的 .ao 文件组装模型，可以离线打开。直接编辑 GLB 不会回写生成代码。
+修改 [模型或材质生成代码](art/source) 后执行 `npm run assets` 重新烘焙并校验 GLB，再执行 `npm run build` 更新比赛和两个展台的独立 HTML。浏览器从生成代码与离线烘焙的顶点遮蔽数据组装模型。基础模型每顶点一个字节，三族扩展模型每顶点四位，近远景分别烘焙。执行 `npm run portraits` 后再构建可同步刷新图鉴和观战头像。直接编辑 GLB 不会回写生成代码。
 
 ## 让自己的 Agent 参赛
 
@@ -165,7 +173,7 @@ Foundry、Vanguard 和 Parallax 使用确定性的规则策略。每场比赛、
 | silent / normal | id | guard、tank、listener、augur、lance、skitter 静默慢行或恢复正常 |
 | scan / mimic | id | 侦察机扫描、模拟重车，共用 12 秒冷却。巡弋车 outrider、展开的 fan 和固定 prism 也能扫描，冷却分别为 15、11、9 秒 |
 | move / push | id, x, y | 移动或沿途交战 |
-| focus / repair | id, target | 集火可见敌人或派工程车抢修失能直射车 |
+| focus / repair | id, target | 集火可见敌人或派工程车抢修失能的直射车、近防车或攻坚车 |
 | stop / deploy | id | 停止、切换人类或寄居种 tank 架设状态。阵列的 fan 和空载 truck 可展开 / 收拢 |
 | mine | id，可选 x 和 y | 恢复自动采矿，或指定一个矿点。已装车的矿石先送回基地。 |
 | train | id, kind | 基地训练 truck，寄居种还可训练 pilot。车间训练 guard、tank、drone 和本族专属作战或侦察单位。breaker、spitter、arc 要求己方已有完工的 lab |
@@ -176,12 +184,14 @@ Foundry、Vanguard 和 Parallax 使用确定性的规则策略。每场比赛、
 | research | id, tech | 在完工的 lab 启动 weapons、armour、mobility 或 specialty，每项一次 |
 | refit | id | 寄居种空载采集壳与护卫壳互换 |
 | leave / board | id，接管另需 target | 寄居种主动离壳，或让离壳员接管己方空壳 |
-| link | id, target | 阵列空载采集节点连接制造台 |
+| link | id, target | 阵列空载采集节点停靠制造台的侧面或背面供能 |
 | rally / cancel | id，集结另需 x, y | 设置车间集结点或取消最后一项生产 |
 
 每条 `contacts` 报告包含 `channel`（ground / sound / tremor / scan / emission）、`quality`（presence / size / class）、`band`（null、light / heavy 或 foot / vehicle / air / mixed）、估计区块中心 `x, y`、搜索半径 `radius` 和采样步 `at`。没有单位编号，不能当作 focus 的目标。己方状态新增 silent、pulse、mimic、recovery 和基础 sight，计时数值按模拟步计算。
 
 建筑按整格占地。地面部队在半格网格上用八邻域 A* 寻路，按车体半径检查整段路线。建筑增减或受阻后重新寻路。警戒兵、采矿车、直射车和侦察机的碰撞半径分别为 0.33、0.51、0.55、0.55 格。空地分层避让，出厂和接管要有足够空位。高地增加视野，侦察机可越岭，架设炮可以利用友军视野越障炮击并造成范围友伤。具体武器、伤害和弹道见[交战规则](docs/design/combat.md)。
+
+基地和车间打下地基时就确定出口朝向 `face`。把集结点放在门外并留出通道。堵住出口的单位会使生产者进入 `blocked` 状态，工厂内的在制品不占用战场位置，也不能被独立选中或开火。详见[队列与出口](docs/design/agent-observations.md#队列与出口)。
 
 ## 分散采矿
 

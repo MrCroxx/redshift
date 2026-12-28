@@ -1,5 +1,6 @@
+import { ease } from './kinematics.js';
 import { chapters } from './cast/chapters.js';
-import { siteChapters } from '../skirmish.js';
+import { siteChapters, lineChapters } from '../skirmish.js';
 import { guide } from './expedition/guide.js';
 import { framing, volleyDirector } from './director.js';
 import { fighter, mapNames, teamNames, names as factionNames } from '../roster.js';
@@ -327,7 +328,12 @@ $('#report-open').insertAdjacentHTML('afterbegin', icon('sheet'));
 function stage(events = false) {
   scene.present(
     perspective(now, intel),
-    { cues: tape.cues(pov), paths: tape.paths(pov), repairs: tape.repairs(pov) },
+    {
+      cues: tape.cues(pov),
+      paths: tape.paths(pov),
+      departures: tape.departures(pov),
+      repairs: tape.repairs(pov),
+    },
     width,
     events,
   );
@@ -504,6 +510,11 @@ function direct(dt) {
   } else if (wide) {
     dest = { x: (W - 1) / 2, y: (H - 1) / 2 };
     size = Math.max(W + 4, (H + 3) * aspect);
+  } else if (site && action.gate) {
+    const travel = ease((now.tick + acc - action.arrival + 6) / 21);
+    const offset = action.chapter === 'brood' ? 0.74 : 0.47 + travel * 0.65;
+    dest = { x: action.x + action.dx * offset, y: action.y + action.dy * offset };
+    size = Math.max(7.1, 4.71 * aspect) + (action.chapter === 'brood' ? 0.55 : travel * 0.83);
   } else if (site) {
     // An oblique view keeps the truck beside the moving machinery.
     // Open up for the approach, hold on the same socket after departure.
@@ -783,7 +794,13 @@ function endInspection() {
   $('#subject').textContent = '';
   $('#close').classList.toggle('on', close);
 }
-const landmarks = ['crossfire', 'expansion', 'rebuild', ...Object.values(siteChapters)];
+const landmarks = [
+  'crossfire',
+  'expansion',
+  'rebuild',
+  ...Object.values(siteChapters),
+  ...Object.values(lineChapters),
+];
 const syncChapters = chapters(log);
 function showBookmarks() {
   for (const k of highlights) {
@@ -869,10 +886,12 @@ function landmark(kind) {
   jump(Math.max(0, cue.tick - (industry ? 22 : 12)), false);
   const holdUntil = industry ? (cue.end ?? cue.tick + 150) + 9 : cue.tick + 52;
   action = { ...cue, tick: now.tick, holdUntil, chapter: kind };
-  if (Object.values(siteChapters).includes(kind)) {
+  const gate = kind === lineChapters.human || kind === lineChapters.shell;
+  if (gate || kind === lineChapters.array || Object.values(siteChapters).includes(kind)) {
+    action.gate = gate;
     const edge = Math.atan2(cue.dx, cue.dy);
     const facing = cue.team ? -0.45 : 0.4;
-    const view = edge + (Math.sin(facing - edge) > 0 ? 0.95 : -0.95) - Math.atan(0.305);
+    const view = edge + Math.sign(Math.sin(facing - edge)) * (gate ? 0.61 : 0.95) - Math.atan(0.305);
     action.angle = Math.atan2(Math.sin(view), Math.cos(view));
     action.arrival = cue.tick;
   }

@@ -209,7 +209,13 @@ export function expedition(start, style, origin, mid, belts) {
         2.4,
         dangers.filter((e) => e.age < 5 * hz && (e.siege || e.stats.range > 6)).length * 0.55,
       );
-    const ready = strength >= need && assembled >= need * 0.65 && (line || fit.length >= 5);
+    const columnReady =
+      faction !== 'shell' ||
+      style === 'vanguard' ||
+      fit.some((v) => (v.kind === 'tank' || v.kind === 'spitter') && dist(v, stage) < 9) ||
+      fit.length >= 5;
+    const ready =
+      columnReady && strength >= need && assembled >= need * 0.65 && (line || fit.length >= 5);
     const closing = tick > limit - 90 * hz;
     const recovering = launchedAt >= 0;
     // A clear opening justifies committing before the nominal muster.

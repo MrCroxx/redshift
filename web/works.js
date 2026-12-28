@@ -391,7 +391,7 @@ export function equipmentAt(u, r, angle, exhibit) {
   const apron = link && equipment(u, 'apron').body,
     sled = equipment(u, 'stock').body;
   const shell = u.faction === 'shell';
-  if (u.faction === 'array') kit.body.rotation.y = angle;
+  kit.body.rotation.y = angle;
   function update(p, worker, base) {
     const paid = stage(p, 0.014, 0.078);
     const drop = 1 - stage(p, 0.108, 0.185);
@@ -522,4 +522,40 @@ export function carry(a, amount) {
   if (base) kit.position.copy(base);
   else kit.position.set(0, 0.696, -0.355);
   kit.position.y -= (1 - amount) * (base ? 0.26 : 0.234);
+}
+
+// Side sockets use the same low receiver and short, rigid connector as
+// installation. The shuttle reciprocates inside the rails after latching.
+export function powerFeed(a) {
+  const u = a.motion.u,
+    plug = equipment(u, 'dock'),
+    bed = equipment(u, 'apron').body;
+  const tip = plug.body;
+  a.root.add(tip, bed);
+  function update(v, level, time, fraction) {
+    const x = v.x - u.x,
+      z = v.y - u.y;
+    const side = Math.abs(x) > Math.abs(z);
+    const wall = Math.max(Math.abs(x), Math.abs(z));
+    if (wall < 2.009 || wall > 2.151) return;
+    const sx = side ? Math.sign(x) : 0,
+      sz = side ? 0 : Math.sign(z);
+    const dx = x - sx * 0.65,
+      dz = z - sz * 0.65;
+    const latched = ease((v.still - 4 + fraction) / 3);
+    tip.visible = bed.visible = true;
+    tip.scale.z = 0.44 + 0.56 * latched;
+    tip.position.set(x, level, z);
+    tip.rotation.set(Math.atan2(level, 0.72), Math.atan2(-sx, -sz), 0, 'YXZ');
+    bed.position.set(dx * latched, 0, dz * latched);
+    bed.rotation.y = Math.atan2(-dx, -dz);
+    bed.scale.set(1, 0.9, Math.max(0.001, latched) * Math.hypot(dx, dz));
+    plug.plug.position.z = -0.034 + (a.motion.u.queue?.length ? 0.052 : 0) * Math.sin(time * 7);
+  }
+  return {
+    update,
+    hide() {
+      tip.visible = bed.visible = false;
+    },
+  };
 }

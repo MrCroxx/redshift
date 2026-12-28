@@ -100,11 +100,14 @@ __CAST_CSS__
             <button id="construction" hidden>人类装配</button>
             <button id="growth" hidden>寄居种育壳</button>
             <button id="unfold" hidden>阵列架设</button>
+            <button id="dispatch" hidden>装甲出厂</button>
+            <button id="brood" hidden>双腔出壳</button>
+            <button id="linkup" hidden>节点接入</button>
             <button id="expansion" hidden>开分矿</button>
             <button id="rebuild" hidden>基地重建</button>
             <button id="tactics" hidden>撤退与掩护</button>
             <button id="mining">采矿</button>
-            <button id="damage" hidden>直射车损毁</button>
+            <button id="damage" hidden>战车损毁</button>
             <button id="repair" hidden>战地抢修</button>
           </div>
         </div>

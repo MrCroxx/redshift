@@ -189,6 +189,38 @@ export function tactics(view, field, states, force, home, order) {
       }
     }
   }
+  // Mobile weapons keep their target while driving. Screen a fast
+  // close-range attacker with a short lateral step, keeping it inside
+  // the weapon arc and leaving a separate lane for the heavier chassis.
+  function kite() {
+    const rush = guns.filter((e) => range(e) < 2.2 && e.stats?.speed);
+    if (!rush.length) return;
+    for (const u of available) {
+      if (!u.stats?.mobileFire || mem(u).coverUntil > tick || mem(u).yieldUntil > tick) continue;
+      const threat = nearest(
+        u,
+        rush.filter((e) => field.inRange(u, e) && dist(e, u) < range(e) + e.stats.speed * 1.18),
+      );
+      if (!threat) continue;
+      const away = bearing(threat, u);
+      const pressure = exposure(u);
+      let best,
+        score = 0;
+      for (const a of [0, 0.58, -0.58, 1.07, -1.07])
+        for (const d of [2.36, 1.54]) {
+          const q = step(u, away + a, Math.min(d, u.stats.speed * 0.95));
+          if (field.lane(u, q)?.length !== 0 || !field.inRange(u, threat, q) || exposure(q) > pressure)
+            continue;
+          const separation = Math.min(...rush.map((e) => dist(q, e) - range(e)));
+          const value = separation + 0.34 * (dist(u, home) - dist(q, home)) - 0.08 * d;
+          if (value > score) {
+            best = q;
+            score = value;
+          }
+        }
+      if (best) move(u, best, 'kite');
+    }
+  }
   function artillery() {
     // Use a screened tank for indirect fire when its normal weapon cannot
     // reach. Release it when the spotter loses sight or enemies rush inside.
@@ -212,6 +244,17 @@ export function tactics(view, field, states, force, home, order) {
       if (!available.has(u) || m.coverUntil > tick || tick - m.packed < 80 || u.cd > 4) continue;
       if (m.loss || unsafe || close || reachable.get(u).some((e) => !e.down && range(e))) continue;
       if (emplaced.some((v) => dist(u, v) < 7)) continue;
+      // The gun is immobile throughout setup. Keep direct fire if a
+      // visible charger can reach it before the first indirect shot.
+      if (
+        guns.some(
+          (e) =>
+            range(e) < 2.2 &&
+            dist(u, e) <= range(e) + (e.stats?.speed * (u.stats?.siegeWeapon?.setup ?? 35)) / 10 &&
+            field.clear(e, u, radius(e)),
+        )
+      )
+        continue;
       const siege = targets.some(
         (e) =>
           gap(u, e) >= 3.5 &&
@@ -320,6 +363,13 @@ export function tactics(view, field, states, force, home, order) {
           (remaining <= 0 ? -30 : remaining <= expectedHit(u, e) ? 8 : 5 * (1 - remaining / e.max)) -
           gap(u, e) * 0.45 +
           (m.focus === e.id ? 0.5 : 0) +
+          (u.stats?.coating && !e.coated && e.stats?.speed
+            ? e.stats.sensors.bearing
+              ? 6
+              : e.stats.mobileFire || e.stats.speed > 3
+                ? 3.2
+                : 0
+            : 0) +
           (u.stats?.vsBuilding && !radius(e) && e.kind !== 'drone' ? 6 : 0) +
           (u.stats?.bonusTargets?.includes(e.kind) ? 7 : 0) +
           (u.stats?.secondary &&
@@ -343,6 +393,7 @@ export function tactics(view, field, states, force, home, order) {
   // Each phase reserves the units it has ordered. Route decisions cannot
   // cancel a retreat or a safe shot made earlier in the same decision.
   withdraw();
+  kite();
   artillery();
   clearTraffic();
   focusFire();

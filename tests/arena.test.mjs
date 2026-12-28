@@ -220,7 +220,7 @@ test('a real rescue is bookmarked only on recovery and the opposing observer nev
       join(dir, 'rescue.html'),
       '--share',
       agent('agents/baseline.mjs', 'foundry'),
-      agent('tests/fixtures/delayed.mjs'),
+      agent('tests/fixtures/ore-scout.mjs'),
     );
     assert.match(output, /rescue-\d{8}-\d{6}-\d{3}\.html$/);
     const log = JSON.parse(readFileSync(output, 'utf8').match(/id="record">([^<]+)/)[1]);

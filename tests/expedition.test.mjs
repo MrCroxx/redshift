@@ -31,6 +31,7 @@ test('the field planner respects sight lines and cannot turn a drone or a hostil
   assert.equal(board(a, b).inRange(gun, enemy), false);
   assert.equal(board(a, relay, { ...b, still: 9 }).inRange(gun, enemy), false);
   assert.equal(board(a, relay, { ...b, silent: true }).inRange(gun, enemy), false);
+  assert.equal(board(a, relay, { ...b, resin: 1 }).inRange(gun, enemy), false);
   const net = board(a, relay, b);
   assert.deepEqual(net.bearingPair(gun, enemy), [a, b]);
   assert.equal(net.inRange(gun, enemy), true);

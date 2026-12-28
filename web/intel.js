@@ -78,7 +78,7 @@ export function perspective(frame, view) {
       ...enemies.map((u) => ({
         ...u,
         team: u.team ?? 1 - team,
-        face: team ? 0 : Math.PI,
+        face: u.face ?? (team ? 0 : Math.PI),
         aim: team ? 0 : Math.PI,
       })),
     ],

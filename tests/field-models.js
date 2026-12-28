@@ -70,9 +70,26 @@ function bounds(a, u, label) {
   }
 }
 function fire(a, u, stats, label) {
-  for (let salvo = 0; salvo < 16; salvo++) {
-    const angle = salvo * 0.887,
-      d = stats.range * 0.85;
+  // Include the four exact roof diagonals. A long shot clears the
+  // lander's lights even when the same barrel clips them in a melee.
+  const rounds = radius[u.kind] ? 16 : 80;
+  const downhill = (x, y) => -0.44 * Math.min(1, Math.hypot(x, y) / 1.25);
+  for (let salvo = 0; salvo < rounds; salvo++) {
+    const close = salvo >= 16,
+      height = close ? downhill : slope;
+    const angle = close ? ((salvo - 16) * Math.PI) / 32 : salvo * 0.887;
+    const kind = close
+      ? salvo % 3
+        ? 'pilot'
+        : 'bulwark'
+      : stats.air && salvo % 3 === 0
+        ? 'drone'
+        : 'tank';
+    const d = close
+      ? (large(u) ? 1.5 : 0.5) / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))) +
+        radius[kind] +
+        0.01
+      : stats.range * 0.85;
     const event = {
       tick: (salvo + 1) * 9,
       x: 0,
@@ -82,7 +99,7 @@ function fire(a, u, stats, label) {
       salvo,
       bx: d * Math.cos(angle),
       by: d * Math.sin(angle),
-      kind: stats.air && salvo % 3 === 0 ? 'drone' : 'tank',
+      kind,
       faction: u.faction,
     };
     for (let j = 8; j >= 0; j--) a.motion = advanceMotion(a.motion, u, event.tick - j, event);
@@ -90,8 +107,8 @@ function fire(a, u, stats, label) {
     p.hull = angle * 0.41;
     p.run = salvo % 2;
     p.load = 0.18;
-    poseActor(a, 0, slope, p);
-    alignment(a, event, slope, label);
+    poseActor(a, 0, height, p);
+    alignment(a, event, height, label + ' volley ' + salvo);
   }
 }
 export function verify(bytes) {

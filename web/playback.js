@@ -1,3 +1,4 @@
+import { exitRun } from './line-path.js';
 import { readPlan, recentPlan } from '../decisions.js';
 import { flightTicks, longestFlight } from './weapon.js';
 import { mobile, controllers as policies } from '../roster.js';
@@ -128,9 +129,13 @@ export function playback(game, log) {
       tick: frame.tick,
       span: 7,
     };
-    const score = scores.append(frame);
+    const receipt = game.spectator();
+    const score = scores.append(frame, receipt);
+    let departures;
+    for (const e of receipt.events)
+      if (e.type === 'trained' && e.producer) (departures ??= []).push(exitRun(e, frame.tick, at));
     const decision = views === previous?.views ? previous.decision : score;
-    archive.push({ raw, shots: frame.shots, views, jobs, collapse, score, decision });
+    archive.push({ raw, departures, shots: frame.shots, views, jobs, collapse, score, decision });
     for (const shot of frame.shots) schedule(shot);
     latest = { frame, views, jobs, collapse, score, decision };
     remember(latest);
@@ -143,7 +148,7 @@ export function playback(game, log) {
   function at(t) {
     if (t < 0 || t >= archive.length) return;
     if (decoded.has(t)) return decoded.get(t);
-    const { raw, shots, releases, ...item } = archive[t];
+    const { raw, shots, releases, departures, ...item } = archive[t];
     const frame = game.state(raw);
     frame.shots = shots;
     return remember({ frame, ...item });
@@ -185,6 +190,14 @@ export function playback(game, log) {
     }
     return next;
   }
+  function departures(pov) {
+    if (pov !== -1) return;
+    const result = new Map();
+    for (let t = cursor + 1; t < cursor + horizon && t < archive.length; t++) {
+      for (const e of archive[t].departures ?? []) if (e.from <= cursor) result.set(e.producer, e);
+    }
+    return result;
+  }
   function paths(pov) {
     if (pov !== -1) return;
     const paths = new Map();
@@ -207,7 +220,7 @@ export function playback(game, log) {
     }
     return paths;
   }
-  // The order log is authoritative even when two disabled tanks touch.
+  // The order log is authoritative even when two disabled vehicles touch.
   // This association is presentation-only and never added to an agent view.
   function repairs(pov) {
     const { jobs, frame } = at(cursor),
@@ -244,5 +257,5 @@ export function playback(game, log) {
     const item = at(cursor);
     return scores.history(pov === -1 ? item.score : item.decision, pov);
   }
-  return { reset, advance, prefetch, cues, paths, seek, repairs, collapse, stats, history };
+  return { reset, advance, prefetch, cues, paths, departures, seek, repairs, collapse, stats, history };
 }

@@ -69,7 +69,7 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
   // This seating produces both a three-way exchange and an actual
   // emergency rebuild. Neither chapter is mandatory in a general match.
   const featured = { ...caldera, factions: ['shell', 'array', 'human'] };
-  const styles = ['vanguard', 'foundry', 'parallax'];
+  const styles = ['vanguard', 'parallax', 'vanguard'];
   const dir = mkdtempSync(join(tmpdir(), 'redshift-ffa-'));
   try {
     const summary = JSON.parse(
@@ -102,7 +102,7 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       sites = new Set(),
       tech = new Set(),
       builders = new Set();
-    assert.deepEqual(log.names, ['Vanguard', 'Foundry', 'Parallax']);
+    assert.deepEqual(log.names, ['Vanguard', 'Parallax', 'Vanguard']);
     const policies = styles.map((style) => createPolicy(style));
     let latest = tape.reset(),
       feedback = [[], [], []],

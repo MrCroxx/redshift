@@ -129,6 +129,12 @@ export function animate(a, p, height) {
     );
     body.position.y = -0.026 * p.shock - 0.018 * kick - 0.026 * p.fill;
   }
+  if (p.down && (k === 'flak' || k === 'breaker')) {
+    // Drop the struck bogie and recover its travel during a repair.
+    body.position.y -= 0.031 * p.down;
+    body.rotation.z -= (p.failure?.side ?? 0.4) * 0.074 * p.down;
+    body.rotation.x += (p.failure?.nose ?? 0.3) * 0.066 * p.down;
+  }
   if (legs.length) {
     body.position.y += 0.018 * Math.sin(p.distance * 15.2) * run - 0.043 * ease(p.deploy);
     walk(custom, p, body, height);
@@ -169,10 +175,13 @@ export function animate(a, p, height) {
     }
     if (k === 'pilot') {
       const entering = u.order === 'board' ? ease((u.work - 40) / 10) : 0;
-      const emerging = u.order && motion.firstSeen > 0 ? ease((time - motion.firstSeen) / 0.39) : 1;
+      const { hatch } = motion;
+      const emerging = hatch ? ease((time - hatch.time) / 0.39) : 1;
       body.scale.setScalar((a.scale ?? 1) * (0.23 + 0.77 * emerging) * (1 - 0.75 * entering));
-      body.position.x = entering ? (u.gx - u.x) * entering * 0.83 : 0;
-      body.position.z = entering ? (u.gy - u.y) * entering * 0.83 : 0;
+      const host = entering ? { x: u.gx, y: u.gy } : hatch;
+      const travel = 0.83 * (entering || 1 - emerging);
+      body.position.x = travel ? (host.x - p.x) * travel : 0;
+      body.position.z = travel ? (host.y - p.z) * travel : 0;
       for (const side of [-1, 1]) {
         const antenna = b['cirrus' + side];
         // The pads couple to the ground after a second at rest. Fold them
@@ -276,6 +285,11 @@ export function animate(a, p, height) {
       aimSocket(b.recoil, aimPoint(p.lock, height), socket, p.weight);
     }
     b.recoil.rotation.x -= 0.043 * kick;
+    if (k === 'flak' || k === 'breaker') {
+      const sag = p.down * (1 - p.weight);
+      b.recoil.rotation.x += sag * (k === 'flak' ? 0.149 : 0.121);
+      b.recoil.rotation.z -= sag * 0.084 * (p.failure?.jaw ?? 1);
+    }
   }
   for (const g of blades) {
     const s = Math.sign(g.position.x);
@@ -313,15 +327,22 @@ export function animate(a, p, height) {
       const fin = b['shieldFin' + s];
       fin.rotation.z = -s * (0.064 + 0.285 * p.charge - 0.104 * kick);
     }
-  if (b.hoist) b.hoist.rotation.y = time * 0.429;
-  if (b.cradle) {
-    const work = u.queue?.length ? 1 : 0.18;
-    b.cradle.position.y = b.cradle.userData.rest.p.y + (b.hoist ? 0.143 : 0.064) * Math.sin(beat) * work;
-    if (!b.hoist) b.cradle.rotation.y = time * 0.44;
+  if (b.hoist) {
+    b.hoist.rotation.y = tau * p.line.fraction;
+    b.cradle.position.y = b.cradle.userData.rest.p.y - 0.182 * p.line.advance;
+  } else if (b.cradle) {
+    b.cradle.position.y = b.cradle.userData.rest.p.y + 0.069 * Math.sin(beat) * (p.line?.power ?? 0.18);
+    b.cradle.rotation.y = p.line ? tau * p.line.fraction : time * 0.44;
   }
   if (k === 'well') b.crest.rotation.x = 0.098 + 0.082 * Math.cos(beat * 0.43);
   for (const [i, egg] of eggs.entries()) {
-    egg.position.z = egg.userData.rest.p.z + 0.068 * Math.sin(beat + i);
-    egg.scale.setScalar(u.queue?.length > i ? 0.92 + 0.092 * Math.sin(beat + i) : 0.72);
+    const progress = p.line?.chambers?.[i] ?? 0;
+    const unfurl = ease(progress / 0.84);
+    const breath = 0.025 * Math.sin(beat + i) * Math.sin(progress * Math.PI);
+    egg.position.z = egg.userData.rest.p.z - 0.249 + 0.368 * unfurl;
+    egg.position.y =
+      egg.userData.rest.p.y + 0.042 * unfurl + breath - 0.63 * ease((progress - 0.56) / 0.29);
+    egg.rotation.x = egg.userData.rest.r.x - 0.154 * unfurl;
+    egg.scale.set(0.82 + 0.147 * unfurl, 0.7 + 0.316 * unfurl + breath, 1);
   }
 }

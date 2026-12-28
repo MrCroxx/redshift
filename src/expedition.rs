@@ -86,8 +86,9 @@ impl Entity {
         self.order == LINK
             && self.target == f.id
             && self.team == f.team
-            && dist(self.p, f.p) <= 3.15
-            && map.los(self.p, f.p)
+            && self.goal == f.p
+            && self.service_side(self.p, f.face)
+            && self.building(map)
     }
     pub(super) fn restoration(&self, snapshot: &[Entity], map: &Map) -> Option<(usize, u32)> {
         snapshot
@@ -120,6 +121,9 @@ impl Entity {
             if v.id == self.id
                 || v.team != self.team
                 || v.silent
+                // Adhesive obscures the precision baseline, but not ordinary
+                // sight, weapons or an overhead radio relay.
+                || v.resin > 0
                 || v.deploy > 0
                 || v.build > 0
                 || !(v.station
@@ -330,6 +334,31 @@ mod tests {
     }
 
     #[test]
+    fn resin_interrupts_an_optical_bearing_but_not_normal_vision_or_fire() {
+        let mut g = open(ARRAY);
+        g.spawn(0, LANCE, (10., 10.), false);
+        g.spawn(1, GUARD, (18., 10.), false);
+        g.spawn(0, NEEDLE, (14., 13.), false);
+        g.spawn(0, NEEDLE, (14., 7.), false);
+        g.units[2].resin = 2;
+        g.see();
+        for _ in 0..2 {
+            g.step();
+            assert_eq!(g.fog[0][cell(g.units[1].p)], 2);
+            assert_eq!(g.units[0].sources, [0; 2]);
+            assert!(g.shots.iter().all(|s| s.source != g.units[0].id));
+        }
+        g.step();
+        assert_eq!(g.units[0].sources, [g.units[2].id, g.units[3].id]);
+        assert!(g.shots.iter().any(|s| s.source == g.units[0].id));
+        g.units[0].cd = 0;
+        g.units[3].resin = 3;
+        g.units[1].p = (15., 10.);
+        g.step();
+        assert_eq!(g.units[0].sources, [0; 2]);
+        assert!(g.shots.iter().any(|s| s.source == g.units[0].id));
+    }
+    #[test]
     fn low_ground_high_ground_and_flying_observers_have_distinct_visibility() {
         let mut g = open(HUMAN);
         let high = (16., 10.);
@@ -478,7 +507,7 @@ mod tests {
             for _ in 0..TIME[GUARD] {
                 g.step();
             }
-            assert_eq!(g.units[0].left, if faction == SHELL { 34 } else { 45 });
+            assert_eq!(g.units[0].left, if faction == SHELL { 23 } else { 45 });
             assert_eq!(g.units.len(), 2);
             assert_eq!(g.order(0, id, 11, HOME, 0), 0);
             assert_eq!(g.order(0, id, 5, HOME, GUARD as u32), 0);
@@ -529,14 +558,26 @@ mod tests {
         for _ in 0..3 {
             g.step();
         }
-        assert_eq!(g.units[0].left, TIME[LANCE] - 5);
-        assert_eq!(g.units[1].sources[0], id);
-        assert_eq!(g.order(0, g.units[1].id, HARVEST, HOME, 0), 0);
-        g.map.ground[cell((10., 8.))] = 1;
+        assert_eq!(g.units[0].left, TIME[LANCE] - 3);
+        for _ in 0..50 {
+            if g.units[1].sources[0] == id && g.units[2].sources[0] == id {
+                break;
+            }
+            g.step();
+        }
+        let before = g.units[0].left;
         for _ in 0..3 {
             g.step();
         }
-        assert_eq!(g.units[0].left, TIME[LANCE] - 8);
+        assert_eq!(g.units[0].left, before - 5);
+        assert_eq!(g.units[1].sources[0], id);
+        assert_eq!(g.order(0, g.units[1].id, HARVEST, HOME, 0), 0);
+        assert!(g.units[2].connected(&g.units[0], &g.map));
+        g.units[2].p = (10., 7.);
+        for _ in 0..3 {
+            g.step();
+        }
+        assert_eq!(g.units[0].left, before - 8);
         assert_eq!(g.units[1].sources[0], 0);
         assert_eq!(g.units[2].sources[0], 0);
     }

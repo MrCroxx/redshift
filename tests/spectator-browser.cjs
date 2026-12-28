@@ -190,8 +190,8 @@ async function test(dir) {
     await click('#auto');
     await key('2');
     assert.match(await text('#rail0'), /编制占用/);
-    // The second guard joins late, after the first flak battery is lost.
-    await seek(1590);
+    // Exercise cycling while at least two completed guards are in service.
+    await seek(970);
     await click('#rail0 [data-cycle="guard"]');
     assert.equal((await text('#choice b')).trim(), '警戒兵');
     const first = await text('#choice .traits .row:first-child small');

@@ -7,7 +7,11 @@ import { caldera, factions, doctrine, fighter, mobile } from '../roster.js';
 import { inspectUnit, perSecond, hit, forceReport } from '../field-guide.js';
 import { arrival, compareAt, power, reconnaissance, createAssessment } from '../agents/assessment.js';
 import { expedition } from '../agents/expedition.js';
-import { field } from '../agents/field.js';
+import { field, dist } from '../agents/field.js';
+import { tactics } from '../agents/tactics.js';
+import { screenGuns, establishPair } from '../agents/network.js';
+import { shellColumn } from '../agents/crews.js';
+import { fieldCrew } from '../agents/field-crew.js';
 import { createPolicy } from '../agents/policy.js';
 import { recruit } from '../agents/manoeuvre.js';
 import { readPlan, recentPlan, decisionCue } from '../decisions.js';
@@ -369,4 +373,134 @@ test('a standalone agent can estimate different response windows, forces and riv
   assert(later.estimate(point).theirs > 0);
   assert.throws(() => ai({ ...packet, team: 1, tick: 50 }));
   assert.throws(() => ai(packet));
+});
+
+test('a scout and the paid production package depend on the faction, even under one commander', () => {
+  const first = [];
+  for (const faction of factions) {
+    const has = new Set();
+    const pick = () =>
+      recruit(
+        { ...open, faction, own: [] },
+        { request: {} },
+        (k) => Number(has.has(k)),
+        false,
+        'foundry',
+      );
+    for (let i = 0; i < 3; i++) has.add(pick());
+    first.push([...has]);
+  }
+  assert.deepEqual(first, [
+    ['guard', 'tank', 'outrider'],
+    ['skitter', 'bulwark', 'tank'],
+    ['needle', 'lance', 'guard'],
+  ]);
+  assert.equal(roster.human.flak.recovery.limit, 1);
+  assert.equal(roster.human.outrider.recovery, undefined);
+  assert.deepEqual(roster.shell.factory.exit.offsets, [-0.7, 0.7]);
+  assert.equal(roster.shell.factory.incubation.cap, 0.5);
+  assert.equal(roster.array.factory.couplers.docking, 3);
+});
+
+test('array escorts form a baseline around a gun without giving up their responding reserve', () => {
+  const gun = unit('lance', 1, 21, 25, 0, 'array');
+  const a = unit('guard', 2, 21, 23, 0, 'array'),
+    b = unit('needle', 3, 19, 27, 0, 'array');
+  const own = [gun, a, b],
+    view = { own, enemies: [] },
+    board = field(map, view);
+  const orders = new Map(),
+    plan = { launch: true, alerts: [], column: gun, screens: new Map() };
+  const toward = { x: 45, y: 25 };
+  screenGuns(view, board, plan, own, own, toward, new Set(), orders);
+  assert.equal(orders.size, 2);
+  assert(orders.get(2).y < 25 && orders.get(3).y > 25);
+  for (const p of orders.values()) assert(dist(gun, p) < 7 && board.clear(gun, p, 0));
+  orders.clear();
+  plan.screens.set(3, toward);
+  screenGuns(view, board, plan, own, own, toward, new Set(), orders);
+  assert(!orders.has(3));
+  plan.screens.clear();
+  const target = unit('truck', 100, 29, 25, 1);
+  const anchor = unit('beacon', 4, 24, 21, 0, 'array');
+  const sight = { own: [...own, anchor], enemies: [target] };
+  const board2 = field(map, sight),
+    fixed = new Set();
+  const solution = establishPair(sight, board2, plan, [b], own, fixed);
+  assert(solution.has(b.id) && fixed.has(anchor.id));
+  const projected = { ...b, ...solution.get(b.id) };
+  assert(board2.bearingPair(gun, target, gun, projected));
+  const cliff = { ...map, terrain: map.terrain.slice() };
+  cliff.terrain[25 * W + 25] = 1;
+  assert.equal(establishPair(sight, field(cliff, sight), plan, [b], own, new Set()).size, 0);
+});
+
+test('a service crew backs away from a contested wreck and takes only one prepaid kit to the field', () => {
+  const wreck = unit('breaker', 4, 27, 31, 0, 'human', { down: true, saved: true, hp: 45 });
+  const worker = unit('truck', 10, 23, 31, 0, 'human', { order: 'mine', kit: true });
+  const second = unit('truck', 11, 26, 31);
+  const own = [home, wreck, worker, second];
+  const run = (enemies, budget) => {
+    const view = { own, enemies },
+      orders = [];
+    const result = fieldCrew(
+      view,
+      { stage: home },
+      field(map, view),
+      home,
+      [],
+      [worker, second],
+      [second],
+      null,
+      budget,
+      (u, op, p) => orders.push([u.id, op, p.target]),
+    );
+    return { result, orders };
+  };
+  const job = run([], 0);
+  assert.equal(job.result.paid, 0);
+  assert.deepEqual(job.orders, [[worker.id, 'repair', wreck.id]]);
+  const foe = unit('guard', 83, 27, 34, 1);
+  assert.deepEqual(run([foe], 120).orders, []);
+  worker.order = 'repair';
+  worker.work = 10;
+  assert.notEqual(run([unit('flak', 84, 24, 33, 1, 'human')], 120).orders[0][1], 'repair');
+});
+
+test('an escort can keep moving and firing at a closing hull without blocking the friendly gun', () => {
+  const car = unit('flak', 13, 23, 28);
+  const guard = unit('guard', 14, 24, 30);
+  const shield = unit('bulwark', 89, 25, 28, 1);
+  const view = { ...start, own: [home, car, guard], enemies: [shield] };
+  const states = new Map([car, guard].map((v) => [v.id, { fallUntil: 0, yieldUntil: 0, coverUntil: 0 }]));
+  const commands = [],
+    board = field(map, view);
+  tactics(view, board, states, [car, guard], home, (u, op, args) =>
+    commands.push({ id: u.id, op, ...args }),
+  );
+  const cmd = commands.find((c) => c.id === car.id);
+  assert.equal(cmd.intent, 'kite');
+  assert.equal(cmd.op, 'move');
+  assert(dist(cmd, shield) > dist(car, shield));
+  assert(board.inRange(car, shield, cmd));
+});
+
+test('a shell column guards the resin gun, lets its scout split off and releases the screen in danger', () => {
+  const gun = { id: 10, kind: 'tank', x: 20, y: 20 },
+    shield = { id: 11, kind: 'bulwark', x: 20, y: 21 },
+    wing = { id: 12, kind: 'skitter', x: 20, y: 19 },
+    scout = { id: 13, kind: 'skitter', x: 23, y: 22 };
+  const plan = { launch: true, screens: new Map(), firstScout: scout, raid: true },
+    force = [gun, shield, wing, scout];
+  const aim = { x: 48, y: 20 },
+    enemy = { x: 26, y: 21 };
+  const march = shellColumn(plan, force, aim, []);
+  assert.deepEqual([...march.keys()], [shield.id, wing.id]);
+  assert(march.get(shield.id).x > gun.x && march.get(shield.id).y < gun.y + 1);
+  assert(march.get(wing.id).y < gun.y - 2);
+  const clash = shellColumn(plan, force, aim, [enemy]);
+  assert.equal(clash.get(shield.id), enemy);
+  assert.equal(clash.get(wing.id), enemy);
+  plan.urgent = true;
+  assert.equal(shellColumn(plan, force, aim, []), undefined);
 });

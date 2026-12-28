@@ -114,6 +114,28 @@ function entry(faction, kind, rule) {
           pack: 10,
         },
       }),
+    ...(human &&
+      ['tank', 'flak', 'breaker'].includes(kind) && {
+        recovery: {
+          worker: 'truck',
+          cost: 24,
+          time: 80,
+          clearance: 0.23,
+          disabledFraction: 0.2,
+          restoredFraction: 0.6,
+          limit: 1,
+        },
+      }),
+    ...(large({ kind }) && {
+      exit: {
+        direction: 'face',
+        clearance: 0.04,
+        offsets: shell && kind === 'factory' ? [-0.7, 0.7] : [0],
+      },
+    }),
+    ...(kind === 'factory' && shell && { incubation: { position: 2, rate: 0.5, cap: 0.5 } }),
+    ...(kind === 'factory' &&
+      array && { couplers: { worker: 'truck', max: 2, period: 3, clearance: 0.14, docking: 3 } }),
     ...(kind === 'flak' && { antiAir: { range: 8.5, damage: 22, pen: 1, cycle: 5 } }),
     ...(siege && {
       siegeWeapon: {
@@ -130,6 +152,16 @@ function entry(faction, kind, rule) {
       },
     }),
     ...(shell && kind === 'tank' && { resin: 25 }),
+    ...(shell &&
+      ['tank', 'snare'].includes(kind) && {
+        coating: {
+          directOnly: true,
+          groundUnits: true,
+          interruptsBearing: true,
+          speedFactor: 0.65,
+          ticks: kind === 'tank' ? 25 : 35,
+        },
+      }),
     ...(kind === 'bulwark' && { shield: 4, arcDegrees: 120 }),
     ...(array && crossfire.has(kind) && { fix: 3, cycleReduction: 4 }),
     ...(rule.vsSupport && { bonusTargets: supportKinds }),

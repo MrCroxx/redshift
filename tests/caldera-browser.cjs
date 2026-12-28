@@ -11,7 +11,7 @@ async function check(dir) {
   const log = JSON.parse(
     execFileSync(
       process.execPath,
-      [join(root, 'arena.mjs'), '--ffa', 'vanguard', 'foundry', 'parallax'],
+      [join(root, 'arena.mjs'), '--ffa', 'vanguard', 'parallax', 'vanguard'],
       {
         cwd: dir,
         encoding: 'utf8',
@@ -107,7 +107,7 @@ async function check(dir) {
     await page.keyboard.press('Escape');
     assert(await $('#chapter-list').isHidden());
     await click('#chapters-open');
-    for (const k of ['construction', 'growth', 'unfold']) {
+    for (const k of ['construction', 'growth', 'unfold', 'dispatch', 'brood', 'linkup']) {
       assert(ids.includes(k));
       await click('[data-chapter="' + k + '"]');
       await pause();
@@ -204,7 +204,9 @@ async function check(dir) {
       assert.equal(await $('.score .veiled:not([hidden])').count(), 2);
       assert(await $('#crossfire').isHidden());
       assert(await $('#expansion').isHidden());
-      assert(await $('#rebuild').isHidden());
+      for (const key of ['rebuild', 'construction', 'growth', 'unfold', 'dispatch', 'brood', 'linkup']) {
+        assert(await $('#' + key).isHidden());
+      }
       assert.equal(await $('#clock small').textContent(), 'REPLAY');
       assert(await $('#chapters').isHidden());
       assert.equal(await $('#chapter-list').textContent(), '');
