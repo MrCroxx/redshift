@@ -1,6 +1,7 @@
 // Articulated models are built once per LOD and side. Each rigid assembly,
 // including its glass, trim and lights, is a single indexed draw.
 import * as T from 'three';
+import { fieldLight } from '../field-light.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { rng } from '../geometry.js';
 
@@ -72,7 +73,7 @@ function coating() {
     bumpScale: 0.0028,
   });
   m.name = 'Expedition surfaces';
-  m.customProgramCacheKey = () => 'expedition/strata/3';
+  m.customProgramCacheKey = () => 'expedition/strata/4';
   m.onBeforeCompile = (s) => {
     s.uniforms.strata = { value: tile };
     s.vertexShader =
@@ -120,6 +121,7 @@ function coating() {
           '#include <emissivemap_fragment>',
           '#include <emissivemap_fragment>\n totalEmissiveRadiance+=diffuseColor.rgb*skinParams.z;',
         );
+    fieldLight(s);
   };
   return (shared = m);
 }

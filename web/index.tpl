@@ -176,6 +176,7 @@ __CAST_CSS__
     <button id="site-play">暂停</button>
   </div>
   <div id="turntable-bar"><span>拖动旋转 · 滚轮缩放</span>
+    <button id="turntable-line" aria-pressed="false" aria-controls="site-study" hidden>出兵演示</button>
     <button id="turntable-build" aria-pressed="false" aria-controls="site-study" hidden>建造演示</button>
     <button id="turntable-reset">自动旋转</button>
     </div>

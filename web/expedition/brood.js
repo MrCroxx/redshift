@@ -57,9 +57,14 @@ export function brood(kind, c, { feet, eyes, emitter }) {
         const l = Math.sin(a) ** 0.81;
         const ridges = Math.cos(PI * 14 * (u - 0.112 * Math.sin(a)) + 0.64 * Math.sin(6 * a));
         return [
-          s * (-0.044 + 0.293 * u * l + 0.068 * (1 - v) + 0.091 * u * (1 - v)),
-          0.065 + 0.154 * l * (1.15 - u ** 1.42) - 0.062 * u + 0.075 * (1 - v) + 0.006 * ridges + depth,
-          -0.404 + 0.795 * v - 0.192 * u ** 1.7 + 0.054 * l * (1 - u),
+          s * (-0.044 + 0.339 * u * l + 0.075 * (1 - v) + 0.129 * u * (1 - v)),
+          0.066 +
+            0.191 * l * (1.15 - u ** 1.42) -
+            0.087 * u +
+            0.151 * (1 - v) ** 2.4 +
+            0.01 * ridges +
+            depth,
+          -0.369 + 0.756 * v - 0.145 * u ** 1.7 + 0.054 * l * (1 - u),
           0.85 + 0.105 * ridges - 0.136 * u,
         ];
       };
@@ -84,8 +89,45 @@ export function brood(kind, c, { feet, eyes, emitter }) {
         path(7, (t) => shell(0.924, 0.43 + 0.18 * t, 0.032)),
         0.006,
       );
-      const tail = path(11, (t) => add(keel[0], [s * 0.081 * t, 0.12 * t ** 1.45, -0.069 * t]));
-      tube(wing, ivory, tail, 0.036, 0.002);
+      // A recurved outer lip rides over the digging limbs. The ribs
+      // double back on themselves like the teeth along a scallop edge.
+      const blade = (u, v, d) => {
+        const [x, y, z] = shell(0.91, 0.18 + 0.61 * v, 0);
+        const hook = (0.051 + 0.949 * Math.sin(PI * v)) ** 0.77;
+        return [
+          x + s * u * hook * (0.117 + 0.043 * Math.cos(v * 18)),
+          y + u * hook * (0.262 - 0.411 * v) + d * 0.57 - 0.019,
+          z - 0.136 * u * hook + 0.065 * u * Math.sin(3 * PI * v),
+          0.72 + 0.25 * Math.cos(PI * (v * 12 + u * 0.34)),
+        ];
+      };
+      lamina(wing, blade, glaze, vein);
+      tube(
+        wing,
+        ivory,
+        path(20, (t) => blade(0.99, t, 0.026)),
+        0.025,
+        0.009,
+        6,
+        21,
+      );
+      const tail = path(12, (t) =>
+        add(keel[0], [s * (0.089 * t - 0.143 * t * t), 0.268 * t ** 1.48, -0.102 * t + 0.048 * t ** 2]),
+      );
+      tube(wing, bone, tail, 0.058, 0.007, 7, 13);
+      tube(
+        wing,
+        amber,
+        tail.map((p, i) => add(p, [s * (0.048 - 0.0036 * i), 0.006, 0])),
+        0.021,
+        0.004,
+        6,
+        13,
+      );
+      for (let j = 0; j < 3; j++) {
+        const p = blade(0.419, 0.32 + j * 0.137, 0.061);
+        ball(wing, j === 1 ? light : sap, p, [0.018, 0.036, 0.021]);
+      }
       tube(
         head,
         lip,

@@ -3,7 +3,7 @@ import { advanceMotion, sampleMotion, ease, mix } from './kinematics.js';
 import { flightHeight } from './footprint.js';
 import { loadingPose } from './line-path.js';
 import { poseActor } from './pose.js';
-import { releaseActor } from './expedition/demo.js';
+import { releaseActor } from './actors.js';
 import { powerFeed } from './works.js';
 
 const flat = () => 0;
@@ -12,6 +12,13 @@ const flat = () => 0;
 // do not enter the actor map, selection, event history or strength ledger.
 export function factoryFloor(a, models, ratio, height, feeds) {
   const { u, prior, tick } = a.motion;
+  connections(a, ratio, height, feeds);
+  const pose = loadingPose(u, prior, tick, ratio, a.motion.departure);
+  workpiece(a, models, ratio, height, pose);
+}
+
+export function connections(a, ratio, height, feeds) {
+  const { u, tick } = a.motion;
   if (u.faction === 'array' && u.kind === 'factory' && (a.feeds || feeds)) {
     a.feeds ??= [];
     for (const feed of a.feeds) feed.hide();
@@ -20,7 +27,10 @@ export function factoryFloor(a, models, ratio, height, feeds) {
       kit.update(v, height(v.x, v.y) - a.root.position.y, (tick + ratio) / HZ, ratio);
     }
   }
-  const pose = loadingPose(u, prior, tick, ratio, a.motion.departure);
+}
+
+export function workpiece(a, models, ratio, height, pose) {
+  const { u, tick } = a.motion;
   if (a.payload && a.payload.motion.u.kind !== pose?.kind) {
     releaseActor(a.payload);
     a.payload = null;

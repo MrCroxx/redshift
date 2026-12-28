@@ -4,6 +4,8 @@
 
 [独立模型图鉴](codex.html)　·　[三族玩法与情报规则](docs/design/expedition.md)　·　[经典人类镜像战](index.html#classic)　·　[早期美术推演](docs/design/compare.html)
 
+![三族工厂、出兵与作战单位的实机模型对照](docs/design/art/faction-lines.png)
+
 ## 观战与复盘
 
 每方从一座基地、三个采集单位、215 材料和 30 精材起步。采集单位需要到场施工，截击施工队能延缓对方投产。基地可以多造，资源可以分区采运。三族各有一种实验建筑，单项研究用时 45 至 70 秒。
@@ -100,6 +102,8 @@ FACTIONS=classic REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --
 ```
 
 ## 3D 资产
+
+在[出兵演示](codex.html#human/factory)里可切换三族，用同一机位对照人类的坡道、寄居种的左右壳腔和阵列的接入台。拖动滑杆可随时回看过程。演示把工序压缩到六秒，停在交付画面，实际工期以名册为准。
 
 [独立图鉴](codex.html) 收录 26 个移动单位和 21 座建筑，按种族分别计数。可以搜索、切换待机和运作、拖动施工进度，对比研究前后的参数。观战中打开「图鉴」会暂停比赛，点建筑的「建造演示」可以倒拖和暂停，关闭后回到原来的对战时刻。两处图鉴和对战共用 [Three.js 模型、材质与关节](web/expedition) 和 [Rust 名册](src/roster.rs)。远景使用轻量模型。
 

@@ -1,3 +1,4 @@
+import { lineStudy } from './line-study.js';
 import { HZ } from '../../engine.js';
 import { fighter, mobile } from '../../roster.js';
 import { advanceMotion, ease, recoil, sampleMotion } from '../kinematics.js';
@@ -19,10 +20,20 @@ export const sitePhase = (faction, v) =>
   v === 1 ? '建成' : phases[faction][v < 0.35 ? 0 : v < 0.76 ? 1 : 2];
 
 const flat = () => 0;
-export function specimen(a, u, remove) {
+export function specimen(a, u, remove, models) {
+  let production;
   const still = advanceMotion(null, u, 0);
   const k = u.kind;
   function pose(time, mode = 'idle', completion = 1) {
+    if (mode === 'line' && k === 'factory') {
+      production ??= lineStudy(a, models, u);
+      production.pose(time, completion);
+      return;
+    }
+    if (production) {
+      production.release();
+      production = null;
+    }
     const work = mode === 'action';
     const stage = mode === 'build' && !mobile(k);
     const duration = u.duration || 150;
@@ -45,6 +56,7 @@ export function specimen(a, u, remove) {
         ? advanceMotion(null, unit, time * HZ)
         : { ...still, u: unit, prior: unit, tick: time * HZ };
     const p = sampleMotion(a.motion, 0);
+    if (u.faction === 'array') p.aperture = 1;
     if (work && p.line?.chambers) {
       // The newly vacated mouth folds back under the shell lip instead
       // of snapping shut at the start of the next demonstration cycle.
@@ -77,21 +89,26 @@ export function specimen(a, u, remove) {
         p.distance = p.stride = time * 1.46;
         p.yawSpeed = 0.17 * Math.sin(time * 1.2);
       }
+      if (k === 'guard' && u.faction === 'array') {
+        // Walk, settle, open for a bearing, then fold for departure.
+        const fold = ease((phase - 2.74) / 0.43);
+        p.aperture = ease((phase - 1.1) / 0.6) * (1 - fold);
+        p.run = 0.83 * (1 - ease((phase - 0.72) / 0.41) + fold);
+        p.stride = p.distance =
+          (Math.floor(time / 3.6) * 1.57 + Math.min(0.93, phase) + Math.max(0, phase - 2.96)) * 1.46;
+      }
       if (k === 'fan') p.deploy = ease(0.5 + Math.sin(time * 1.2));
       p.scan = ease((Math.sin(time * 1.8) - 0.4) * 1.7);
     }
     poseActor(a, 0, flat, p);
   }
   pose(0);
-  return { object: a.root, pose, release: () => remove(a) };
-}
-export function releaseActor(a) {
-  a.root.removeFromParent();
-  a.site?.dispose();
-  a.pulse?.dispose();
-  a.wear?.dispose();
-  for (const light of a.lights) light.material.dispose();
-  a.body.traverse((m) => {
-    if (m.isSkinnedMesh) m.skeleton.dispose();
-  });
+  return {
+    object: a.root,
+    pose,
+    release() {
+      production?.release();
+      remove(a);
+    },
+  };
 }

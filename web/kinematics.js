@@ -225,6 +225,11 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
     0.27,
   );
   const extension = transition(last?.extension, +!!u.job, time, u.job ? 0.78 : 0.48);
+  // A moving needle keeps the rangefinder exposed. A sentry opens
+  // its two optical stops while settling, reaching full span at 1 s.
+  const optical = u.faction === 'array' && (u.kind === 'guard' || u.kind === 'needle');
+  const measured = !u.silent && !u.coated && !u.resin && (u.kind === 'needle' || (u.still ?? 0) >= 4);
+  const aperture = optical ? transition(last?.aperture, +measured, time, measured ? 0.6 : 0.29) : null;
   const scan = transition(last?.scan, +(u.pulse > 0), time, 0.35);
   const empty = u.faction === 'shell' ? transition(last?.empty, +!!u.vacant, time, 0.49) : null;
   const cutter = (last?.cutter || 0) + (8.5 / HZ) * level(work, time + 0.5 / HZ);
@@ -268,6 +273,7 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
     extension,
     job: u.job ?? last?.job,
     empty,
+    aperture,
     scan,
     cutter,
     prevCutter: last?.cutter || 0,
@@ -346,6 +352,7 @@ export function sampleMotion(m, ratio, tail = 0) {
     fill: mix(prior.fill ?? 0, u.fill ?? 0, ratio),
     extension: level(m.extension, time),
     scan: level(m.scan, time),
+    aperture: m.aperture ? level(m.aperture, time) : 0,
     cutter: mix(m.prevCutter, m.cutter, ratio),
     deploy: mix(deployed(prior), deployed(u), ratio),
     loft: u.kind === 'tank' ? 0.69 * ease(mix(deployed(prior), deployed(u), ratio)) * (1 - down) : 0,

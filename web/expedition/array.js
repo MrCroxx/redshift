@@ -181,24 +181,32 @@ export function array(kind, team, high) {
     }
     bearing(body, h, 0.219 * w);
   }
-  function fork(g, p, w, h, count = 2) {
-    for (let i = 0; i < count; i++) {
-      const t = i / (count - 1) - 0.5,
-        x = t * w;
-      const top = add(p, [x * 1.11, h * (1 - 0.09 * Math.abs(t)), 0.064]);
-      const base = add(p, [x, 0.09, 0.015]);
-      beam(g, black, add(p, [x * 0.39, 0, 0]), base, 0.042, 0.059);
-      keel(g, black, [
-        [...base, 0.051, 0.073],
-        [x * 1.19, 0.211, -0.004, 0.062, 0.105],
-        [...top, 0.021, 0.038],
+  function sentry(g) {
+    // Both wing tips are working apertures, locked together for travel.
+    keel(g, black, [
+      [0, 0, -0.022, 0.245, 0.163],
+      [0, 0.161, -0.107, 0.286, 0.172],
+      [0, 0.312, -0.142, 0.117, 0.102],
+    ]);
+    lens(g, [0, 0.225, 0.013], 0.097);
+    for (const s of sides) {
+      const base = [s * 0.106, 0.154, -0.063];
+      const fin = group(g, 'shutter' + s, base);
+      pin(fin, [0, 0, 0], 0.058);
+      keel(fin, graphite, [
+        [0, -0.018, 0, 0.082, 0.108],
+        [s * 0.063, 0.107, -0.077, 0.134, 0.202],
+        [s * 0.072, 0.236, -0.076, 0.091, 0.146],
+        [s * 0.035, 0.419, 0.017, 0.043, 0.065],
+        [s * 0.014, 0.477, 0.05, 0.026, 0.033],
       ]);
-      line(g, base, [x * 0.43, 0.028, 0.072], 0.029, iron);
-      line(g, add(base, [0.017, 0, 0.031]), add(top, [0.017, 0, 0.031]), 0.008, edge);
-      box(g, i % 2 ? paint : alloy, add(top, [0, -0.094, 0]), [0.044, 0.021, 0.053]);
-      box(g, garnet, top, [0.036, 0.026, 0.045]);
+      line(fin, [0, 0.042, 0.05], [s * 0.06, 0.196, 0.014], 0.013, alloy);
+      line(fin, [s * 0.06, 0.196, 0.014], [s * 0.019, 0.452, 0.077], 0.012, edge);
+      box(fin, paint, [s * 0.066, 0.187, -0.078], [0.121, 0.064, 0.169], [0.079, 0, 0], 0.01);
+      box(fin, garnet, [s * 0.02, 0.461, 0.066], [0.037, 0.043, 0.039]);
+      if (high)
+        for (let j = 0; j < 4; j++) slit(fin, [s * 0.064, 0.087 + 0.015 * j, 0.029], 0.054, 0.008, iron);
     }
-    lens(g, add(p, [0, 0.038, 0.09]), 0.078);
   }
   function projector(g) {
     const spine = group(g, 'recoil', [0, 0.084, -0.07]);
@@ -416,7 +424,7 @@ export function array(kind, team, high) {
     legs(r, h, truck ? 4 : 3, small ? 0.674 : 1);
     const g = group(body, 'Turret', [0, h + 0.062, 0]);
     if (small) {
-      fork(g, [0, -0.028, 0], 0.217, 0.637);
+      sentry(g);
       pin(g, [0, 0.012, 0], 0.068);
       const rail = group(g, 'recoil', [0, 0.093, 0]);
       rod(g, graphite, [0, 0.019, 0], [0, 0.103, 0], 0.078, 0.049, 6);

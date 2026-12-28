@@ -33,6 +33,32 @@ test('Caldera requires three unique sides and broadcasts a real local encounter'
   exchange(50, [5, 6, 6]);
   exchange(100, [2, 50, 2]);
   assert.deepEqual(encounter.summary().crossfire.volleys, [5, 6, 6]);
+  const clash = (tick, armed) =>
+    encounter.advance({
+      tick,
+      units: [],
+      shots: [0, 1, 2].flatMap((team) =>
+        Array.from({ length: team === 0 ? 8 : 4 }, (_, i) => ({
+          team,
+          k: armed ? 6 : 0,
+          source: 1 + team * 8 + i,
+          x: 10 + 3 * team,
+          y: 8,
+          bx: 10 + 3 * team,
+          by: 12,
+        })),
+      ),
+    });
+  clash(142, false);
+  assert.equal(encounter.summary().crossfire.tick, 50);
+  clash(204, true);
+  assert.deepEqual(encounter.summary().crossfire, {
+    tick: 204,
+    end: 204,
+    x: 13,
+    y: 10,
+    volleys: [8, 4, 4],
+  });
   const choose = volleyDirector();
   const salvo = frame(0, 0, 5).shots;
   const a = choose(0, salvo, null);

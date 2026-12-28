@@ -1,3 +1,4 @@
+import { linePhase } from './line-study.js';
 import { displayUnit } from './specimen.js';
 export { displayUnit };
 import * as T from 'three';
@@ -32,6 +33,12 @@ export function turntable(canvas) {
     new T.ShadowMaterial({ opacity: 0.51 }),
   );
   floor.receiveShadow = true;
+  // The lift carries a full chassis below the apron. Write depth without
+  // filling the transparent gallery with an opaque ground texture.
+  const apron = new T.Mesh(floor.geometry, new T.MeshBasicMaterial({ colorWrite: false }));
+  apron.visible = false;
+  apron.renderOrder = -2;
+  scene.add(apron);
   const pad = new T.Group();
   for (const r of [0.969, 1.006, 1.109]) {
     const b = new T.Mesh(
@@ -133,9 +140,18 @@ export function turntable(canvas) {
       baseZoom = kind === 'hq' || kind === 'factory' ? 0.91 : 1;
       this.reset();
     },
-    draw(ts, assembling = false) {
-      const dt = last ? Math.min(70, ts - last) : 0;
-      if (turn) yaw += dt * 0.000169;
+    draw(ts, assembling = false, delivery = null) {
+      const line = delivery !== null;
+      apron.visible = line;
+      apron.position.y = floor.position.y - 0.001;
+      const dt = last ? T.MathUtils.clamp(ts - last, 0, 70) : 0;
+      // A full turn would hide the bay behind its own wall by the time
+      // the unit reaches the ramp. Follow the exercise clock while the
+      // door opens, so a scrub or a replay restores the same angle.
+      if (turn)
+        yaw = line
+          ? defaults.yaw - 0.462 * T.MathUtils.smoothstep(delivery, 0.13, 1)
+          : yaw + dt * 0.000169;
       last = ts;
       const w = canvas.clientWidth,
         h = canvas.clientHeight;
@@ -145,7 +161,12 @@ export function turntable(canvas) {
         gl.setSize(Math.round(w * ratio), Math.round(h * ratio), false);
       // Leave space for the crane and suspended modules, which extend
       // past the bounds of the completed building.
-      cam.top = ((assembling ? 1.65 : 1.256) / (zoom * baseZoom)) * Math.max(1, h / w);
+      const span = line
+        ? 1.48 + 0.229 * T.MathUtils.smoothstep(delivery, 0.48, 0.915)
+        : assembling
+          ? 1.65
+          : 1.256;
+      cam.top = (span / (zoom * baseZoom)) * Math.max(1, h / w);
       cam.bottom = -cam.top;
       cam.right = (cam.top * w) / h;
       cam.left = -cam.right;
@@ -214,29 +235,42 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     kind,
     frame;
   const build = el('turntable-build'),
+    produce = el('turntable-line'),
     progress = el('site-progress'),
     toggle = el('site-play');
-  let assembling = false,
+  let study = null,
     held = false,
     seconds = 0,
     previous = 0;
   function pauseDemo(value) {
     held = value;
-    toggle.textContent = value ? '继续' : '暂停';
+    toggle.textContent = value ? (study === 'line' && seconds >= buildSeconds ? '重播' : '继续') : '暂停';
   }
-  function assembly(value) {
-    assembling = value;
+  function selectStudy(value) {
+    study = value;
     seconds = previous = 0;
     pauseDemo(false);
-    el('site-study').hidden = !value;
-    build.setAttribute('aria-pressed', String(value));
-    build.textContent = value ? '退出演示' : '建造演示';
+    el('site-study').hidden = !study;
+    build.hidden = mobile(kind) || study === 'line';
+    produce.hidden = kind !== 'factory' || study === 'build';
+    progress.setAttribute('aria-label', study === 'line' ? '出兵演示进度' : '建造演示进度');
+    for (const [key, button, label] of [
+      ['build', build, '建造演示'],
+      ['line', produce, '出兵演示'],
+    ]) {
+      button.setAttribute('aria-pressed', String(study === key));
+      button.textContent = study === key ? '退出演示' : label;
+    }
   }
-  build.onclick = () => assembly(!assembling);
-  toggle.onclick = () => pauseDemo(!held);
+  build.onclick = () => selectStudy(study ? '' : 'build');
+  produce.onclick = () => selectStudy(study ? '' : 'line');
+  toggle.onclick = () => {
+    if (held && study === 'line' && seconds >= buildSeconds) seconds = 0;
+    pauseDemo(!held);
+  };
   progress.oninput = () => {
-    pauseDemo(true);
     seconds = (progress.valueAsNumber / 1000) * buildSeconds;
+    pauseDemo(true);
   };
   const make = (tag, text) => {
     const node = document.createElement(tag);
@@ -249,8 +283,7 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     active?.release();
     active = renderer.specimen(displayUnit(team, faction, k, spec.hp));
     display.show(active, k);
-    build.hidden = mobile(k);
-    assembly(assembling && !mobile(k));
+    selectStudy((study === 'line' ? k === 'factory' : !mobile(k)) ? study : null);
     const [title, description] = catalogText[faction][k];
     el('model-title').textContent = title;
     el('model-copy').textContent = description;
@@ -296,7 +329,7 @@ export function guide(game, renderer, onOpen, onClose, subject) {
   for (const f of factions) {
     const b = make('button', names[f]);
     b.dataset.race = f;
-    b.onclick = () => choose(f);
+    b.onclick = () => choose(f, catalogText[f][kind] ? kind : undefined);
     el('races').append(b);
   }
   el('turntable-reset').onclick = () => display.reset();
@@ -305,7 +338,7 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     cancelAnimationFrame(frame);
     active?.release();
     active = null;
-    assembly(false);
+    selectStudy(null);
     onClose();
   });
   panel.addEventListener('click', (e) => {
@@ -321,13 +354,18 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     else choose(faction);
     function loop(ts) {
       if (!panel.open) return;
-      if (assembling) {
+      const line = study === 'line';
+      if (study) {
         if (previous && !held) seconds += Math.min(0.08, (ts - previous) / 1000);
         previous = ts;
-        const v = siteProgress(seconds),
-          phase = sitePhase(faction, v),
-          percent = Math.floor(v * 100) + '%';
-        const position = Math.round(v * 1000);
+        if (line && seconds >= buildSeconds && !held) {
+          seconds = buildSeconds;
+          pauseDemo(true);
+        }
+        const v = line ? seconds / buildSeconds : siteProgress(seconds),
+          phase = (line ? linePhase : sitePhase)(faction, v),
+          position = Math.round(v * 1000),
+          percent = Math.floor(position / 10) + '%';
         if (progress.valueAsNumber !== position) progress.value = position;
         if (el('site-phase').textContent !== phase) el('site-phase').textContent = phase;
         if (el('site-ratio').textContent !== percent) {
@@ -335,9 +373,9 @@ export function guide(game, renderer, onOpen, onClose, subject) {
           progress.style.setProperty('--position', percent);
           progress.setAttribute('aria-valuetext', phase + ' ' + percent);
         }
-        active.pose(seconds, 'build', v);
+        active.pose(seconds, study, v);
       } else active.pose(ts / 1000, 'action');
-      display.draw(ts, assembling);
+      display.draw(ts, study === 'build', line ? seconds / buildSeconds : null);
       frame = requestAnimationFrame(loop);
     }
     loop(performance.now());

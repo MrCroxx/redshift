@@ -1,4 +1,5 @@
 import { HZ } from './engine.js';
+import { kinds, mobile } from './roster.js';
 
 // The observer may bookmark a meeting only if all three teams actually
 // fired into the same area. Kills, map centre and spawn order are irrelevant.
@@ -30,7 +31,13 @@ export function skirmishes() {
       if (!frame.shots.length) return;
       recent = recent.filter((p) => frame.tick - p.tick < 30);
       for (const s of frame.shots)
-        recent.push({ x: (s.x + s.bx) / 2, y: (s.y + s.by) / 2, team: s.team, tick: frame.tick });
+        recent.push({
+          x: (s.x + s.bx) / 2,
+          y: (s.y + s.by) / 2,
+          team: s.team,
+          tick: frame.tick,
+          unit: mobile(kinds[s.k]) ? s.source : 0,
+        });
       for (const shot of recent.slice(-frame.shots.length)) {
         const local = recent.filter((p) => Math.hypot(p.x - shot.x, p.y - shot.y) < 9.5);
         const count = [0, 0, 0];
@@ -38,10 +45,19 @@ export function skirmishes() {
         if (!Math.min(...count)) continue;
         // The harmonic mean rewards sustained fire from all three sides.
         // One burst weapon cannot outweigh a balanced exchange on its own.
-        const score = 3 / (1 / count[0] + 1 / count[1] + 1 / count[2]);
+        const strength = 3 / (1 / count[0] + 1 / count[1] + 1 / count[2]);
+        // Prefer several independent attackers over a lone roof gun
+        // returning fire after its entire force has already fallen.
+        const active = local.filter((p) => p.unit);
+        const armies = new Set(active.map((p) => p.team)).size;
+        const shooters = new Set(active.map((p) => p.unit)).size;
+        const score = strength + Math.min(9, shooters) * 0.29 + (armies === 3 ? 2.35 : 0);
         if (score > best) {
           best = score;
-          mark = { tick: local[0].tick, end: frame.tick, x: shot.x, y: shot.y, volleys: count };
+          // Give each side equal weight in the centre, regardless of
+          // cooldown. The trigger shot may come from the edge of the fight.
+          const centre = (axis) => local.reduce((sum, p) => sum + p[axis] / count[p.team], 0) / 3;
+          mark = { tick: local[0].tick, end: frame.tick, x: centre('x'), y: centre('y'), volleys: count };
         }
       }
     },

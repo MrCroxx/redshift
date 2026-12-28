@@ -2,7 +2,7 @@ import { byId, clock, icon } from './common.js';
 
 // A chapter has one action, shared by a tick on the filmstrip and an
 // accessible, time-ordered menu. Never retain a label across a POV switch.
-export function chapters(log) {
+export function chapters(log, highlights) {
   const clips = byId('cuts'),
     menu = byId('chapter-list'),
     button = byId('chapters-open'),
@@ -31,6 +31,16 @@ export function chapters(log) {
     .filter(({ tick }) => Number.isInteger(tick) && tick >= 0 && tick <= log.tick)
     .sort((a, b) => a.tick - b.tick);
   for (const { el } of entries) clips.append(el);
+  // Tactical studies are also reachable via the layer menu. List them
+  // here without duplicating timeline pins or moving those controls.
+  const studies = highlights
+    .filter((k) => log[k])
+    .map((k) => ({
+      el: byId(k),
+      title: byId(k).firstChild.textContent,
+      tick: log[k].tick,
+      layer: true,
+    }));
   let shown = [];
   function opened(value) {
     menu.hidden = !value;
@@ -103,16 +113,21 @@ export function chapters(log) {
         el.removeAttribute('data-label');
         el.removeAttribute('style');
       }
+    const items = group.hidden
+      ? []
+      : [...shown, ...studies.filter(({ el }) => !el.hidden)].sort((a, b) => a.tick - b.tick);
     menu.replaceChildren(
-      ...shown.map(({ el, title, tick }) => {
+      ...items.map(({ el, title, tick, layer }) => {
         const item = document.createElement('button');
         const time = document.createElement('span');
         time.textContent = clock(tick);
         item.dataset.chapter = el.id;
         item.append(time, title);
-        const label = clock(tick) + '　' + title;
-        el.dataset.label = label;
-        el.setAttribute('aria-label', label);
+        if (!layer) {
+          const label = clock(tick) + '　' + title;
+          el.dataset.label = label;
+          el.setAttribute('aria-label', label);
+        }
         item.onclick = () => {
           opened(false);
           button.focus({ preventScroll: true });

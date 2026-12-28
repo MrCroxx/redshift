@@ -102,6 +102,9 @@ async function check(dir) {
       times.toSorted((a, b) => a - b),
     );
     assert(ids.includes('crossfire') && ids.includes('expansion') && ids.includes('decision'));
+    for (const k of ['cross', 'transfer', 'ridge', 'tremor', 'sound']) {
+      if (log[k]) assert.equal(ids.filter((id) => id === k).length, 1);
+    }
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.chapter), ids[0]);
     await page.keyboard.press('Escape');
@@ -167,6 +170,30 @@ async function check(dir) {
       await page.waitForFunction(() => +document.querySelector('#site-progress').value > 425);
       await click('#catalog [data-kind="truck"]');
       assert(await $('#turntable-build').isHidden());
+      assert(await $('#site-study').isHidden());
+      assert(await $('#turntable-line').isHidden());
+      await click('#catalog [data-kind="factory"]');
+      await click('#turntable-line');
+      for (const value of [1000, 750, 0, 1000]) {
+        await $('#site-progress').evaluate((input, v) => {
+          input.value = v;
+          input.dispatchEvent(new Event('input'));
+        }, value);
+        await page.waitForFunction(
+          (v) => document.getElementById('site-ratio').textContent === v / 10 + '%',
+          value,
+        );
+        if (value === 1000) assert.equal(await $('#site-phase').textContent(), '交付');
+        if (value === 750)
+          assert.equal(
+            await $('#site-phase').textContent(),
+            { human: '压合装甲', shell: '重壳出腔', array: '吊装机体' }[f],
+          );
+      }
+      assert.equal(await $('#site-play').textContent(), '重播');
+      await click('#site-play');
+      await page.waitForFunction(() => +document.getElementById('site-progress').value < 500);
+      await click('#turntable-line');
       assert(await $('#site-study').isHidden());
     }
     await click('#guide-exit');
@@ -292,7 +319,10 @@ async function check(dir) {
     console.log('Three observers, expansion, crossfire, rewind and final result passed');
     await page.goto(pathToFileURL(join(root, 'codex.html')).href);
     await page.waitForSelector('.item');
+    assert.equal(await $('#name').textContent(), '装配车间');
+    assert(await $('#scrub').isVisible());
     let count = 0,
+      lines = 0,
       sites = 0;
     const inspect = async () => {
       await page.evaluate(
@@ -312,6 +342,24 @@ async function check(dir) {
         await click('[data-mode=action]');
         await inspect();
         count++;
+        if ((await $('[data-mode=action]').textContent()) === '出兵') {
+          lines++;
+          await page.setViewportSize({ width: 390, height: 844 });
+          for (const v of [910, 1000, 355, 350, 0, 1000]) {
+            await $('#time').evaluate((e, v) => {
+              e.value = v;
+              e.dispatchEvent(new Event('input'));
+            }, v);
+            await inspect();
+            assert.equal(await $('#percent').textContent(), Math.floor(v / 10) + '%');
+            if (v === 1000) assert.equal(await $('#phase').textContent(), '交付');
+          }
+          await click('#pause');
+          await page.waitForFunction(() => +document.getElementById('time').value < 500);
+          await click('[data-mode=idle]');
+          assert(await $('#scrub').isHidden());
+          await page.setViewportSize({ width: 1440, height: 900 });
+        }
         if (await $('[data-mode=build]').isVisible()) {
           await click('[data-mode=build]');
           sites++;
@@ -328,6 +376,7 @@ async function check(dir) {
     }
     assert.equal(count, 47);
     assert.equal(sites, 21);
+    assert.equal(lines, 3);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.keyboard.press('/');
     await page.keyboard.type('bulwark');
@@ -339,7 +388,7 @@ async function check(dir) {
     await click('#source button');
     assert.equal(await $('#name').textContent(), '成壳间');
     await inspect();
-    console.log('Offline codex, all 47 entries and 21 reversible site animations passed');
+    console.log('Offline codex, 47 entries, 21 sites and three reversible production lines passed');
   } finally {
     await browser.close();
   }

@@ -3,11 +3,12 @@ import { caldera, factions, names, mobile, technology, upgraded, large } from '.
 import { portrait, portraits } from './cast/sheet.js';
 import { icon } from './cast/common.js';
 import { materials } from './geometry.js';
-import { models } from './actors.js';
+import { models, releaseActor } from './actors.js';
 import { hasDetail } from './pbr.js';
 import { special } from './expedition/rig.js';
 import { turntable, displayUnit, stats, madeBy, sourceLabel } from './expedition/guide.js';
-import { specimen, releaseActor, buildSeconds, siteProgress, sitePhase } from './expedition/demo.js';
+import { linePhase } from './expedition/line-study.js';
+import { specimen, buildSeconds, siteProgress, sitePhase } from './expedition/demo.js';
 import { catalogText, projectName, projectEffects, unitName } from '../lexicon.js';
 
 const $ = (id) => document.getElementById(id);
@@ -157,7 +158,11 @@ function research(key) {
       '</p>';
   }
 }
+function lineMode() {
+  return entry.kind === 'factory' && mode === 'action';
+}
 function pause(value) {
+  if (!value && lineMode() && elapsed >= buildSeconds) elapsed = 0;
   paused = value;
   $('pause').textContent = value ? '▷' : 'Ⅱ';
   dirty = true;
@@ -165,7 +170,8 @@ function pause(value) {
 function switchMode(m) {
   mode = m;
   for (const el of document.querySelectorAll('[data-mode]')) pressed(el, el.dataset.mode === m);
-  $('scrub').hidden = m !== 'build';
+  $('scrub').hidden = m !== 'build' && !lineMode();
+  $('time').setAttribute('aria-label', lineMode() ? '出兵演示进度' : '施工进度');
   elapsed = 0;
   pause(false);
 }
@@ -202,14 +208,23 @@ function show(u, push = true) {
       (f === 'shell' && k === 'hq' ? '也可消耗采集壳与 105 材料原地扎根。' : '');
   $('note').hidden = !$('note').textContent;
   const action = document.querySelector('[data-mode=action]');
-  action.textContent = k === 'lab' ? '研发' : k === 'truck' ? '采掘' : spec.damage ? '攻击' : '运作';
+  action.textContent =
+    k === 'factory'
+      ? '出兵'
+      : k === 'lab'
+        ? '研发'
+        : k === 'truck'
+          ? '采掘'
+          : spec.damage
+            ? '攻击'
+            : '运作';
   document.querySelector('[data-mode=build]').hidden = mobile(k);
   list();
   research(null);
   active?.release();
   const model = { ...displayUnit(team, f, k, spec.hp), duration: spec.time };
   const a = modelsHere.create(model, hasDetail(k) || special(model), true);
-  active = specimen(a, model, releaseActor);
+  active = specimen(a, model, releaseActor, modelsHere);
   table.show(active, k);
   switchMode(mode === 'build' && mobile(k) ? 'action' : mode);
 }
@@ -290,20 +305,28 @@ function render(ts) {
   if (!paused && last) elapsed += Math.min(0.08, (ts - last) / 1000);
   last = ts;
   if (!paused || dirty) {
-    const v = mode === 'build' ? siteProgress(elapsed) : 1;
-    if (mode === 'build') {
-      $('time').value = Math.round(v * 1000);
-      $('percent').textContent = Math.floor(v * 100) + '%';
-      $('phase').textContent = sitePhase(entry.faction, v);
+    const line = lineMode();
+    if (line && elapsed >= buildSeconds) {
+      elapsed = buildSeconds;
+      pause(true);
     }
-    active.pose(elapsed, mode, v);
-    table.draw(elapsed * 1000, mode === 'build');
+    const v = line ? elapsed / buildSeconds : mode === 'build' ? siteProgress(elapsed) : 1;
+    if (mode === 'build' || line) {
+      $('time').value = Math.round(v * 1000);
+      $('percent').textContent = Math.floor($('time').valueAsNumber / 10) + '%';
+      const phase = (line ? linePhase : sitePhase)(entry.faction, v);
+      $('phase').textContent = phase;
+      $('time').setAttribute('aria-valuetext', phase + ' ' + $('percent').textContent);
+    }
+    active.pose(elapsed, line ? 'line' : mode, v);
+    table.draw(elapsed * 1000, mode === 'build', line ? v : null);
     pressed($('rotate'), table.rotating);
     dirty = false;
   }
   requestAnimationFrame(render);
 }
-const route = () => show(lookup(...location.hash.slice(1).split('/')) || entries[0], false);
+const route = () =>
+  show(lookup(...location.hash.slice(1).split('/')) || lookup('human', 'factory'), false);
 window.addEventListener('hashchange', route);
 route();
 render(performance.now());

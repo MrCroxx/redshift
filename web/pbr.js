@@ -9,6 +9,7 @@ import { assemble } from './motion.js';
 import { workshop } from '../art/source/workshop.js';
 import workshopAO from '../art/models/workshop.ao';
 import * as T from 'three';
+import { fieldLight } from './field-light.js';
 import { lander } from '../art/source/lander.js';
 import { gothic } from '../art/source/gothic.js';
 import { geometry } from '../art/source/mesh.js';
@@ -35,7 +36,13 @@ export function rockSurface(x, y) {
     t.flipY = true;
     t.repeat.set(x, y);
   }
-  return { normalMap, normalScale: new T.Vector2(1.4, 1.4), roughnessMap: mask, aoMap: mask, roughness: 1 };
+  return {
+    normalMap,
+    normalScale: new T.Vector2(1.4, 1.4),
+    roughnessMap: mask,
+    aoMap: mask,
+    roughness: 1,
+  };
 }
 let materials;
 function coatings() {
@@ -95,6 +102,7 @@ function coatings() {
         roughnessFactor=clamp(roughnessFactor+.18*(grit-.5)-lip*.24,.23,.91);
       `,
           );
+      fieldLight(shader);
     };
   }
   return set;

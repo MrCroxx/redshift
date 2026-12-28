@@ -6,7 +6,7 @@ const silver = [0xbcb4a6, 0.84, 0.38],
 // The moving interferometers share the walkers' two-link planted feet.
 // Every mirror is supported. The open spaces between them are deliberate.
 export function optics(kind, c, { legs, lens, pin, lattice, foundation }) {
-  const { body, high, light, paint, ball, beam, group, ring, rod, box, disc, tube, sheet } = c;
+  const { body, high, light, paint, ball, beam, keel, group, ring, rod, box, disc, tube, sheet } = c;
   const strip = (g, a, b, m, w = 0.014) => beam(g, m, a, b, w, w * 0.74);
   function knife(g, a, b, width) {
     const q = lerp(a, b, 0.73);
@@ -43,35 +43,83 @@ export function optics(kind, c, { legs, lens, pin, lattice, foundation }) {
     lens(g, [0, 0, z + 0.059], r * 0.394);
   }
   if (kind === 'needle') {
-    legs(0.422, 0.419, 3, 0.648);
-    const head = group(body, 'Turret', [0, 0.453, 0]);
-    const receiver = group(head, 'reed', [0, 0.047, -0.045]);
-    // An asymmetric three-pronged comb, tilted aft at running speed.
-    for (let i = 0; i < 3; i++) {
-      const h = [0.498, 0.826, 0.611][i],
-        x = (i - 1) * 0.122;
-      const a = [x * 0.42, 0.02, 0.051],
-        knee = [x * 1.23, 0.14, -0.048],
-        tip = [x * 1.48, h, -0.139 - 0.044 * i];
-      beam(receiver, iron, a, knee, 0.073, 0.058);
-      knife(receiver, knee, tip, i === 1 ? 0.084 : 0.055);
-      if (high) {
-        strip(
-          receiver,
-          add(knee, [0.027, 0.036, 0.042]),
-          add(tip, [0.024, -0.036, 0.037]),
-          silver,
-          0.007,
-        );
-        for (let j = 0; j < 5; j++)
-          box(
-            receiver,
-            j === 0 ? garnet : edge,
-            add(lerp(knee, tip, 0.133 + j * 0.028), [0, 0, 0.026]),
-            [0.039, 0.007, 0.009],
-          );
-      }
+    // The survey head hangs inside a slotted C frame. It is stabilised
+    // above the low, four-legged gait, unlike the stationary fork.
+    legs(0.424, 0.35, 4, 0.746);
+    const head = group(body, 'Turret', [0, 0.408, 0]);
+    const receiver = group(head, 'reed', [0, 0.056, -0.04]);
+    const curve = (t) => {
+      const a = 4.138 * t - 0.39;
+      return [-0.061 - 0.363 * Math.sin(a), 0.436 - 0.391 * Math.cos(a), -0.119 + 0.072 * Math.cos(a)];
+    };
+    const section = (t, i) => {
+      const [x, y, z] = curve(t);
+      const weight = 0.46 + 0.68 * (1 - t) + 0.13 * Math.cos(11 * t);
+      return [x, y, z + i * 0.046, 0.071 * weight, 0.111 * weight];
+    };
+    const steps = high ? 20 : 12;
+    for (const s of sides)
+      keel(
+        receiver,
+        s > 0 ? carbon : iron,
+        path(steps, (t) => section(t, s)),
+        [0, 0, 1],
+      );
+    tube(
+      receiver,
+      black,
+      path(steps, (t) => curve(t)),
+      0.026,
+      0.012,
+      6,
+      steps,
+    );
+    for (let i = 0; i < 7; i++) {
+      const t = 0.071 + 0.116 * i;
+      const point = (offset, d = 0.09) => {
+        const [x, y, z] = curve(t + offset);
+        return [x, y, z + d * (1.18 - 0.56 * t)];
+      };
+      const bit = i === 2 || i === 3 ? paint : i === 6 ? garnet : edge;
+      beam(receiver, bit, point(-0.008), point(0.008), 0.021, 0.073, 0.003);
+      if (high) strip(receiver, point(0.017), point(0.064), silver, 0.008);
     }
+    // Stepped mirror segments tighten towards the outer tip. A second
+    // comb leans out of the focal plane, like the shelter over the hub.
+    for (let i = 0; i < 9; i++) {
+      const t = 0.15 + i * 0.087;
+      const [x, y, z] = curve(t);
+      const length = 0.051 + 0.211 * Math.sin(Math.PI * t) ** 1.5;
+      const edge = [x * 0.813, y + 0.06, z + 0.021];
+      const peak = [x + 0.125 * t, y + length, z - 0.226 * (1 - t) - 0.097];
+      keel(receiver, i === 6 ? paint : carbon, [
+        [...edge, 0.036, 0.043],
+        [x, y + 0.009, z - 0.063, 0.083, 0.057],
+        [x + 0.045 * t, y + length * 0.83, z - 0.217 * (1 - t) - 0.062, 0.062, 0.048],
+        [...peak, 0.016, 0.025],
+      ]);
+      if (high) strip(receiver, [x + 0.007, y + 0.011, z - 0.091], peak, silver, 0.008);
+    }
+    const axis = [0.003, 0.128, -0.04];
+    rod(receiver, iron, [0, 0, 0], axis, 0.091, 0.074, 8);
+    knife(receiver, axis, [0.094, 0.393, -0.081], 0.089);
+    const socket = group(receiver, 'reticle', [0.098, 0.443, -0.093]);
+    iris(socket, 0.119, 0, 8);
+    const top = curve(1);
+    knife(receiver, top, add(top, [0.136, 0.039, 0.001]), 0.051);
+    // A short counterweight sweeps the other side of the aperture.
+    keel(
+      receiver,
+      carbon,
+      [
+        [0.061, 0.043, -0.023, 0.071, 0.078],
+        [0.305, 0.13, -0.021, 0.103, 0.11],
+        [0.381, 0.347, -0.047, 0.039, 0.066],
+        [0.41, 0.546, -0.054, 0.013, 0.026],
+      ],
+      [0, 0, 1],
+    );
+    box(receiver, paint, [0.354, 0.271, -0.041], [0.076, 0.061, 0.056], [0, 0, -0.364]);
     for (const s of sides) {
       tube(
         head,
@@ -212,7 +260,21 @@ export function optics(kind, c, { legs, lens, pin, lattice, foundation }) {
   }
 }
 export function opticsPose(parts, p, beat) {
-  if (parts.reed) parts.reed.rotation.x = -0.149 * p.run + 0.036 * Math.sin(beat * 0.63);
+  if (parts.reed) {
+    parts.reed.rotation.x = -0.093 * p.run + 0.036 * Math.sin(beat * 0.63);
+    parts.reticle.rotation.z = 0.3 * Math.sin(beat) + p.time * 0.43;
+    parts.reticle.rotation.y = 0.301 * Math.sin(beat * 0.716);
+    parts.reticle.rotation.x = 0.93 - 1.068 * p.aperture;
+  }
+  if (parts.shutter1) {
+    // The flaps expose the forward baseline when the feet settle.
+    const open = p.aperture;
+    for (const s of sides) {
+      const fin = parts['shutter' + s];
+      fin.rotation.z = -s * (0.13 + open * 0.48 + p.charge * 0.039);
+      fin.rotation.x = -0.21 * (1 - open);
+    }
+  }
   if (parts.objective) parts.objective.rotation.z = p.time * 0.34 + p.charge * 0.31 - 0.273 * p.kick;
   if (parts.inductor1)
     for (const s of sides) {

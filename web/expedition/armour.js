@@ -231,9 +231,39 @@ export function armour(kind, team, high) {
     const sweep = group(head, 'turntable', [0, 0.141, -0.056]);
     disc(sweep, iron, [0, -0.023, 0], 0.111, 0.053);
     for (const s of sides) {
-      beam(sweep, black, [0, 0.029, 0], [0.226 * s, 0.101, -0.079], 0.049, 0.073, 0.009);
-      box(sweep, paint, [0.175 * s, 0.125, -0.06], [0.086, 0.047, 0.083], [0, 0.37 * s, 0.22 * s]);
-      box(sweep, light, [0.163 * s, 0.094, -0.014], [0.069, 0.016, 0.016], [0, 0.34 * s, 0.22 * s]);
+      // The split receiver stows over the bustle while travelling. On
+      // each active sweep the two armoured wings lock into a long baseline.
+      const hinge = group(sweep, 'aerial' + s, [s * 0.076, 0.033, 0]);
+      rod(sweep, black, [s * 0.071, -0.027, -0.043], [s * 0.071, 0.037, -0.041], 0.044, 0.037);
+      rod(hinge, brass, [0, -0.032, 0], [0, 0.071, 0], 0.039, 0.032);
+      const tip = [s * 0.319, 0.097, -0.084];
+      keel(
+        hinge,
+        coat,
+        [
+          [0, 0.027, 0, 0.108, 0.087],
+          [s * 0.099, 0.061, -0.031, 0.156, 0.114],
+          [s * 0.238, 0.091, -0.066, 0.123, 0.139],
+          [...tip, 0.059, 0.085],
+        ],
+        [0, 0, 1],
+      );
+      beam(hinge, paint, [s * 0.081, 0.114, -0.029], [s * 0.243, 0.168, -0.07], 0.069, 0.023, 0.004);
+      beam(hinge, black, [s * 0.046, 0.061, 0.066], [s * 0.273, 0.102, -0.014], 0.052, 0.069, 0.006);
+      beam(hinge, light, [s * 0.058, 0.066, 0.093], [s * 0.264, 0.102, 0.022], 0.013, 0.018);
+      rod(hinge, copper, [s * 0.053, 0.142, -0.107], [s * 0.267, 0.175, -0.123], 0.009, 0.006);
+      if (high)
+        for (let j = 0; j < 5; j++) {
+          const x = 0.063 + j * 0.045;
+          box(
+            hinge,
+            iron,
+            [s * x, 0.063 + 0.147 * x, 0.099 - 0.336 * x],
+            [0.011, 0.061, 0.013],
+            [0, 0.319 * s, 0.14 * s],
+          );
+        }
+      casing(hinge, iron, tip, [-0.082, 0.013, 0.028, 0.044], [0.041, 0, 0.034, 0.029]);
     }
     optic(head, [-0.128, 0.033, 0.15], 0.05);
     const gun = group(head, 'recoil', [0.023, 0.015, 0.165]);
@@ -543,6 +573,11 @@ export function driveArmour(parts, p, scale) {
   const travel = p.stride / scale;
   if (parts.Turret?.userData.lift) parts.Turret.position.y = parts.Turret.userData.rest.p.y;
   for (const s of sides) {
+    const aerial = parts['aerial' + s];
+    if (aerial) {
+      aerial.rotation.y = s * (0.914 - 0.89 * p.scan);
+      aerial.rotation.z = s * (0.12 + 0.26 * p.scan);
+    }
     const steer = Math.max(-0.39, Math.min(0.39, p.yawSpeed * 0.7));
     for (let i = 0; i < 3; i++) {
       const wheel = parts['axle' + s + '_' + i];

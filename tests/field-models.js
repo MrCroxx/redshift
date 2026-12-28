@@ -47,6 +47,8 @@ function bounds(a, u, label) {
     const p = sampleMotion(a.motion, 0);
     Object.assign(p, {
       time: 0.39 * i,
+      scan: (i >> 1) % 2,
+      aperture: (i >> 2) % 2,
       aim: (Math.PI * i) / 4,
       hull: radius[u.kind] ? 0.65 * i : 0,
       run: i % 2,
@@ -62,6 +64,16 @@ function bounds(a, u, label) {
     });
     if (u.kind === 'bulwark') p.strikePreview = (i - 9) * 0.05;
     poseActor(a, 0, flat, p);
+    // Folded and extended survey gear stay inside the collision disk
+    // even as the suspension and independently turning optics disagree.
+    if (
+      ['outrider', 'skitter', 'needle'].includes(u.kind) ||
+      (u.kind === 'guard' && u.faction === 'array')
+    ) {
+      p.roll = Math.sin(i * 2.13);
+      p.heave = Math.cos(i * 0.79);
+      poseActor(a, 0, (x, z) => 0.296 * Math.sin((x * Math.sin(i) + z * Math.cos(i)) * 2.48), p);
+    }
     const r = extent(a, !!radius[u.kind]);
     assert(
       r > 0 && r <= allowed + 0.0001,

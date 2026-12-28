@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { fieldLight } from './field-light.js';
 export const TAU = Math.PI * 2;
 export function rng(seed) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -59,6 +60,7 @@ function alloy(tex, stone, grain) {
    if(max(max(vColor.r,vColor.g),vColor.b)>1.01)totalEmissiveRadiance+=vColor.rgb;
   `,
       );
+    if (!stone) fieldLight(s);
   };
   return m;
 }

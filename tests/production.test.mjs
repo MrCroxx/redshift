@@ -150,3 +150,22 @@ test('two powered sockets can share a factory but cannot pool unrelated partial 
   assert.equal(scene.clips.linkup.worker, v.id);
   assert.equal(scene.clips.linkup.tick, 3);
 });
+
+test('a sentry opens at rest, a moving needle holds its lens steady, and resin closes both', () => {
+  for (const kind of ['guard', 'needle']) {
+    const u = { id: 44, team: 0, kind, faction: 'array', x: 25, y: 22, aim: 0, face: 0, still: 0 };
+    let m = advanceMotion(null, u, 0);
+    assert.equal(sampleMotion(m, 0).aperture, kind === 'guard' ? 0 : 1);
+    for (let t = 1; t <= 10; t++) m = advanceMotion(m, { ...u, still: t }, t);
+    assert.equal(sampleMotion(m, 0).aperture, 1);
+    m = advanceMotion(m, { ...u, still: 11, resin: 25 }, 11);
+    assert.equal(sampleMotion(m, 0).aperture, 1);
+    m = advanceMotion(m, { ...u, still: 12, resin: 24 }, 12);
+    const mid = sampleMotion(m, 0.5).aperture;
+    assert(mid > 0 && mid < 1);
+    m = advanceMotion(m, { ...u, still: 14, resin: 22 }, 14);
+    assert.equal(sampleMotion(m, 0).aperture, 0);
+    const enemy = advanceMotion(null, { ...u, coated: true }, 15, undefined, undefined, 1);
+    assert.equal(sampleMotion(enemy, 0).aperture, 0);
+  }
+});

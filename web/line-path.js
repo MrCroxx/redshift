@@ -40,6 +40,14 @@ export function loadingPose(u, prior, tick, ratio, departure) {
     u.progress ?? 0,
     ratio,
   );
+  const run =
+    departure?.kind === kind && tick >= departure.from && tick < departure.tick
+      ? ease((tick + ratio - departure.from) / (departure.tick - departure.from))
+      : 0;
+  return rampPose(u, kind, p, run, departure);
+}
+
+export function rampPose(u, kind, p, run, departure) {
   const shell = !!u.brood,
     array = u.faction === 'array',
     hq = u.kind === 'hq';
@@ -49,10 +57,6 @@ export function loadingPose(u, prior, tick, ratio, departure) {
   const lift = ease((p - (shell ? 0.62 : 0.31)) / (shell ? 0.24 : 0.34));
   if (!lift) return;
   const depth = mix(hq ? 0.51 : array ? 0.03 : 0.46, 1.418 - radius[kind], ease((p - 0.61) / 0.31));
-  const run =
-    departure?.kind === kind && tick >= departure.from && tick < departure.tick
-      ? ease((tick + ratio - departure.from) / (departure.tick - departure.from))
-      : 0;
   const x = mix(c * depth + s * side, departure ? departure.x - u.x : 0, run);
   const z = mix(s * depth - c * side, departure ? departure.y - u.y : 0, run);
   const h = (array ? 0.157 : shell ? 0.056 : 0.12) * (1 - run);

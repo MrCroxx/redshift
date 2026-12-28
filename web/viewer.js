@@ -801,7 +801,7 @@ const landmarks = [
   ...Object.values(siteChapters),
   ...Object.values(lineChapters),
 ];
-const syncChapters = chapters(log);
+const syncChapters = chapters(log, highlights);
 function showBookmarks() {
   for (const k of highlights) {
     const el = $('#' + k),

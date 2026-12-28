@@ -71,15 +71,16 @@ export function models(mat) {
           : body.children[0],
       root = new T.Group();
     // Arena scale aligns the load-bearing hull with the simulation disk.
-    const scale = !exhibit
-      ? fieldScale(u, high)
-      : custom
-        ? u.faction === 'shell'
-          ? { tank: 0.918, bulwark: 0.914, guard: 0.936, hq: 0.945, drone: 0.888 }[k] || 1
-          : u.faction === 'human' && k === 'listener'
-            ? 0.834
-            : 1
-        : ({ tank: 0.718, truck: 0.77, drone: 0.91, hq: 0.84, factory: 0.86 }[k] ?? 1);
+    const scale =
+      !exhibit || k === 'factory'
+        ? fieldScale(u, high)
+        : custom
+          ? u.faction === 'shell'
+            ? { tank: 0.918, bulwark: 0.914, guard: 0.936, hq: 0.945, drone: 0.888 }[k] || 1
+            : u.faction === 'human' && k === 'listener'
+              ? 0.834
+              : 1
+          : ({ tank: 0.718, truck: 0.77, drone: 0.91, hq: 0.84 }[k] ?? 1);
     body.scale.setScalar(scale);
     root.add(body);
     if (!exhibit && !custom && k === 'tank') {
@@ -117,4 +118,15 @@ export function models(mat) {
   }
 
   return { create, prepare };
+}
+
+export function releaseActor(a) {
+  a.root.removeFromParent();
+  a.site?.dispose();
+  a.pulse?.dispose();
+  a.wear?.dispose();
+  for (const light of a.lights) light.material.dispose();
+  a.body.traverse((m) => {
+    if (m.isSkinnedMesh) m.skeleton.dispose();
+  });
 }

@@ -53,6 +53,8 @@ export function joints(body) {
   return { parts, legs, arms, wings, blades, eggs };
 }
 const tau = Math.PI * 2;
+const up = new T.Vector3(0, 1, 0),
+  axisYaw = new T.Quaternion();
 const toe = new T.Vector3(),
   axis = new T.Vector3(0, 0, 1);
 // Alternating support phases. The planted foot slides backward relative to
@@ -129,6 +131,16 @@ export function animate(a, p, height) {
     );
     body.position.y = -0.026 * p.shock - 0.018 * kick - 0.026 * p.fill;
   }
+  if (k === 'outrider') {
+    // Rotate around the sprung chassis, not the ground contact. Stay
+    // below the stops of the levelling ring when cresting a sharp ridge.
+    body.rotation.x = clamp(body.rotation.x, -0.326, 0.326);
+    body.rotation.z = clamp(body.rotation.z, -0.126, 0.126);
+    const h = 0.284 * body.scale.x;
+    toe.set(0, h, 0).applyQuaternion(body.quaternion);
+    body.position.x = -toe.x;
+    body.position.z = -toe.z;
+  }
   if (p.down && (k === 'flak' || k === 'breaker')) {
     // Drop the struck bogie and recover its travel during a repair.
     body.position.y -= 0.031 * p.down;
@@ -203,10 +215,15 @@ export function animate(a, p, height) {
           : target;
     if (k === 'tank' || k === 'lance') b.Turret.rotation.x = -0.094 * p.deploy - 0.028 * kick;
   }
+  if (k === 'outrider' || k === 'needle' || (u.faction === 'array' && k === 'guard')) {
+    // The survey heads share a stabilised bearing with their gun.
+    // Keep the optical plane horizontal above uneven ground.
+    b.Turret.quaternion.copy(body.quaternion).invert().multiply(axisYaw.setFromAxisAngle(up, p.aim));
+  }
   if (k === 'outrider' || k === 'breaker' || k === 'bastion') driveArmour(b, p, body.scale.x);
   if (u.faction === 'shell') broodPose(b, p, beat);
   if (u.faction === 'array') opticsPose(b, p, beat);
-  if (b.valve1) {
+  if (b.valve1 || b.scute1) {
     // Let the feet conform to the slope while the flexible collar holds
     // the heavy shield above the centre of support. Tilting the whole
     // assembly around the ground contact made the high rim cross its disk.
@@ -218,6 +235,8 @@ export function animate(a, p, height) {
     mantle.position.set(y * Math.sin(bank), y * Math.cos(bank), -h * Math.sin(incline));
     mantle.rotation.x -= 0.69 * incline;
     mantle.rotation.z -= 0.69 * bank;
+  }
+  if (b.valve1) {
     // The seam opens slowly to tension the inner leaves. Closure starts
     // just before contact. The hinge, gills and diaphragm settle at
     // different rates, so the whole animal reacts to the same impulse.

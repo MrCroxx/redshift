@@ -1,7 +1,8 @@
+import { radius } from '../roster.js';
 import { factoryFloor, emptyFloor } from './line.js';
 import { flightHeight } from './footprint.js';
-import { specimen as exhibit, releaseActor } from './expedition/demo.js';
-import { models } from './actors.js';
+import { specimen as exhibit } from './expedition/demo.js';
+import { models, releaseActor } from './actors.js';
 import { nearestHit, preparePicking } from './picking.js';
 import { quality as renderQuality, shadowClock } from './quality.js';
 import { sightLayer } from './cast/sight.js';
@@ -155,7 +156,9 @@ export function renderer(canvas, land, setup, homes) {
     if (footSize || (custom && k !== 'drone')) {
       const sh = new T.Mesh(foot, shadow);
       sh.position.y = 0.043;
-      sh.userData.diameter = (footSize ?? 1.556) * scale;
+      // Match the tile-space footprint even for a lightweight distant
+      // mesh. The same wheelbase casts the same contact shadow at both LODs.
+      sh.userData.diameter = radius[k] && !exhibit ? radius[k] * 2.55 : (footSize ?? 1.556) * scale;
       sh.scale.setScalar(sh.userData.diameter);
       actor.contactShadow = sh;
       root.add(sh);
@@ -786,7 +789,7 @@ export function renderer(canvas, land, setup, homes) {
     const a = actor(u, hasDetail(u.kind) || special(u), true);
     a.root.removeFromParent();
     if (a.spill) a.body.add(a.spill);
-    return exhibit(a, u, removeActor);
+    return exhibit(a, u, removeActor, modelsOfMatch);
   }
   function trajectory(id, tick) {
     const mark = barrages.get(id + '/' + tick);
