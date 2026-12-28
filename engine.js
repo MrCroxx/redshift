@@ -127,6 +127,12 @@ export function engine(bytes, options, { compactFog = false } = {}) {
       airArmour: 0,
       scope: 'ready direct fire only, mutually exclusive targets',
     },
+    construction: {
+      contact: 'flat edge',
+      clearance: +w.tool_reach().toFixed(3),
+      dockTicks: w.dock_ticks(),
+      shellAutonomy: 0.35,
+    },
     vision: { highGround: 2.5, uphill: -1.75 },
     crossfire: { spacing: 3, angle: 30, uplink: 7, relay: 11 },
     research: {

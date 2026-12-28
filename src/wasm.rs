@@ -49,6 +49,14 @@ pub extern "C" fn duration(k: usize) -> u32 {
     TIME[k]
 }
 #[no_mangle]
+pub extern "C" fn tool_reach() -> f32 {
+    construction::TOOL_REACH
+}
+#[no_mangle]
+pub extern "C" fn dock_ticks() -> u32 {
+    construction::DOCK_TICKS
+}
+#[no_mangle]
 pub extern "C" fn cut_ticks() -> u32 {
     mining::CUT
 }

@@ -7,39 +7,89 @@ pub(super) const RESUME: u8 = 23;
 const BUSY: i32 = 20;
 const MAX_WAIT: u32 = 18 * HZ;
 
+// The chassis parks parallel to a cardinal axis. Its tool can bridge a
+// small clearance from a flat face, never the diagonal beyond a corner.
+pub(super) const TOOL_REACH: f32 = 0.14;
+pub(super) const DOCK_TICKS: u32 = 3;
+
 impl Entity {
-    fn in_reach(&self, map: &Map) -> bool {
-        let r = size(self.blueprint) as f32;
-        let extent = (self.p.0 - self.goal.0)
-            .abs()
-            .max((self.p.1 - self.goal.1).abs());
-        extent >= r + 0.5 + radius(TRUCK)
-            && distance(self.p, self.goal, self.blueprint)
-                <= if self.faction == ARRAY { 4.75 } else { 1.85 }
-            && map.los(self.p, self.goal)
+    fn socket(&self, map: &Map) -> Option<P> {
+        let (x, y) = self.p;
+        let (dx, dy) = ((x - self.goal.0).abs(), (y - self.goal.1).abs());
+        let half = size(self.blueprint) as f32 + 0.5;
+        let edge = half + radius(TRUCK);
+        if !(edge..=edge + TOOL_REACH).contains(&dx.max(dy))
+            || dx.min(dy) > half - 0.1
+            || self.bay.is_some_and(|q| dist(self.p, q) > 0.13)
+        {
+            return None;
+        }
+        let contact = if dx > dy {
+            (self.goal.0, y)
+        } else {
+            (x, self.goal.1)
+        };
+        map.los(self.p, contact).then_some(contact)
     }
+
     fn building(&self, map: &Map) -> bool {
-        self.in_reach(map)
-            && (self.face - (self.goal.1 - self.p.1).atan2(self.goal.0 - self.p.0)).cos() > 0.97
+        self.drive_speed == 0.
+            && self.work >= DOCK_TICKS
+            && self
+                .socket(map)
+                .is_some_and(|p| (self.face - (p.1 - self.p.1).atan2(p.0 - self.p.0)).cos() > 0.999)
     }
+
+    fn feeds(&self, site: &Entity, map: &Map) -> bool {
+        self.order == BUILD
+            && self.target == site.id
+            && self.kind == TRUCK
+            && self.team == site.team
+            && self.goal == site.p
+            && self.blueprint == site.kind
+            && self.hp > 0
+            && self.building(map)
+    }
+
     pub(super) fn approach(&mut self, map: &Map, snapshot: &[Entity]) {
-        if self.in_reach(map) {
+        if let Some(socket) = self.socket(map) {
             self.drive_speed = 0.;
-            self.turn_to(self.goal);
-            self.work += 1;
+            self.work = if self.turn_to(socket) {
+                self.work + 1
+            } else {
+                0
+            };
             return;
         }
-        if self.bay.is_none() || self.still > 20 && self.still.is_multiple_of(10) {
-            let r = size(self.blueprint) as f32 + 1.22;
+        // Find a service lane that will still exist once the walls close.
+        // Only this driver treats the future foundation as solid. A kit in
+        // transit must not reserve the ground for anybody else.
+        let mut preview;
+        let map = if self.target == 0 {
+            preview = map.clone();
+            preview.mark(self.goal, size(self.blueprint), true);
+            if preview.fits(self.p, radius(TRUCK)) {
+                &preview
+            } else {
+                map
+            }
+        } else {
+            map
+        };
+        if self.bay.map_or_else(
+            || self.work.is_multiple_of(HZ),
+            |p| !map.fits(p, radius(TRUCK)) || self.still > 20 && self.still.is_multiple_of(HZ),
+        ) {
+            // Leave room for the navigation tolerance on both sides.
+            let r = size(self.blueprint);
+            let offset = r as f32 + 0.5 + radius(TRUCK) + TOOL_REACH * 0.5;
             let mut positions = vec![];
-            for dx in -2i32..=2 {
-                for dy in -2i32..=2 {
-                    if dx.abs().max(dy.abs()) != 2 {
-                        continue;
-                    }
+            for (dx, dy) in [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)] {
+                for slot in -(r + 1)..=r + 1 {
+                    let side = slot as f32 * if r == 0 { 0.32 } else { 0.62 };
                     let q = (
-                        self.goal.0 + dx as f32 * r / 2.,
-                        self.goal.1 + dy as f32 * r / 2.,
+                        self.goal.0 + dx * offset - dy * side,
+                        self.goal.1 + dy * offset + dx * side,
                     );
                     if !map.fits(q, radius(TRUCK)) || !map.los(q, self.goal) {
                         continue;
@@ -50,7 +100,14 @@ impl Entity {
                             && v.kind != DRONE
                             && dist(q, v.p) < radius(TRUCK) + radius(v.kind) + 0.05
                     });
-                    positions.push((dist(q, self.p) + if crowded { 10. } else { 0. }, q));
+                    // Prefer a central socket to a long diagonal run along a
+                    // wall. A parked vehicle or blocked lane takes priority.
+                    let clear = map.traversable(self.p, q, radius(TRUCK));
+                    let score = dist(q, self.p)
+                        + side.abs() * 1.35
+                        + if clear { 0. } else { 1.5 }
+                        + if crowded { 10. } else { 0. };
+                    positions.push((score, q));
                 }
             }
             positions.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -58,6 +115,7 @@ impl Entity {
                 map.traversable(self.p, q, radius(TRUCK))
                     || map.route(self.p, q, radius(TRUCK)).first() == Some(&q)
             });
+            self.reset_path();
         }
         let at = self.p;
         if let Some(p) = self.bay {
@@ -82,7 +140,7 @@ impl Entity {
         }
         self.builder = snapshot
             .iter()
-            .find(|u| u.order == BUILD && u.target == self.id && u.building(map))
+            .find(|u| u.feeds(self, map))
             .map_or(0, |u| u.id);
         self.builder != 0
     }
@@ -225,7 +283,7 @@ impl Game {
                     || !self
                         .units
                         .iter()
-                        .any(|v| v.id == b.builder && v.order == BUILD && v.target == b.id))
+                        .any(|v| v.id == b.builder && v.feeds(b, &self.map)))
             {
                 self.units[i].builder = 0;
             }
@@ -279,9 +337,9 @@ mod tests {
             assert!((1..TIME[FACTORY]).contains(&remaining(&g)));
             let worker = g.units.iter_mut().find(|u| u.id == id).unwrap();
             assert!(worker.building(&g.map));
-            if f == ARRAY {
-                assert!(distance(worker.p, SITE, FACTORY) > 1.85);
-            }
+            let dx = (worker.p.0 - SITE.0).abs();
+            let dy = (worker.p.1 - SITE.1).abs();
+            assert!((2.01..=2.15).contains(&dx.max(dy)) && dx.min(dy) <= 1.4);
             worker.hp = 0;
             g.step();
             let left = remaining(&g);
@@ -303,6 +361,120 @@ mod tests {
             }
             assert_eq!(remaining(&g), 0);
         }
+    }
+
+    #[test]
+    fn every_faction_needs_a_stopped_chassis_facing_a_flat_edge() {
+        for f in [HUMAN, SHELL, ARRAY] {
+            let (mut g, _) = ordered(f);
+            let u = &mut g.units[1];
+            for kind in [FACTORY, GUN] {
+                u.blueprint = kind;
+                let half = size(kind) as f32 + 0.5;
+                let reach = half + radius(TRUCK);
+                u.face = 0.;
+                u.drive_speed = 0.;
+                u.work = DOCK_TICKS;
+                for (d, side) in [
+                    (reach - 0.01, 0.),
+                    (reach + TOOL_REACH + 0.01, 0.),
+                    (reach + 0.07, half + 0.02),
+                    (reach + 0.07, reach + 0.07),
+                    (reach + 2., 0.),
+                ] {
+                    u.p = (SITE.0 - d, SITE.1 + side);
+                    assert!(!u.building(&g.map));
+                }
+                u.p = (SITE.0 - reach - 0.07, SITE.1 + half - 0.2);
+                assert!(u.building(&g.map));
+                u.drive_speed = 0.05;
+                assert!(!u.building(&g.map));
+                u.drive_speed = 0.;
+                u.face = 0.1;
+                assert!(!u.building(&g.map));
+                u.face = 0.;
+                u.work = DOCK_TICKS - 1;
+                assert!(!u.building(&g.map));
+            }
+        }
+    }
+
+    #[test]
+    fn a_replacement_must_drive_up_and_latch_before_work_continues() {
+        for f in [HUMAN, SHELL, ARRAY] {
+            let (mut g, first) = ordered(f);
+            for _ in 0..60 {
+                g.step();
+                if g.units.iter().any(|v| v.builder == first) {
+                    break;
+                }
+            }
+            let id = g.units.iter().find(|v| v.builder == first).unwrap().id;
+            let site = |g: &Game| {
+                let u = g.units.iter().find(|v| v.id == id).unwrap();
+                (u.build, u.builder)
+            };
+            assert_eq!(g.order(0, first, MOVE, HOME, 0), 0);
+            let before = site(&g);
+            assert_eq!(before, (TIME[FACTORY], 0));
+            g.spawn(0, TRUCK, (SITE.0 + 4.4, SITE.1), false);
+            let i = g.units.len() - 1;
+            let id2 = g.units[i].id;
+            g.units[i].face = std::f32::consts::PI;
+            assert_eq!(g.order(0, id2, RESUME, HOME, id), 0);
+            for ticks in 1..=80 {
+                let docked = g.units[i].building(&g.map);
+                g.step();
+                if docked {
+                    assert!(ticks > DOCK_TICKS);
+                    assert_eq!(site(&g), (before.0 - 1, id2));
+                    break;
+                }
+                assert_eq!(site(&g), before);
+            }
+            assert_eq!(site(&g).1, id2);
+            // A standing build order does not grant remote supply.
+            g.units[i].p = (SITE.0 + 4.4, SITE.1);
+            g.step();
+            assert_eq!(site(&g), (before.0 - 1, 0));
+        }
+    }
+
+    #[test]
+    fn the_approach_stays_open_after_building_between_a_cliff_and_a_factory() {
+        let mut g = Game::configured([HUMAN, ARRAY], true, false);
+        g.units.clear();
+        g.map.block.fill(false);
+        g.map.ground.fill(0);
+        // The west side of this one-cell post becomes a cul-de-sac.
+        for x in 79..=81 {
+            for y in 41..=45 {
+                g.map.mark((x as f32, y as f32), 0, true);
+            }
+        }
+        for x in 82..=86 {
+            g.map.mark((x as f32, 40.), 0, true);
+        }
+        g.map.mark((84., 41.), 0, true);
+        g.spawn(1, FACTORY, (83., 46.), false);
+        let start = (83.5, 49.25);
+        let site = (84., 43.);
+        g.spawn(1, TRUCK, start, false);
+        let id = g.units[1].id;
+        g.see();
+        assert_eq!(g.order(1, id, BUILD, site, PRISM as u32), 0);
+        for _ in 0..130 {
+            g.step();
+            if g.map.block[cell(site)] {
+                break;
+            }
+        }
+        assert!(g.map.block[cell(site)]);
+        let dock = g.units[1].p;
+        assert_eq!(
+            g.map.route(dock, start, radius(TRUCK)).first(),
+            Some(&start)
+        );
     }
 
     #[test]

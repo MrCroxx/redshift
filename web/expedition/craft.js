@@ -164,7 +164,8 @@ export function craft(team, high = true) {
       else geo.applyQuaternion(new T.Quaternion().setFromEuler(new T.Euler(...rotation)));
     }
     if (position) geo.translate(...position);
-    if (!batches.has(parent)) batches.set(parent, { p: [], n: [], uv: [], c: [], finish: [], i: [] });
+    if (!batches.has(parent))
+      batches.set(parent, { p: [], n: [], uv: [], c: [], finish: [], i: [], partEnds: [] });
     const a = batches.get(parent);
     const { position: p, normal: n, uv: tex, color: shade } = geo.attributes;
     const off = a.p.length / 3;
@@ -185,6 +186,9 @@ export function craft(team, high = true) {
       const f = (shade ? shade.getX(i) : 1) * (light ? 1 : 0.91 + 0.09 * ny);
       a.c.push(color.r * f, color.g * f, color.b * f);
     }
+    // Keep the authored primitive boundaries after batching. A hinge must
+    // carry a whole plate, including its bevels and side walls.
+    a.partEnds.push(off + p.count);
     const index = geo.index;
     for (let i = 0; i < (index?.count || p.count); i++) a.i.push(off + (index ? index.getX(i) : i));
     geo.dispose();
@@ -201,6 +205,7 @@ export function craft(team, high = true) {
       ])
         geo.setAttribute(key, new T.Float32BufferAttribute(data, n));
       geo.setIndex(a.i);
+      geo.userData.partEnds = a.partEnds;
       const m = new T.Mesh(geo, coating());
       m.name = 'plate.' + (parent.name || 'body');
       m.castShadow = m.receiveShadow = true;

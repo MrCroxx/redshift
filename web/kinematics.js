@@ -29,7 +29,10 @@ function steer(last, goal, rate, limit, remaining, locked) {
   // At mid-traverse the Hermite velocity is 1.5 * displacement / time
   // minus a quarter of the incoming velocity. Braking against a previous
   // turn can exceed the speed limit even when the new target is nearby.
-  if (remaining > 1 && (locked ? last.cruise : Math.abs((1.5 * error) / remaining - initial * 0.25) > 0.55)) {
+  if (
+    remaining > 1 &&
+    (locked ? last.cruise : Math.abs((1.5 * error) / remaining - initial * 0.25) > 0.55)
+  ) {
     // A long traverse needs a cruise phase. Reserve one tick for spinning
     // up and one for braking, integrating the initial velocity exactly.
     speed = locked ? last.cruise : (error - 0.5 * initial) / (remaining - 1);
@@ -177,7 +180,12 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
   const moving = clamp(travel / 0.2);
   const run = mix(last?.run || 0, moving, 0.71);
   const disabled = transition(last?.disabled, Number(Boolean(u.down)), time, u.down ? 0.52 : 0.78);
-  const work = transition(last?.work, +(u.work > 0 && u.order === 'mine' && !u.cargo && !u.kit), time, 0.27);
+  const work = transition(
+    last?.work,
+    +(u.work > 0 && u.order === 'mine' && !u.cargo && !u.kit),
+    time,
+    0.27,
+  );
   const extension = transition(last?.extension, +!!u.job, time, u.job ? 0.78 : 0.48);
   const scan = transition(last?.scan, +(u.pulse > 0), time, 0.35);
   const empty = u.faction === 'shell' ? transition(last?.empty, +!!u.vacant, time, 0.49) : null;
@@ -200,6 +208,8 @@ export function advanceMotion(last, u, tick, cue, impact, observer = -1, path) {
     u,
     tick,
     firstSeen: last?.firstSeen ?? time,
+    online: prior.build && !u.build ? time + 1 / HZ : last?.online,
+    shipment: truck ? transition(last?.shipment, +(u.order === 'build' && !u.site), time, 0.58) : null,
     heading,
     hull,
     aim,
@@ -239,7 +249,9 @@ export function sampleMotion(m, ratio, tail = 0) {
   const x = m.x ? angleAt(m.x, ratio) : mix(prior.x, u.x, ratio);
   const z = m.z ? angleAt(m.z, ratio) : mix(prior.y, u.y, ratio);
   const progress =
-    m.travel > 0 ? clamp(Math.hypot(x - (m.x?.start ?? prior.x), z - (m.z?.start ?? prior.y)) / m.travel) : 0;
+    m.travel > 0
+      ? clamp(Math.hypot(x - (m.x?.start ?? prior.x), z - (m.z?.start ?? prior.y)) / m.travel)
+      : 0;
   const fired = shot ? time - shot.tick / HZ : Infinity;
   const struck = hit ? time - hit.tick / HZ : Infinity;
   const countdown = cue ? cue.tick / HZ - time : Infinity;
@@ -290,6 +302,7 @@ export function sampleMotion(m, ratio, tail = 0) {
     run: mix(m.prevRun, m.run, ratio),
     yawSpeed: mix(m.hull.initial, m.hull.speed, ratio),
     work: level(m.work, time),
+    shipment: m.shipment ? level(m.shipment, time) : 0,
     fill: mix(prior.fill ?? 0, u.fill ?? 0, ratio),
     extension: level(m.extension, time),
     scan: level(m.scan, time),
@@ -302,20 +315,26 @@ export function sampleMotion(m, ratio, tail = 0) {
 // A smoothed corner can cut a footprint that neither simulation endpoint
 // touches. Resolve against the squares in the presented view only. This
 // constraint also applies after two passing movers push one another apart.
-function outside(p, x, y, span) {
+function outside(p, x, y, span, end) {
   const dx = p.x - x,
     dz = p.z - y;
   if (Math.abs(dx) >= span || Math.abs(dz) >= span) return false;
-  if (Math.abs(dx) > Math.abs(dz)) p.x = x + Math.sign(dx) * span;
-  else p.z = y + (Math.sign(dz) || 1) * span;
+  // At ground breaking, the previous pose can still occupy the new site.
+  // Use the face the simulation actually cleared. The nearest face alone
+  // can push a truck into an adjacent rock and then back into the site.
+  const alongX = Math.abs(end.x - x) >= span - 1e-5;
+  const alongZ = Math.abs(end.y - y) >= span - 1e-5;
+  if (alongX !== alongZ ? alongX : Math.abs(dx) > Math.abs(dz))
+    p.x = x + (Math.sign(dx) || Math.sign(end.x - x) || 1) * span;
+  else p.z = y + (Math.sign(dz) || Math.sign(end.y - y) || 1) * span;
   return true;
 }
 
 function constrain(a, buildings, land) {
   if (a.air) return false;
-  const { pose: p, r } = a;
+  const { pose: p, r, end } = a;
   let changed = false;
-  for (const v of buildings) if (outside(p, v.x, v.y, (large(v) ? 1.5 : 0.5) + r)) changed = true;
+  for (const v of buildings) if (outside(p, v.x, v.y, (large(v) ? 1.5 : 0.5) + r, end)) changed = true;
   if (land) {
     const x0 = Math.max(0, Math.round(p.x - r)),
       x1 = Math.min(W - 1, Math.round(p.x + r));
@@ -324,7 +343,7 @@ function constrain(a, buildings, land) {
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) {
         const cell = land[x + z * W];
-        if ((cell === 1 || cell === 3) && outside(p, x, z, 0.5 + r)) changed = true;
+        if ((cell === 1 || cell === 3) && outside(p, x, z, 0.5 + r, end)) changed = true;
       }
   }
   return changed;
@@ -339,7 +358,7 @@ export function sampleFormation(actors, ratio, tail = 0, land) {
     const pose = sampleMotion(motion, ratio, tail);
     samples.set(u.id, pose);
     const r = radius[u.kind];
-    if (r) mobile.push({ pose, r, travel, air: u.kind === 'drone' });
+    if (r) mobile.push({ pose, r, travel, end: u, air: u.kind === 'drone' });
     else buildings.push(u);
   }
   for (const a of mobile) if (a.travel) constrain(a, buildings, land);

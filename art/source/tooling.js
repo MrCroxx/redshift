@@ -31,7 +31,18 @@ export class Tooling extends Parts {
     this.name = name;
     this.slots = [];
     this.ranges = [];
+    this.modules = {};
     this.uv = [];
+  }
+  // Attach hardware and trim to a common hinge during installation.
+  // Leave the production mesh, AO order and animated ranges unchanged.
+  module(name, build) {
+    const first = this.vertices.length / 3;
+    const part = this.partEnds.length;
+    build();
+    this.partEnds.length = part;
+    this.partEnds.push(this.vertices.length / 3);
+    this.modules[first] = name;
   }
   // Ranges refer to the rest-pose triangle stream. The asset baker and
   // the viewer share it, including all per-corner ambient occlusion.
@@ -78,6 +89,7 @@ export class Tooling extends Parts {
       if (span < TAU && j === n - 1) for (let k = 1; k < 5; k++) this.tri(t[0], t[k + 1], t[k], c, 0.72);
       s = t;
     }
+    this.partEnds.push(this.vertices.length / 3);
   }
   hose(points, r, c, n = 10) {
     const curve = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)));
@@ -86,6 +98,7 @@ export class Tooling extends Parts {
     const at = (i) => new T.Vector3().fromBufferAttribute(pos, tube.index.getX(i)).toArray();
     for (let i = 0; i < tube.index.count; i += 3) this.tri(at(i), at(i + 1), at(i + 2), c);
     tube.dispose();
+    this.partEnds.push(this.vertices.length / 3);
   }
   // Circular fasteners around a local Z-axis.
   studs(x, y, z, r, n, size, c = steel) {

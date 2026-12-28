@@ -23,13 +23,13 @@ const number = (n) => String(n).padStart(2, '0');
 const mission = {
   human: '驻场装配　 /　前线抢修　 /　残骸回收',
   shell: '基床自生长　 /　离壳与接管　 /　扎根扩张',
-  array: '远程施工　 /　采集节点联网　 /　交叉观测',
+  array: '折叠构架　 /　采集节点联网　 /　交叉观测',
 };
 const codes = { human: 'HUMAN INDUSTRY', shell: 'SHELL COLONIES', array: 'THE ARRAY' };
 const production = {
   human: '采矿车运送预付的建材，贴近地基组装。车辆离场会停工，另一台空车可以免费接手。',
   shell: '采集壳铺设基床，完成 35% 后就能离开。其余部分会自行生长。',
-  array: '采集节点在视线畅通的 4.75 格内引导组装。离场后工程暂停，可换节点接替。',
+  array: '采集节点运来折叠构架，停靠基座，竖起支架后扣合顶梁。节点离场会停工，其他节点可接替。',
 };
 const lookup = (f, k) => entries.find((e) => e.faction === f && e.kind === k);
 const link = (entry, label) =>

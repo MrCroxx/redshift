@@ -500,7 +500,9 @@ export function array(kind, team, high) {
     foundation(1.586);
     bearing(body, 0.901, 0.682);
     for (const s of sides) {
-      const mast = group(body, 'mast' + s, [s * 1.236, 0, -0.411]);
+      // Inside the defence bearing, so its emitter has a clear arc even
+      // when depressed against a target on the other side of a ridge.
+      const mast = group(body, 'mast' + s, [s * 0.816, 0, -0.411]);
       disc(mast, iron, [0, 0.428, 0], 0.194, 0.832, 0.066, 8);
       rod(mast, black, [0, 0.746, 0], [0, 1.954, 0], 0.056, 0.026);
       for (let j = 0; j < 6; j++)

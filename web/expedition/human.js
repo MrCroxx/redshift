@@ -1,7 +1,21 @@
 import { flak } from './flak.js';
 // Field equipment built around a short four-bogie chassis. The acoustic
 // pods use open, shallow cups so their purpose reads from the camera above.
-import { craft, PI, tau, point, add, sides, iron, black, edge, voids, copper, gold, frost } from './craft.js';
+import {
+  craft,
+  PI,
+  tau,
+  point,
+  add,
+  sides,
+  iron,
+  black,
+  edge,
+  voids,
+  copper,
+  gold,
+  frost,
+} from './craft.js';
 const inset = [0x1d191d, 0.27, 0.77],
   hull = [0x494144, 0.55, 0.61],
   tile = [0x695e56, 0.61, 0.52],
@@ -59,7 +73,8 @@ export function human(kind, team, high) {
     for (let j = 0; j < 6; j++) {
       const a = (j * tau) / 6;
       rod(mount, black, point(0.83 * r, a, r * 0.29), [0, 0.241 * r, 0], r * 0.034, r * 0.014);
-      if (high) rod(mount, edge, point(0.995 * r, a, r * 0.36), point(0.47 * r, a, 0.04 * r), 0.005, 0.005);
+      if (high)
+        rod(mount, edge, point(0.995 * r, a, r * 0.36), point(0.47 * r, a, 0.04 * r), 0.005, 0.005);
     }
     disc(mount, inset, [0, r * 0.166, 0], r * 0.27, r * 0.244, r * 0.151);
     ball(mount, gold, [0, 0.301 * r, 0], r * 0.111);
@@ -92,7 +107,8 @@ export function human(kind, team, high) {
         block(tread, paint, [0.138 * s, 0.095, -0.039], [0.067, 0.111, 0.189], [0, 0, 0.37 * s]);
         if (high)
           for (let i = -4; i <= 4; i++)
-            for (const face of sides) box(tread, tile, [0, face * 0.127, 0.061 * i], [0.246, 0.038, 0.037]);
+            for (const face of sides)
+              box(tread, tile, [0, face * 0.127, 0.061 * i], [0.246, 0.038, 0.037]);
         for (const d of sides) {
           const a = [0, 0, 0.213 * d];
           rod(tread, edge, add(a, [-0.121, 0, 0]), add(a, [0.121, 0, 0]), 0.058, 0.058);
@@ -177,7 +193,8 @@ export function human(kind, team, high) {
       block(g, hull, [0, 0.065, 0.171], [0.236, 0.127, 0.233]);
       beam(g, paint, [0, 0.053, 0.231], [0, 0.357, 0.099], 0.142, 0.074, 0.01);
       box(g, gold, [0, 0.277, 0.192], [0.081, 0.027, 0.029]);
-      for (const s of sides) beam(g, edge, [0.09 * s, 0.048, 0.22], [0.09 * s, 0.38, 0.084], 0.018, 0.026);
+      for (const s of sides)
+        beam(g, edge, [0.09 * s, 0.048, 0.22], [0.09 * s, 0.38, 0.084], 0.018, 0.026);
     }
   }
   // A low split-arm accelerator, on a four-point recoil cradle. The ring
@@ -238,7 +255,8 @@ export function human(kind, team, high) {
         box(head, edge, [s * 0.096, 0.085, 0.087], [0.009, 0.065, 0.018]);
         rod(head, iron, [s * 0.084, 0.12, -0.101], [s * 0.098, 0.293, -0.129], 0.012, 0.005, 6);
       }
-      for (let n = 0; n < 5; n++) box(head, voids, [-0.052 + n * 0.026, 0.086, 0.093], [0.006, 0.031, 0.008]);
+      for (let n = 0; n < 5; n++)
+        box(head, voids, [-0.052 + n * 0.026, 0.086, 0.093], [0.006, 0.031, 0.008]);
     }
   }
   function jammer() {
@@ -295,6 +313,8 @@ export function defenceCupola(team, high) {
   disc(body, iron, [0, -0.245, 0], 0.435, 0.452, 0.328, 12);
   disc(body, black, [0, -0.089, 0], 0.377, 0.129, 0.354, 12);
   const az = group(body, 'Azimuth');
+  az.userData.lift = { slope: 0.525, stroke: 0.485 };
+  disc(az, iron, [0, -0.297, 0], 0.258, 0.574, 0.261, 12);
   disc(az, black, [0, 0, 0], 0.39, 0.14, 0.312, 16);
   disc(az, paint, [0, 0.063, 0], 0.304, 0.053, 0.301, 16);
   const gun = group(az, 'Breech', [0, 0.189, 0]);

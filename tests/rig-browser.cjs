@@ -24,6 +24,7 @@ async function verifyRigs(browser, filename) {
     );
     const result = await page.evaluate((bytes) => rigs.verify(bytes), bytes);
     assert.deepEqual(result, { count: 94, ranged: 48 });
+    assert.equal(await page.evaluate((bytes) => rigs.verifyConstruction(bytes), bytes), 42);
     const shots = await page.evaluate(
       ([bytes, matches]) => rigs.verifyBattles(bytes, matches),
       [bytes, matches],

@@ -9,11 +9,15 @@ const { pathToFileURL } = require('node:url');
 const root = resolve(__dirname, '..');
 async function check(dir) {
   const log = JSON.parse(
-    execFileSync(process.execPath, [join(root, 'arena.mjs'), '--ffa'], {
-      cwd: dir,
-      encoding: 'utf8',
-      env: { ...process.env, FACTIONS: 'array,shell,human', REPLAY: 'Caldera', REPLAY_CUE: 'opening' },
-    }),
+    execFileSync(
+      process.execPath,
+      [join(root, 'arena.mjs'), '--ffa', 'vanguard', 'foundry', 'parallax'],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, FACTIONS: 'shell,array,human', REPLAY: 'Caldera', REPLAY_CUE: 'opening' },
+      },
+    ),
   );
   const file = join(dir, log.output);
   const browser = await chromium.launch({
@@ -103,6 +107,17 @@ async function check(dir) {
     await page.keyboard.press('Escape');
     assert(await $('#chapter-list').isHidden());
     await click('#chapters-open');
+    for (const k of ['construction', 'growth', 'unfold']) {
+      assert(ids.includes(k));
+      await click('[data-chapter="' + k + '"]');
+      await pause();
+      const mark = log[k];
+      assert(Number(await $('#progress').inputValue()) <= mark.tick);
+      await seek(Math.floor((mark.tick + mark.end) / 2));
+      assert.equal(await $('#clock small').textContent(), await $('#' + k).textContent());
+      await assertField();
+      await click('#chapters-open');
+    }
     await click('[data-chapter="decision"]');
     const { team: commander, tick: commit } = log.decision;
     const report = '#rail' + commander + ' .assessment';
@@ -130,9 +145,9 @@ async function check(dir) {
     await click('#guide-open');
     const frozen = await $('#progress').inputValue();
     for (const [f, phase] of [
-      ['human', '吊装骨架'],
+      ['human', '铰接装配'],
       ['shell', '自行生长'],
-      ['array', '同步组装'],
+      ['array', '翻起支架'],
     ]) {
       await click('#races [data-race="' + f + '"]');
       await click('#catalog [data-kind="lab"]');

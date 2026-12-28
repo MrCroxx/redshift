@@ -113,7 +113,7 @@ export function renderer(canvas, land, setup, homes) {
   function illuminate(target) {
     for (const light of lamps) light.intensity = light.userData.score = 0;
     for (const { root, body, spill } of actors.values()) {
-      if (!spill || !root.visible) continue;
+      if (!spill || !root.visible || !body.visible) continue;
       const light = lamps[0].userData.score < lamps[1].userData.score ? lamps[0] : lamps[1];
       const score = spill.intensity / (1 + root.position.distanceToSquared(target));
       if (score <= light.userData.score) continue;
@@ -154,7 +154,9 @@ export function renderer(canvas, land, setup, homes) {
     if (footSize || (custom && k !== 'drone')) {
       const sh = new T.Mesh(foot, shadow);
       sh.position.y = 0.043;
-      sh.scale.setScalar((footSize ?? 1.556) * scale);
+      sh.userData.diameter = (footSize ?? 1.556) * scale;
+      sh.scale.setScalar(sh.userData.diameter);
+      actor.contactShadow = sh;
       root.add(sh);
     }
     let spill;
@@ -618,8 +620,8 @@ export function renderer(canvas, land, setup, homes) {
       }
       const a = atDetail(u, width);
       a.root.visible = true;
-      const builder = a.motion.u.builder && actors.get(a.motion.u.builder)?.motion.u;
-      a.builder = builder ? { x: builder.x, y: builder.y, ground: height(builder.x, builder.y) } : null;
+      const builder = u.builder && samples.get(u.builder);
+      a.builder = builder ? { x: builder.x, y: builder.z, ground: height(builder.x, builder.z) } : null;
       poseActor(a, ratio, height, p);
     }
     illuminate(target);
@@ -752,7 +754,7 @@ export function renderer(canvas, land, setup, homes) {
         pad = dist;
       }
       if (dist * reach > 4.5) continue;
-      const h = nearestHit(a.body, ray);
+      const h = nearestHit(a.site?.root ?? a.body, ray);
       if (h && h.distance < nearest) {
         picked = id;
         nearest = h.distance;

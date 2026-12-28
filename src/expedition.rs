@@ -385,10 +385,14 @@ mod tests {
         g.spawn(0, LISTENER, (9., 12.), false);
         g.spawn(0, MICROPHONE, (8., 14.), true);
         g.units[3].build = 1;
-        g.spawn(0, TRUCK, (8., 15.4), false);
+        g.spawn(0, TRUCK, (8., 15.08), false);
         let id = g.units[3].id;
         g.units[4].face = -std::f32::consts::FRAC_PI_2;
         assert_eq!(g.order(0, g.units[4].id, RESUME, HOME, id), 0);
+        // Dock first so the last construction tick coincides with the volley.
+        for _ in 0..construction::DOCK_TICKS {
+            g.units[4].approach(&g.map, &[]);
+        }
         let p = g.units[2].p;
         g.order(0, g.units[2].id, MOVE, (5., 12.), 0);
         g.see();

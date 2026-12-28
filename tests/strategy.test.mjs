@@ -29,6 +29,12 @@ test('offline catalogue and first agent packet agree, without requiring a privil
   for (const key of ['map', 'team', 'own', 'enemies', 'strength', 'deposits', 'fog', 'materials'])
     assert(!(key in catalogue));
   assert.equal(catalogue.rules.version, 2);
+  assert.deepEqual(catalogue.rules.construction, {
+    contact: 'flat edge',
+    clearance: 0.14,
+    dockTicks: 3,
+    shellAutonomy: 0.35,
+  });
   assert.equal(open.mining.precisionPerRichLoad, 1);
   assert.equal(Object.values(roster).flatMap(Object.values).length, 47);
   for (const f of factions) {

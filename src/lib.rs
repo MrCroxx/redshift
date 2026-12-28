@@ -1426,10 +1426,21 @@ mod tests {
         let cost = g.mats[0];
         let request = (9.34, 23.8);
         assert_eq!(g.order(0, worker, 6, request, GUN as u32), 0);
-        g.step();
-        assert_eq!(g.units.last().unwrap().p, (9., 24.));
-        assert_ne!(g.order(0, g.units[1].id, 6, request, GUN as u32), 0);
         assert_eq!(g.mats[0], cost - PRICE[GUN]);
+        // The worker starts outside the coupling range. The tank's path
+        // remains valid until the truck parks and locks the foundation.
+        g.step();
+        assert!(!g.map.block[cell((9., 24.))]);
+        for _ in 0..8 {
+            g.step();
+            if g.map.block[cell((9., 24.))] {
+                break;
+            }
+        }
+        assert_eq!(g.units.last().unwrap().p, (9., 24.));
+        let paid = g.mats[0];
+        assert_ne!(g.order(0, g.units[1].id, 6, request, GUN as u32), 0);
+        assert_eq!(g.mats[0], paid);
         for _ in 0..50 {
             let prev = g.units[tank].p;
             g.step();

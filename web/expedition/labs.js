@@ -292,8 +292,10 @@ export function studyPose(parts, u, t) {
     parts.sample.position.y = rest.y + 0.047 * Math.sin(phase * 0.57);
     for (let i = 0; i < 3; i++) {
       const v = parts['valve' + i];
-      v.rotation.order = 'YXZ';
-      v.rotation.x = (active ? 0.23 : 0.139) + 0.063 * Math.sin(phase * 0.48 + i * 1.39);
+      // Cloning a 120° yaw can produce the equivalent (π, 60°, π).
+      // Keep the shell upright when adding the opening pitch.
+      const pitch = (active ? 0.23 : 0.139) + 0.063 * Math.sin(phase * 0.48 + i * 1.39);
+      v.rotation.set(pitch, (i * tau) / 3, 0, 'YXZ');
     }
   } else {
     parts.dial.rotation.y = t * (active ? 0.87 : 0.18);

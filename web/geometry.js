@@ -83,13 +83,16 @@ export class Parts {
   constructor() {
     this.vertices = [];
     this.colors = [];
+    this.partEnds = [];
     this.m = basis;
   }
   at(x, y, z, angle, fn, rx = 0, rz = 0) {
     const m = this.m;
     this.m = m
       .clone()
-      .multiply(new T.Matrix4().makeRotationFromEuler(new T.Euler(rx, angle, rz, 'YXZ')).setPosition(x, y, z));
+      .multiply(
+        new T.Matrix4().makeRotationFromEuler(new T.Euler(rx, angle, rz, 'YXZ')).setPosition(x, y, z),
+      );
     fn();
     this.m = m;
   }
@@ -122,6 +125,7 @@ export class Parts {
         this.quad(a[i], b[i], b[j], a[j], col, bevel && k === loops.length - 1 ? 1.55 : 0.89);
       }
     }
+    this.partEnds.push(this.vertices.length / 3);
   }
   box(x, y, z, w, h, d, col, ch = 0, taper = 1, shift = 0) {
     const ring = (a, b, level, r, off) => {
@@ -185,6 +189,7 @@ export class Parts {
   }
   finish(material) {
     const g = new T.BufferGeometry();
+    g.userData.partEnds = this.partEnds;
     g.setAttribute('position', new T.Float32BufferAttribute(this.vertices, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3));
     g.computeVertexNormals();

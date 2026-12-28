@@ -48,3 +48,38 @@ export function skirmishes() {
     },
   };
 }
+
+// Award a construction chapter only to a real, completed production line.
+// Remember its original docking side for the spectator's camera. No site
+// positions or future events are inserted into the agent observation.
+export const siteChapters = { human: 'construction', shell: 'growth', array: 'unfold' };
+export function siteReplay() {
+  const queue = new Map(),
+    clips = {};
+  function advance(frame) {
+    for (const u of frame.units) {
+      if (u.kind !== 'factory') continue;
+      const key = siteChapters[u.faction];
+      if (clips[key]) continue;
+      const pending = queue.get(u.id);
+      if (!pending) {
+        if (!u.builder || u.build !== u.duration) continue;
+        const w = frame.units.find((v) => v.id === u.builder && v.site === u.id && v.team === u.team);
+        if (w)
+          queue.set(u.id, {
+            id: u.id,
+            team: u.team,
+            tick: frame.tick,
+            x: u.x,
+            y: u.y,
+            worker: w.id,
+            dx: w.x - u.x,
+            dy: w.y - u.y,
+          });
+      } else if (!u.build) {
+        clips[key] = { ...pending, end: frame.tick };
+      }
+    }
+  }
+  return { advance, clips };
+}

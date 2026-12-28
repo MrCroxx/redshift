@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { wreck } from '../web/wreck.js';
 import { engine } from '../engine.js';
 import { kinds, large, radius } from '../roster.js';
 import { models } from '../web/actors.js';
@@ -14,11 +15,11 @@ import { muzzle, poseActor } from '../web/pose.js';
 // Check the mesh drawn on the field, not the looser turntable scale.
 // Parts of an articulated mesh can share a buffer with the entire body.
 // Transform just the vertices actually referenced by each moving part.
-function extent(actor, mobile) {
+function extent(actor, mobile, root = actor.body) {
   const v = new T.Vector3();
   let r = 0;
   actor.root.updateMatrixWorld(true);
-  actor.body.traverseVisible((m) => {
+  root.traverseVisible((m) => {
     if (!m.isMesh || m.material?.transparent) return;
     const {
       index,
@@ -203,4 +204,81 @@ export function verifyBattles(bytes, matches) {
     }
   }
   return { ranged, snaps, flak };
+}
+
+// Compare the actual indexed meshes in the guide and field. Counting the
+// vertices of the shared buffer would hide a missing or duplicated plate.
+function triangles(root) {
+  let n = 0;
+  root.traverse((m) => {
+    if (!m.isMesh) return;
+    const g = m.geometry,
+      length = (g.index ?? g.attributes.position).count;
+    assert(length % 3 === 0, 'incomplete triangle');
+    for (const { start, count } of g.groups)
+      assert(!(start % 3 || count % 3) && start + count <= length, 'torn material boundary');
+    n += length / 3;
+  });
+  return n;
+}
+function transforms(root) {
+  root.updateMatrixWorld(true);
+  const pose = [];
+  root.traverse((m) => {
+    assert(!m.isPoints && !m.isLine, 'construction beam');
+    pose.push(+m.visible, ...m.matrixWorld.elements);
+  });
+  assert(pose.every(Number.isFinite), 'non-finite assembly');
+  return pose;
+}
+
+export function verifyConstruction(bytes) {
+  const game = engine(bytes, { map: 'basin', factions: ['human', 'array'] });
+  const actors = models(materials());
+  let checked = 0;
+  for (const [f, kinds] of Object.entries(game.catalog))
+    for (const [k, s] of Object.entries(kinds)) {
+      if (radius[k]) continue;
+      for (const high of [false, true]) {
+        const u = { ...displayUnit(0, f, k), duration: s.time };
+        const a = actors.create(u, high),
+          label = f + '/' + k + ' ' + (high ? 'near' : 'far');
+        const n = triangles(a.body),
+          span = large(u) ? 1.5 : 0.5;
+        const sample = (p, t = 0) => {
+          a.motion = advanceMotion(null, { ...u, build: s.time * (1 - p) }, t);
+          poseActor(a, 1, flat);
+        };
+        for (const p of [0, 0.1, 0.2, 0.29, 0.44, 0.57, 0.7, 0.83, 0.94, 0.99]) {
+          sample(p);
+          assert(!a.body.visible && a.site, label + ' exposes completed structure');
+          assert(n > 0 && triangles(a.site.model) === n, label + ' lost parts');
+          const r = extent(a, false, a.site.root);
+          assert(r > 0 && r <= span + 0.0001, label + ' ' + p + ' extends ' + r + ' outside ' + span);
+          const pose = transforms(a.site.root);
+          sample(p + 0.005);
+          sample(p, 670);
+          const now = transforms(a.site.root);
+          assert(
+            pose.length === now.length && pose.every((v, i) => Math.abs(now[i] - v) < 1e-6),
+            label + ' advanced without progress',
+          );
+        }
+        sample(1);
+        assert(!a.site && a.body.visible && n === triangles(a.body), label + ' failed handoff');
+        a.builder = { x: span + 0.57, y: 0, ground: 0 };
+        a.motion = advanceMotion(null, { ...u, constructing: true }, 80);
+        poseActor(a, 1, flat);
+        assert(
+          a.site.progress === 0.42 && !a.site.root.children.slice(3).some((m) => m.visible),
+          label + ' exposed work in fog',
+        );
+        sample(0.54);
+        const w = wreck(a, 1, flat, () => {});
+        assert(w.update(1.2) && !a.body.visible && !w.update(4), label + ' failed to collapse in place');
+        a.site.dispose();
+        checked++;
+      }
+    }
+  return checked;
 }

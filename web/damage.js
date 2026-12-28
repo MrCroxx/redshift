@@ -148,9 +148,13 @@ export function weldSite(body, truck, job, time) {
   return center;
 }
 export function strike(actor, shot, from, to) {
-  const { body, motion } = actor;
+  const { motion, site } = actor;
+  const body = site?.root ?? actor.body;
   let part = body;
-  if (actor.custom || motion.u.kind === 'tank' || motion.u.kind === 'truck') {
+  if (site || actor.custom || motion.u.kind === 'tank' || motion.u.kind === 'truck') {
+    // A partly laid deck can be well below the finished roof. A strike
+    // caught by the rig follows that part, never the hidden final hull.
+    if (site) to.y = Math.min(to.y, actor.root.position.y + 0.119 + site.progress * 0.72);
     const hit = surface(body, from, to);
     if (hit) {
       to.copy(hit.point);
@@ -159,6 +163,7 @@ export function strike(actor, shot, from, to) {
   }
   const marks = (actor.marks ??= []);
   marks.unshift({
+    site: !!site,
     mount: part === body ? '' : part.name,
     local: part.worldToLocal(to.clone()),
     radius: shot.k === 8 ? 0.39 : heavyShot(shot.k) || shot.k === 11 ? 0.31 : 0.15,

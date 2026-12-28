@@ -50,6 +50,7 @@ export function assemble(part, g, materials) {
     root,
     ...part.ranges.map(({ name }) => {
       const sub = new T.BufferGeometry();
+      sub.userData = g.userData;
       for (const [channel, attr] of Object.entries(g.attributes)) sub.setAttribute(channel, attr);
       const m = new T.Mesh(sub, materials);
       m.name = name;
@@ -209,6 +210,15 @@ export function vehicles(
 export function aimSocket(joint, world, socket, weight) {
   const dir = joint.parent.worldToLocal(world).sub(joint.position);
   const flat = Math.max(0.001, Math.hypot(dir.x, dir.z));
+  // On elevated ring mounts the barrel must clear the glacis/roof before
+  // aiming down. Move the yaw bearing along its local vertical, then solve
+  // parallax from that new origin. The gunner's lock drives both servos.
+  const lift = joint.parent.userData.lift;
+  if (lift) {
+    const height = clamp((-dir.y / flat - lift.slope) * 1.12, 0, lift.stroke) * weight;
+    joint.parent.position.y += height;
+    dir.y -= height;
+  }
   const parallax = Math.asin(clamp(socket.x / flat, -1, 1));
   const yaw = Math.atan2(dir.x, dir.z) - parallax;
   const forward = Math.max(0.001, flat * Math.cos(parallax));

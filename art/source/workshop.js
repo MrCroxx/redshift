@@ -81,6 +81,11 @@ function gallery(p, s) {
     );
   // Panels follow a common hinge line. The recessed intakes, service strips
   // and shutters all use the same local frame so they stay flush.
+  p.module('canopy' + s, () => canopy(p, s));
+  feed(p, s);
+}
+
+function canopy(p, s) {
   p.at(
     1.118 * s,
     1.105,
@@ -108,7 +113,8 @@ function gallery(p, s) {
         }
         if (j < 2) {
           p.box(0, 0.155, z, 0.746, 0.043, 0.299, black, 0.019);
-          for (let k = 0; k < 13; k++) p.box((k - 6) * 0.053, 0.185, z, 0.025, 0.028, 0.257, plate, 0.008);
+          for (let k = 0; k < 13; k++)
+            p.box((k - 6) * 0.053, 0.185, z, 0.025, 0.028, 0.257, plate, 0.008);
         } else {
           p.box(-s * 0.267, 0.158, z, 0.146, 0.021, 0.031, frame, 0.005);
           p.box(s * 0.112, 0.157, z, 0.005, 0.007, 0.347, shadow);
@@ -149,6 +155,9 @@ function gallery(p, s) {
     0,
     -0.704 * s,
   );
+}
+
+function feed(p, s) {
   p.hose(
     [
       [1.483 * s, 0.584, 1.11],
@@ -277,7 +286,17 @@ export function workshop() {
   p.box(0, 0.401, -0.034, 0.856, 0.171, 1.239, frame, 0.12, 0.796);
   for (const s of sides)
     for (let i = 0; i < 6; i++) {
-      p.box(s * 0.321, 0.466, -0.492 + i * 0.177, 0.155, 0.092, 0.168, i === 5 ? white : plate, 0.019, 0.87);
+      p.box(
+        s * 0.321,
+        0.466,
+        -0.492 + i * 0.177,
+        0.155,
+        0.092,
+        0.168,
+        i === 5 ? white : plate,
+        0.019,
+        0.87,
+      );
       p.box(s * 0.354, 0.517, -0.492 + i * 0.177, 0.037, 0.016, 0.101, shadow);
     }
   for (let i = -3; i <= 3; i++) p.box(0, 0.488, i * 0.137, 0.406, 0.059, 0.088, steel, 0.011);

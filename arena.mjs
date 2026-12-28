@@ -1,5 +1,5 @@
 import { decisionCue } from './decisions.js';
-import { skirmishes } from './skirmish.js';
+import { skirmishes, siteChapters, siteReplay } from './skirmish.js';
 import { signalReplay, terrainReplay } from './signal-replay.mjs';
 import { formations, config, firingDistance, caldera, controllers, teamNames } from './roster.js';
 import { readFileSync } from 'node:fs';
@@ -26,7 +26,8 @@ if (args[0] === '--catalog') {
 } else await main();
 
 function connect(spec, team) {
-  const cmd = spec ? JSON.parse(spec) : [process.execPath, baseline, controllers[team]];
+  const index = spec ? controllers.indexOf(spec) : team;
+  const cmd = index < 0 ? JSON.parse(spec) : [process.execPath, baseline, controllers[index]];
   if (!Array.isArray(cmd) || !cmd.length || !cmd.every((v) => typeof v === 'string'))
     throw Error('Expected a command array');
   const proc = spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -35,7 +36,7 @@ function connect(spec, team) {
   proc.on('error', (e) => (fault = e));
   proc.stdin.on('error', (e) => (fault = e));
   return {
-    name: spec ? 'Agent ' + (team + 1) : teamNames[team],
+    name: index < 0 ? 'Agent ' + (team + 1) : teamNames[index],
     async act(view) {
       if (fault) throw fault;
       proc.stdin.write(JSON.stringify(view) + '\n');
@@ -75,6 +76,7 @@ async function play(setup) {
   try {
     for (const t of game.teams) agents.push(connect(args[t], t));
     let frame = game.state();
+    const sites = siteReplay();
     const meetings = game.teams.length === 3 ? skirmishes() : null;
     let firstShot, firstVolley, damage, repair, mining, tactics, cross;
     const acoustics = signalReplay();
@@ -103,6 +105,7 @@ async function play(setup) {
         game.step();
         frame = game.state();
         const { tick, shots, units } = frame;
+        sites.advance(frame);
         meetings?.advance(frame);
         if (setup && shots.length) terrain.advance(previous, frame);
         if (setup)
@@ -231,6 +234,7 @@ async function play(setup) {
     return {
       ...(setup && { setup, ...acoustics.best, ...terrain.best, cross, transfer }),
       ...meetings?.summary(),
+      ...sites.clips,
       decision: decisionCue(orders, setup, game.catalog),
       combat: firstVolley ?? firstShot,
       damage,
@@ -257,6 +261,7 @@ async function main() {
       'crossfire',
       'expansion',
       'rebuild',
+      ...Object.values(siteChapters),
       'combat',
       'mining',
       'repair',

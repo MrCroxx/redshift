@@ -57,6 +57,7 @@ export function models(mat) {
       k === 'hq' ? u.team * Math.PI : k === 'factory' ? (u.team ? -0.45 : 0.4) : Math.PI / 2 - u.face;
     body.rotation.y = dir;
     return {
+      source,
       body,
       exhibit,
       scale,

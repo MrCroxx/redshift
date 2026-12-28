@@ -104,16 +104,20 @@ async function test(dir) {
       await pause();
     };
     await open(url + '#match=1&cue=start');
-    await seek(24);
+    const startWork = log.construction.tick + 2;
+    await seek(startWork);
     assert(await $('#rails').isHidden());
     await click('[data-panel="jobs"]');
-    await check(24);
+    await check(startWork);
     assert.equal(
       await $('.job').count(),
       tape.stats().teams.reduce((n, t) => n + t.jobs.length, 0),
     );
-    assert.equal(await $('.job[data-unit="9"] .eta').textContent(), '11.8s');
-    assert.equal(await $('.job[data-unit="9"] .meter i').evaluate((el) => el.style.width), '2%');
+    assert.equal(await $(`.job[data-unit="${log.construction.id}"] .eta`).textContent(), '11.8s');
+    assert.equal(
+      await $(`.job[data-unit="${log.construction.id}"] .meter i`).evaluate((el) => el.style.width),
+      '2%',
+    );
     assert.match(
       await $('.job .portrait')
         .first()
@@ -186,12 +190,14 @@ async function test(dir) {
     await click('#auto');
     await key('2');
     assert.match(await text('#rail0'), /编制占用/);
-    await seek(815);
+    // The second guard joins late, after the first flak battery is lost.
+    await seek(1590);
     await click('#rail0 [data-cycle="guard"]');
     assert.equal((await text('#choice b')).trim(), '警戒兵');
     const first = await text('#choice .traits .row:first-child small');
     await click('#rail0 [data-cycle="guard"]');
     assert.notEqual(await text('#choice .traits .row:first-child small'), first);
+    await seek(815);
     await click('#rail0 [data-cycle="flak"]');
     assert.match(await text('#choice .talents'), /轮射.*防空/);
     assert.match(await text('#choice .parameters'), /装甲.*伤害.*射程/);

@@ -10,9 +10,9 @@ import { poseActor } from '../pose.js';
 // time are always taken from the simulation catalogue.
 export const buildSeconds = 6;
 const phases = {
-  human: ['铺设基座', '吊装骨架', '闭合装甲'],
+  human: ['展开工装', '铰接装配', '锁定装甲'],
   shell: ['培植基床', '自行生长', '外壳矿化'],
-  array: ['放置锚点', '同步组装', '阵列校准'],
+  array: ['固定锚座', '翻起支架', '扣合框架'],
 };
 export const siteProgress = (elapsed) => Math.min(1, (elapsed % (buildSeconds + 1.9)) / buildSeconds);
 export const sitePhase = (faction, v) =>
@@ -35,6 +35,7 @@ export function specimen(a, u, remove) {
     };
     a.motion = { ...still, u: unit, prior: unit, tick: time * HZ };
     const p = sampleMotion(a.motion, 0);
+    if (stage) p.time = 0;
     if (work) {
       const phase = time % 3.6;
       const age = phase - 1.83;

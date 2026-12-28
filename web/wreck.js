@@ -73,7 +73,56 @@ function fall(soldier, rig, side, delay) {
   };
 }
 
+// An unfinished site can lose only what is already installed. Stagger
+// the failure across the actual bays, from the first anchor
+// through the deck. No finished roof, defensive gun or unseen crew is instantiated.
+function ruin(actor, now, burst) {
+  const { site, root, motion, contactShadow } = actor;
+  site.release();
+  const { progress, model } = site;
+  const incoming = motion.hit?.angle ?? 0;
+  const side = Math.cos(incoming) < 0 ? -1 : 1;
+  const span = ['hq', 'factory'].includes(motion.u.kind) ? 1 : 0.45;
+  const energy = span * (0.31 + 0.69 * progress);
+  const shadowSize = contactShadow?.scale.x;
+  const duration = 1.12 + energy * 0.82;
+  site.wear ??= weathering(site.root);
+  const failures = model.children
+    .filter((rack) => rack.visible)
+    .map((rack, i) => {
+      const delay = (0.035 + 0.043 * (i % 5)) * span;
+      const lean = (i % 2 ? -1 : 1) * (0.087 + 0.075 * (i % 3));
+      return (age) => {
+        const f = clamp((age - delay) / 0.61);
+        rack.rotation.z = lean * f ** 2;
+        rack.rotation.x = side * 0.145 * f ** 2;
+        rack.position.y = -(0.134 + 0.54 * progress) * f ** 2;
+      };
+    });
+  let ignited = false;
+  return {
+    actor,
+    vent: null,
+    update(time) {
+      const age = Math.max(0, time - now);
+      const fade = ease((age / duration - 0.46) / 0.54);
+      if (!ignited) {
+        burst(root.position.clone().add(new T.Vector3(0, 0.095 + 0.43 * energy, 0)), 0.37 + energy, now);
+        ignited = true;
+      }
+      for (const fall of failures) fall(age);
+      const buckle = clamp((age - 0.14) / (duration * 0.76)) ** 2;
+      site.root.rotation.z = -side * 0.21 * buckle;
+      site.root.position.y = -(0.45 + energy) * buckle;
+      if (contactShadow) contactShadow.scale.setScalar(shadowSize * (1 - fade));
+      site.wear.update(actor.marks, time, 1, 1, fade);
+      return age < duration;
+    },
+  };
+}
+
 export function wreck(actor, now, height, burst, land) {
+  if (actor.site) return ruin(actor, now, burst);
   const { body, root, pivot, motion, rig } = actor;
   const { kind } = motion.u;
   const tank = kind === 'tank',
@@ -92,7 +141,7 @@ export function wreck(actor, now, height, burst, land) {
   for (const light of actor.lights) light.visible = false;
   if (actor.spill) actor.spill.intensity = 0;
   // The contact shadow material is shared with live actors.
-  const shadow = root.children[1];
+  const shadow = actor.contactShadow ?? root.children[1];
   const shadowScale = shadow?.scale.x;
   const parts = [];
   if (actor.custom && !drone) {

@@ -31,12 +31,14 @@
 
 ```sh
 npm run ffa
-FACTIONS=array,shell,human REPLAY_CUE=decision node arena.mjs --ffa
+FACTIONS=shell,array,human REPLAY_CUE=decision node arena.mjs --ffa vanguard foundry parallax
+FACTIONS=shell,array,human REPLAY_CUE=construction node arena.mjs --ffa vanguard foundry parallax
 ```
 
 每次对局输出一份 `Redshift-Caldera-时间戳.html`。默认由 Foundry、Vanguard 和 Parallax 分别指挥人类、寄居种和阵列。`--ffa` 在三峰环谷使用三个不同种族，可以按队伍编号传入最多三个进程命令。
 
 - 「出兵判断」会暂停并切换到下令方，打开该方的「编成」。上述第二条命令可直接查看。
+- 「人类装配」「寄居种育壳」「阵列架设」跟拍从工人驶近、停稳接驳到建筑投产的过程。第三条命令从人类工地开场。拖动时间轴可逐帧查看，图鉴中的施工滑杆也使用同一模型。
 - 「开分矿」跟随第一座分基地施工。「基地重建」只在一方进入重建倒计时，随后成功建成基地时出现。
 - 「三方交火」要求 3 秒内三支军队在同一区域实际开火，优先选三方都有持续火力的片段。
 - 在底部打开「片段」，或在文件地址后加 `#expansion`、`#rebuild`、`#crossfire`。回放从事件前切入。按 Esc 或点「自动镜头」结束特写。
@@ -81,7 +83,7 @@ npm run series
 | 时间轴 / 左右键 | 拖动后暂停。左右键每次移动 0.1 秒，按住 Shift 时每次移动 1 秒。可在特写内逐步查看。 |
 | 播放速度 | 在 0.25×、0.5×、1×、2×、4× 间循环切换。 |
 
-用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `opening`、`decision`、`expansion`、`rebuild`、`crossfire`、`combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例沿用[经典测试对手](tests/fixtures/delayed.mjs)。
+用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `opening`、`construction`、`growth`、`unfold`、`decision`、`expansion`、`rebuild`、`crossfire`、`combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例沿用[经典测试对手](tests/fixtures/delayed.mjs)。
 
 ```sh
 REPLAY_CUE=tactics REPLAY=Redshift-Tactics.html node arena.mjs --share

@@ -7,7 +7,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   const view = JSON.parse(line);
   const orders = decide(view);
   const hold = (cmd) =>
-    view.tick < 780 && cmd.op === 'push' && view.own.some((u) => u.id === cmd.id && u.kind === 'tank');
+    view.tick < 1200 && cmd.op === 'push' && view.own.some((u) => u.id === cmd.id && u.kind === 'tank');
   for (const cmd of orders) {
     if (cmd.op === 'move' && view.own.some((u) => u.id === cmd.id && u.kind === 'drone')) {
       cmd.x = 18;

@@ -1,3 +1,4 @@
+import { carry } from './works.js';
 import { construct } from './construction.js';
 import { flightHeight } from './footprint.js';
 import { animate } from './expedition/rig.js';
@@ -36,6 +37,11 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
   const { body, root, pivot, lights, motion, rig } = a;
   const { u, prior, hit } = motion;
   const k = u.kind;
+  const sceneTime = p.time;
+  // Powered mechanisms engage from rest when the final lock closes.
+  // Incomplete and abandoned sites never run a production animation.
+  if (u.build || u.constructing || motion.online != null)
+    p = { ...p, time: u.build || u.constructing ? 0 : Math.max(0, p.time - motion.online) };
   const { x, z, time, hull, aim, run, down, shock } = p;
   const ground = height(x, z);
   root.position.set(x, k === 'drone' ? flightHeight(time) : ground, z);
@@ -94,6 +100,7 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
   } else if (k === 'hq' || k === 'factory') {
     if (a.defence) {
       const { turn, gun } = a.defence;
+      turn.position.y = 0;
       turn.rotation.y = aim - body.rotation.y;
       gun.rotation.set(0, 0, 0, 'YXZ');
       gun.position.z = -0.11 * p.kick;
@@ -112,11 +119,13 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
       l.material.opacity =
         (0.12 + 0.88 * power) * (0.69 + 0.22 * Math.sin(18 * time) + 0.09 * Math.cos(33 * time));
   }
-  if (a.site || u.build || prior.build) construct(a, ratio, p);
-  if (hit || u.down || (!u.build && u.hp < u.max)) {
-    a.wear ??= weathering(body);
+  if (k === 'truck') carry(a, p.shipment);
+  if (a.site || u.build || prior.build || u.constructing) construct(a, ratio);
+  const surface = a.site ?? a;
+  if (hit || u.down || surface.wear || (!a.site && u.hp < u.max)) {
+    surface.wear ??= weathering(a.site?.root ?? body);
     const severity = clamp((1 - mix(prior.hp, u.hp, ratio) / u.max) * 1.1);
-    a.wear.update(a.marks, time, severity, down, 0, p.outage);
+    surface.wear.update(a.marks, sceneTime, severity, down, 0, p.outage);
   }
 }
 

@@ -27,6 +27,8 @@ export function geometry(p, team = 0, ao) {
       for (let j = k; j < k + 3; j++) colours[j] = Math.min(1, colours[j] * a);
     }
   }
+  g.userData.partEnds = p.partEnds;
+  g.userData.modules = p.modules;
   g.setAttribute('position', new T.Float32BufferAttribute(p.vertices, 3));
   g.setAttribute('uv', new T.Float32BufferAttribute(p.uv, 2));
   g.setAttribute('color', new T.BufferAttribute(colours, 3));

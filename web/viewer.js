@@ -1,4 +1,5 @@
 import { chapters } from './cast/chapters.js';
+import { siteChapters } from '../skirmish.js';
 import { guide } from './expedition/guide.js';
 import { framing, volleyDirector } from './director.js';
 import { fighter, mapNames, teamNames, names as factionNames } from '../roster.js';
@@ -445,6 +446,7 @@ function direct(dt) {
   const t = now.tick / 10,
     hot = action && now.tick - action.tick < 55;
   const aspect = page.clientWidth / page.clientHeight;
+  const site = action?.arrival != null && activeChapter() && !wide && !inspection;
   const automatic = framing(now, intel, focus, action, aspect, game.homes);
   let dest = automatic,
     size = automatic.width;
@@ -502,6 +504,13 @@ function direct(dt) {
   } else if (wide) {
     dest = { x: (W - 1) / 2, y: (H - 1) / 2 };
     size = Math.max(W + 4, (H + 3) * aspect);
+  } else if (site) {
+    // An oblique view keeps the truck beside the moving machinery.
+    // Open up for the approach, hold on the same socket after departure.
+    const lead = Math.max(0, action.arrival - now.tick) / HZ;
+    const pan = 0.156 + Math.min(0.33, lead * 0.19);
+    dest = { x: action.x + action.dx * pan, y: action.y + action.dy * pan };
+    size = Math.max(6.4, 4.34 * aspect) + 1.04 * lead;
   } else if (['expansion', 'rebuild'].includes(activeChapter())) {
     // Keep the chosen site and its working perimeter together. The
     // general battle camera can still be restored at any time.
@@ -523,7 +532,13 @@ function direct(dt) {
             : 2.74;
   focus.x = follow('x', focus.x, dest.x, rate, dt);
   focus.y = follow('y', focus.y, dest.y, rate, dt);
-  const orbit = inspection?.kind === 'mining' ? 1.44 : inspection?.kind === 'tactics' ? 0.55 : 0;
+  const orbit = site
+    ? action.angle
+    : inspection?.kind === 'mining'
+      ? 1.44
+      : inspection?.kind === 'tactics'
+        ? 0.55
+        : 0;
   focus.orbit = follow('orbit', focus.orbit ?? 0, orbit, 3.3, dt);
   const detail = {
     sound: 0,
@@ -539,7 +554,7 @@ function direct(dt) {
   focus.detail = follow(
     'detail',
     focus.detail,
-    inspection ? (detail[inspection.kind] ?? 0) : +close,
+    site ? 1.06 : inspection ? (detail[inspection.kind] ?? 0) : +close,
     6,
     dt,
   );
@@ -768,7 +783,7 @@ function endInspection() {
   $('#subject').textContent = '';
   $('#close').classList.toggle('on', close);
 }
-const landmarks = ['crossfire', 'expansion', 'rebuild'];
+const landmarks = ['crossfire', 'expansion', 'rebuild', ...Object.values(siteChapters)];
 const syncChapters = chapters(log);
 function showBookmarks() {
   for (const k of highlights) {
@@ -819,6 +834,8 @@ if (log) {
 // agent, network or pre-rendered movie is needed for a backward seek.
 function jump(tick, hold) {
   if (inspection && (tick < inspection.start || inspectionEnded(tick))) endInspection();
+  const framingSite =
+    hold && action?.arrival != null && tick >= action.tick && tick < action.holdUntil ? action : null;
   const forward = hold && tick > now.tick && tick - now.tick <= HZ && !tail;
   resetControls();
   if (forward) {
@@ -827,6 +844,7 @@ function jump(tick, hold) {
       stage(true);
     }
   } else restore(tick);
+  if (framingSite) action = framingSite;
   setPaused(hold);
   direct(10);
   hud();
@@ -851,6 +869,13 @@ function landmark(kind) {
   jump(Math.max(0, cue.tick - (industry ? 22 : 12)), false);
   const holdUntil = industry ? (cue.end ?? cue.tick + 150) + 9 : cue.tick + 52;
   action = { ...cue, tick: now.tick, holdUntil, chapter: kind };
+  if (Object.values(siteChapters).includes(kind)) {
+    const edge = Math.atan2(cue.dx, cue.dy);
+    const facing = cue.team ? -0.45 : 0.4;
+    const view = edge + (Math.sin(facing - edge) > 0 ? 0.95 : -0.95) - Math.atan(0.305);
+    action.angle = Math.atan2(Math.sin(view), Math.cos(view));
+    action.arrival = cue.tick;
+  }
   direct(10);
   hud();
 }

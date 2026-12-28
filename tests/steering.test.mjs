@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { radius, large } from '../roster.js';
-import { engine } from '../engine.js';
+import { engine, W, H } from '../engine.js';
 import { playback } from '../web/playback.js';
 import { advanceMotion, sampleMotion, sampleFormation } from '../web/kinematics.js';
 import { aimTurret } from '../web/motion.js';
@@ -10,6 +10,22 @@ import * as T from 'three';
 
 const wasm = Buffer.from(readFileSync('index.html', 'utf8').match(/id="core">([^<]+)/)[1], 'base64');
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' differs from ' + b);
+
+test('a new foundation clears the builder along the open face beside a rock', () => {
+  const land = new Uint8Array(W * H);
+  land[12 + 9 * W] = 1;
+  const truck = { id: 1, kind: 'truck', x: 10.94, y: 9.22, aim: 0, face: 0 };
+  const prior = advanceMotion(null, truck, 0);
+  const actors = [
+    { motion: advanceMotion(prior, { ...truck, x: 10.95, y: 8.98 }, 1) },
+    { motion: advanceMotion(null, { id: 2, kind: 'snare', x: 10, y: 10, aim: 0, face: 0 }, 1) },
+  ];
+  for (let i = 0; i <= 6; i++) {
+    const pose = sampleFormation(actors, i / 6, 0, land).get(1);
+    assert.ok(pose.z <= 9.5 - radius.truck + 1e-6);
+    assert.ok(pose.x <= 11.5 - radius.truck + 1e-6);
+  }
+});
 
 test('intermediate formations remain separated and team cameras cannot preview a collapse', () => {
   const game = engine(wasm);
@@ -67,7 +83,14 @@ test('intermediate formations remain separated and team cameras cannot preview a
       }
     }
     if (frame.result >= 0) {
-      assert(collapses.has(frame.tick));
+      // The last factory can fall before the rescue clock expires.
+      // Compare collapse cues against actual structure losses below.
+      assert(collapses.size > 0);
+      if (!collapses.has(frame.tick)) {
+        const loss = Math.max(...collapses);
+        assert.equal(frame.tick - loss, 20 * 10);
+        assert(tape.seek(loss).frame.rescue.some((ticks) => ticks === 20 * 10));
+      }
       break;
     }
   }
@@ -155,7 +178,9 @@ test('seeking retains exactly the same intel, orders and preview horizon as play
   };
   const targets = [0, 80, 90, 110, 239, 253, 258, 306, 322, 343, 430, 464, 603, 720, 723];
   const saved = new Map(targets.map((t) => [t, structuredClone(pick(t))]));
-  for (const t of [720, 603, 723, 306, 343, 322, 253, 306, 239, 258, 464, 430, 464, 80, 110, 90, 0, 723]) {
+  for (const t of [
+    720, 603, 723, 306, 343, 322, 253, 306, 239, 258, 464, 430, 464, 80, 110, 90, 0, 723,
+  ]) {
     assert.deepEqual(pick(t), saved.get(t));
   }
 });

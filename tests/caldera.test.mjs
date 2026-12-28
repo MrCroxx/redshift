@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { engine, INTERVAL, tileSight } from '../engine.js';
-import { caldera, config, controllers } from '../roster.js';
+import { caldera, config, controllers, large, radius } from '../roster.js';
 import { playback } from '../web/playback.js';
 import { perspective } from '../web/intel.js';
 import { framing, volleyDirector } from '../web/director.js';
@@ -68,11 +68,12 @@ test('Caldera requires three unique sides and broadcasts a real local encounter'
 test('the three JSONL teams reconstruct every decision, factory site, tech and elimination from the exported tape', () => {
   // This seating produces both a three-way exchange and an actual
   // emergency rebuild. Neither chapter is mandatory in a general match.
-  const featured = { ...caldera, factions: ['array', 'shell', 'human'] };
+  const featured = { ...caldera, factions: ['shell', 'array', 'human'] };
+  const styles = ['vanguard', 'foundry', 'parallax'];
   const dir = mkdtempSync(join(tmpdir(), 'redshift-ffa-'));
   try {
     const summary = JSON.parse(
-      execFileSync(process.execPath, [resolve('arena.mjs'), '--ffa'], {
+      execFileSync(process.execPath, [resolve('arena.mjs'), '--ffa', ...styles], {
         cwd: dir,
         encoding: 'utf8',
         env: {
@@ -101,7 +102,8 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       sites = new Set(),
       tech = new Set(),
       builders = new Set();
-    const policies = controllers.map((style) => createPolicy(style));
+    assert.deepEqual(log.names, ['Vanguard', 'Foundry', 'Parallax']);
+    const policies = styles.map((style) => createPolicy(style));
     let latest = tape.reset(),
       feedback = [[], [], []],
       trio = true,
@@ -143,6 +145,13 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
             assert.equal(worker.kind, 'truck');
             assert.equal(worker.team, u.team);
             assert.equal(worker.site, u.id);
+            const sx = Math.abs(worker.x - u.x),
+              sy = Math.abs(worker.y - u.y);
+            const edge = large(u) ? 1.5 : 0.5;
+            const gap = Math.max(sx, sy) - edge - radius.truck;
+            assert(gap >= -0.0001 && gap <= 0.1401 && Math.min(sx, sy) <= edge - 0.0999);
+            assert(worker.work >= 3 && worker.order === 'build');
+            assert(!u.growing);
             builders.add(u.team);
           }
         } else if (u.kind === 'hq' && sites.has(u.id)) expanded.add(u.team);
@@ -214,6 +223,20 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       tick: commit,
     });
     assert(!tape.stats((commander + 1) % 3).teams[commander].plan);
+    for (const [key, faction] of [
+      ['construction', 'human'],
+      ['growth', 'shell'],
+      ['unfold', 'array'],
+    ]) {
+      const { id, tick, end, worker } = log[key];
+      const site = (t) => tape.seek(t).frame.units.find((u) => u.id === id);
+      assert.equal(site(tick - 1), undefined);
+      assert.equal(site(tick).faction, faction);
+      assert.equal(site(tick).builder, worker);
+      assert.equal(site(end).build, 0);
+      assert.equal(site(end - 1).builder, faction === 'shell' ? 0 : worker);
+      assert.equal(!!site(end - 1).growing, faction === 'shell');
+    }
     const { rebuild } = log;
     assert(rebuild);
     assert(tape.seek(rebuild.tick - 1).frame.rescue[rebuild.team] > 0);

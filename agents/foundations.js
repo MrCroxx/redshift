@@ -22,6 +22,30 @@ export function foundationPlanner(map, view, board) {
     .filter((u) => u.order === 'build' && !u.site)
     .map((u) => ({ ...at(u), kind: u.blueprint }));
   const sponsors = own.filter((u) => !u.build && (large(u) || u.kind === 'truck'));
+  // Leave a standing place on at least one side. Public terrain, visible
+  // structures and friendly kits are enough to rule out a sealed pocket.
+  function accessible(p, r) {
+    const hull = radius({ kind: 'truck' });
+    const offset = r + 0.5 + hull + (view.rules?.construction?.clearance ?? 0.14) / 2;
+    for (const [dx, dy] of [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ]) {
+      for (const side of r ? [0, -0.62, 0.62, -1.24, 1.24] : [0, -0.32, 0.32]) {
+        const q = { x: p.x + dx * offset - dy * side, y: p.y + dy * offset + dx * side };
+        if (
+          board.clear(q, q, hull) &&
+          !pending.some(
+            (u) => Math.max(Math.abs(u.x - q.x), Math.abs(u.y - q.y)) <= hull + (large(u) ? 1.5 : 0.5),
+          )
+        )
+          return true;
+      }
+    }
+    return false;
+  }
   function clear(p, kind, root) {
     const r = large({ kind }) ? 1 : 0;
     if (!sponsors.some((u) => dist(p, u) <= (large(u) ? 9.5 : 4.98))) return false;
@@ -44,7 +68,11 @@ export function foundationPlanner(map, view, board) {
       r + (large(u) ? 3 : radius(u) ? 0.51 + radius(u) : 1.5);
     if (obstacles.some((u) => u !== root && conflict(u)) || pending.some(conflict)) return false;
     // Don't seal the last usable face or put a wall across the apron.
-    return !deposits.some((d) => dist(p, d) < r + 2.17) && board.clear(p, p, r + 0.48);
+    return (
+      !deposits.some((d) => dist(p, d) < r + 2.17) &&
+      board.clear(p, p, r + 0.48) &&
+      (!!root || accessible(p, r))
+    );
   }
   function site(kind, goal, reach = 5) {
     let best,

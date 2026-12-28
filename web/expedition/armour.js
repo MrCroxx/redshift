@@ -317,6 +317,10 @@ export function armour(kind, team, high) {
     box(body, light, [0, 0.54, 0.565], [0.084, 0.016, 0.013]);
     hub(body, 0.566, 0.345);
     const tower = group(body, 'Turret', [0, 0.678, -0.053]);
+    // A sliding collar raises the whole trunnion when firing down a slope.
+    tower.userData.lift = { slope: 0.18, stroke: 0.335 };
+    disc(tower, black, [0, -0.251, 0], 0.23, 0.392, 0.242, 12);
+    disc(tower, iron, [0, -0.178, 0], 0.252, 0.064, 0.252, 12);
     casing(tower, iron, [0, 0, 0], [-0.449, 0.033, 0.367, 0.143], [0.23, 0, 0.273, 0.119]);
     for (const s of sides) {
       casing(
@@ -458,6 +462,7 @@ export function armour(kind, team, high) {
 
 export function driveArmour(parts, p, scale) {
   const travel = p.stride / scale;
+  if (parts.Turret?.userData.lift) parts.Turret.position.y = parts.Turret.userData.rest.p.y;
   for (const s of sides) {
     const steer = Math.max(-0.39, Math.min(0.39, p.yawSpeed * 0.7));
     for (let i = 0; i < 3; i++) {

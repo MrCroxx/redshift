@@ -121,6 +121,7 @@ pub const CALDERA_SEAMS: [P; 54] = [
     (50., 58.),
     (48., 61.),
 ];
+#[derive(Clone)]
 pub struct Map {
     pub homes: &'static [P],
     pub seams: &'static [P],
