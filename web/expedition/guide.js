@@ -2,11 +2,11 @@ import { linePhase } from './line-study.js';
 import { displayUnit } from './specimen.js';
 export { displayUnit };
 import * as T from 'three';
-import { names, factions, mobile } from '../../roster.js';
+import { flying, names, factions, mobile } from '../../roster.js';
 import { acoustics, channel } from '../../acoustics.js';
 import { radarRadius } from '../../sensors.js';
 import { atmosphere } from '../pbr.js';
-import { catalogText } from '../../lexicon.js';
+import { catalogText, projectName } from '../../lexicon.js';
 import { buildSeconds, siteProgress, sitePhase } from './demo.js';
 
 // The guide instantiates the same high-detail actors as the match. It has
@@ -135,8 +135,7 @@ export function turntable(canvas) {
       const scale = 1.85 / Math.max(size.x, size.y, size.z);
       stage.position.copy(center).multiplyScalar(-scale);
       stage.scale.setScalar(scale);
-      floor.position.y = pad.position.y =
-        (box.min.y - center.y) * scale - (kind === 'drone' ? 0.29 : 0.009);
+      floor.position.y = pad.position.y = (box.min.y - center.y) * scale - (flying(kind) ? 0.29 : 0.009);
       baseZoom = kind === 'hq' || kind === 'factory' ? 0.91 : 1;
       this.reset();
     },
@@ -197,13 +196,24 @@ export function stats(faction, k, spec) {
       ['对空', spec.air ? '可以' : '—'],
     );
   if (spec.minRange) result.push(['近距盲区', spec.minRange]);
-  if (spec.vsBuilding) result.push(['对建筑', '+' + spec.vsBuilding]);
+  if (spec.vsBuilding) result.push(['对建筑', (spec.vsBuilding > 0 ? '+' : '') + spec.vsBuilding]);
   if (spec.vsSupport) result.push(['对后勤', '+' + spec.vsSupport]);
   if (spec.secondary)
     result.push(
-      [spec.secondary.mode === 'chain' ? '跳跃范围' : '破裂半径', spec.secondary.range],
+      [
+        { chain: '跳跃范围', burst: '破裂半径', splash: '友伤半径' }[spec.secondary.mode],
+        spec.secondary.range,
+      ],
       ['次级伤害', spec.secondary.damage],
     );
+  if (spec.antiAir)
+    result.push(
+      ['对空射程', spec.antiAir.range],
+      ['对空伤害', spec.antiAir.damage],
+      ['对空间隔', spec.antiAir.cycle / 10 + ' s'],
+    );
+  if (spec.lockDamage) result.push(['交叉增伤', '+' + spec.lockDamage]);
+  if (spec.restoreOnBuilding) result.push(['破城修复', '≤ ' + spec.restoreOnBuilding]);
   if (spec.scanCooldown) result.push(['扫描冷却', spec.scanCooldown / 10 + ' s']);
   if (spec.resin) result.push(['减速时长', spec.resin / 10 + ' s']);
   if (spec.fix) result.push(['交叉增程', '+' + spec.fix]);
@@ -288,9 +298,11 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     el('model-title').textContent = title;
     el('model-copy').textContent = description;
     const origin =
-      sourceLabel(faction, k) + (spec.requires ? '　需' + catalogText[faction][spec.requires][0] : '');
+      sourceLabel(faction, k) +
+      (spec.requires ? '　需' + catalogText[faction][spec.requires][0] : '') +
+      (spec.requiresTech ? ' · ' + projectName(spec.requiresTech, faction) : '');
     el('model-code').textContent =
-      (mobile(k) ? (k === 'drone' ? '空中单位' : '地面单位') : '建筑') + '　/　' + k.toUpperCase();
+      (mobile(k) ? (flying(k) ? '空中单位' : '地面单位') : '建筑') + '　/　' + k.toUpperCase();
     el('model-source').textContent =
       origin +
       (spec.price

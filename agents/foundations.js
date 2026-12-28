@@ -1,3 +1,4 @@
+import { flying } from '../roster.js';
 import { bearing, dist, large, radius, step, runway } from './field.js';
 
 export const near = (p, units) =>
@@ -17,7 +18,7 @@ export const at = (u) => ({ x: u.gx, y: u.gy });
 export function foundationPlanner(map, view, board) {
   const { width, height, terrain } = map,
     { own, enemies, fog, deposits } = view;
-  const obstacles = [...own, ...enemies].filter((u) => u.kind !== 'drone');
+  const obstacles = [...own, ...enemies].filter((u) => !flying(u.kind));
   const pending = own
     .filter((u) => u.order === 'build' && !u.site)
     .map((u) => ({ ...at(u), kind: u.blueprint }));

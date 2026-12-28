@@ -1,9 +1,39 @@
 use super::*;
 
 pub(super) const CAPACITY: i32 = 240;
+pub(super) const SHALLOW: i32 = 200;
 pub(super) const PAYLOAD: i32 = 20;
 pub(super) const RICH_PAYLOAD: i32 = PAYLOAD * 3 / 2;
 pub(super) const CUT: u32 = 30;
+pub(super) const SORTED_CUT: u32 = 20;
+pub(super) const FINE_INTERVAL: u32 = 15 * HZ;
+pub(super) const LOCAL_RADIUS: f32 = 9.;
+
+impl Entity {
+    fn cut_time(&self) -> u32 {
+        if self.tech & research::SORTING != 0 {
+            SORTED_CUT
+        } else {
+            CUT
+        }
+    }
+
+    // Full rich loads only. A short haul preserves the extra concentrate.
+    // Both the ore face and unloading truck must be local to the *same*
+    // working depot. Neighbouring depots can never double-count a load.
+    pub(super) fn unload_concentrate(&mut self, peers: &[Entity]) -> i32 {
+        let Some(seam) = self.concentrate.take() else {
+            return 0;
+        };
+        let local = peers.iter().any(|d| {
+            d.team == self.team
+                && d.depot()
+                && distance(self.p, d.p, d.kind) < 1.65
+                && dist(seam, d.p) <= LOCAL_RADIUS
+        });
+        1 + i32::from(local)
+    }
+}
 pub(super) const DISCHARGE: u32 = 6;
 const TURN: f32 = 0.32; // radians per tick, independent wheel motors
 
@@ -14,9 +44,19 @@ pub(super) struct Ore {
 }
 
 impl Ore {
-    pub fn new(map: &Map, teams: usize) -> Self {
+    pub fn new(map: &Map, teams: usize, expedition: bool) -> Self {
         let capacity: Vec<_> = (0..map.seams.len())
-            .map(|i| if map.rich(i) { CAPACITY * 2 } else { CAPACITY })
+            // The three closest faces give a fast start but only ten trips.
+            // Taking a new belt before they empty is a real economic decision.
+            .map(|i| {
+                if map.rich(i) {
+                    CAPACITY * 2
+                } else if expedition && map.homes.iter().any(|&h| dist(map.seams[i], h) <= 8.2) {
+                    SHALLOW
+                } else {
+                    CAPACITY
+                }
+            })
             .collect();
         Self {
             remaining: capacity.clone(),
@@ -58,7 +98,7 @@ impl Ore {
             *materials += u.cargo + if u.kit { KIT_PRICE } else { 0 };
             u.kit = false;
             u.cargo = 0;
-        } else if !loaded && u.work >= CUT {
+        } else if !loaded && u.work >= u.cut_time() {
             let seam = (u.target - 1) as usize;
             u.cargo = (if self.capacity[seam] > CAPACITY {
                 RICH_PAYLOAD
@@ -78,7 +118,7 @@ impl Ore {
 
 fn parked(v: &Entity, p: P) -> bool {
     mobile(v.kind)
-        && v.kind != DRONE
+        && !flying(v.kind)
         && (v.order == IDLE || v.down || v.siege)
         && dist(v.p, p) < radius(v.kind) + radius(TRUCK) + 0.04
 }
@@ -390,7 +430,7 @@ mod tests {
         for _ in 0..450 {
             g.step();
             let u = &g.units[1];
-            if u.concentrate {
+            if u.concentrate.is_some() {
                 assert_eq!(u.cargo, RICH_PAYLOAD);
                 assert_eq!(g.fine[0], g.fine[1]);
                 loaded = true;
@@ -406,6 +446,101 @@ mod tests {
         }
         assert_eq!(g.fine[0], g.fine[1] + 1);
     }
+    #[test]
+    fn shallow_faces_are_symmetric_but_the_next_belt_is_deep() {
+        for g in [
+            Game::configured([HUMAN, ARRAY], true, false),
+            Game::configured([SHELL, HUMAN], true, true),
+            Game::caldera([ARRAY, SHELL, HUMAN]),
+        ] {
+            for &home in g.map.homes {
+                let shallow = g
+                    .map
+                    .seams
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, p)| dist(**p, home) <= 10. && g.ore.capacity[*i] == SHALLOW)
+                    .count();
+                assert_eq!(shallow, 3);
+            }
+            assert_eq!(
+                g.ore.capacity.iter().filter(|&&n| n == SHALLOW).count(),
+                3 * g.factions.len()
+            );
+            assert_eq!(
+                g.ore.capacity.iter().filter(|&&n| n > CAPACITY).count(),
+                if g.factions.len() == 3 { 18 } else { 16 }
+            );
+        }
+        assert!(!Game::new().ore.capacity.contains(&SHALLOW));
+    }
+
+    #[test]
+    fn the_receiving_depot_must_be_operational_and_local_to_the_actual_cut() {
+        let mut g = Game::caldera([HUMAN, ARRAY, SHELL]);
+        let mut miner = g.units[1].clone();
+        let hq = g.units[0].p;
+        miner.p = (hq.0 + 2.4, hq.1);
+        let local = (hq.0 + LOCAL_RADIUS, hq.1);
+        miner.concentrate = Some(local);
+        miner.command(MOVE, (4., 13.), 0);
+        assert_eq!(miner.unload_concentrate(&g.units), 2);
+        assert_eq!(miner.unload_concentrate(&g.units), 0);
+        miner.concentrate = Some((local.0 + 0.1, local.1));
+        miner.goal = local;
+        assert_eq!(miner.unload_concentrate(&g.units), 1);
+        let mut duplicate = g.units[0].clone();
+        duplicate.id += 200;
+        let mut remote = duplicate.clone();
+        remote.p = local;
+        let mut cut = |a: &[Entity]| {
+            miner.concentrate = Some(local);
+            miner.unload_concentrate(a)
+        };
+        assert_eq!(cut(&[g.units[0].clone(), duplicate.clone()]), 2);
+        g.units[0].build = 1;
+        assert_eq!(cut(&[g.units[0].clone()]), 1);
+        assert_eq!(cut(&[remote]), 1);
+        duplicate.team = 1;
+        assert_eq!(cut(&[duplicate.clone()]), 1);
+        duplicate.team = 0;
+        duplicate.kind = BEACON;
+        duplicate.p = (hq.0 + 1., hq.1);
+        assert_eq!(cut(&[duplicate.clone()]), 1);
+        duplicate.sources[0] = 4;
+        assert_eq!(cut(&[duplicate]), 2);
+    }
+
+    #[test]
+    fn sorting_speeds_the_cut_without_creating_ore_or_speeding_delivery() {
+        let mut g = Game::configured([ARRAY, HUMAN], true, false);
+        let mut truck = g.units[1].clone();
+        let seam = g.map.seams[0];
+        truck.p = (seam.0 - 1.2, seam.1);
+        truck.face = 0.;
+        truck.bay = Some(truck.p);
+        truck.target = 1;
+        let before = g.ore.remaining[0];
+        let mut cash = 0;
+        for _ in 0..SORTED_CUT - 1 {
+            g.ore.haul(&mut truck, &g.map, &[], &mut cash);
+        }
+        truck.tech = research::SORTING;
+        assert_eq!(truck.cargo, 0);
+        g.ore.haul(&mut truck, &g.map, &[], &mut cash);
+        assert_eq!(truck.cargo, PAYLOAD);
+        assert_eq!(g.ore.remaining[0], before - PAYLOAD);
+        assert_eq!(cash, 0);
+        truck.p = (HOME.0 + 2.4, HOME.1);
+        for _ in 0..DISCHARGE - 1 {
+            g.ore.haul(&mut truck, &g.map, &g.units, &mut cash);
+        }
+        assert_eq!(cash, 0);
+        g.ore.haul(&mut truck, &g.map, &g.units, &mut cash);
+        assert_eq!(cash, PAYLOAD);
+        assert!(truck.concentrate.is_none());
+    }
+
     #[test]
     fn every_face_is_reachable_from_either_apron_on_all_battlefields() {
         for (name, g) in [

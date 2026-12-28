@@ -1,4 +1,5 @@
-import { mobile, specialty, doctrine } from '../roster.js';
+import { studies } from './openings.js';
+import { mobile, specialty, doctrine, industry } from '../roster.js';
 import { createAssessment } from './assessment.js';
 import { expedition } from './expedition.js';
 import { manoeuvre, recruit, reconnaissanceOrders } from './manoeuvre.js';
@@ -65,6 +66,7 @@ export function campaign(start, style, micro, remember, onDecision) {
     salvager,
     published;
   let lastExpansion = -300;
+  let expedited = 0;
   function track(view) {
     for (const d of view.deposits) if (d.remaining != null) supply.set(key(d), d.remaining);
     for (const [i, p] of hostiles) {
@@ -98,7 +100,10 @@ export function campaign(start, style, micro, remember, onDecision) {
     if (shell) crews(view, board, home, new Set(), send);
     const force = own.filter((u) => !u.yielding && combat(u));
     const plan = theatre.decide(situation, force);
-    const { threats, urgent: emergency } = plan;
+    const { threats, opening } = plan;
+    const { allIn, brace, alarm, shore, mining: fastBase } = opening;
+    const emergency = plan.urgent || (alarm && opening.early);
+    const tree = industry[faction];
     const queued = own.flatMap((u) => u.queue);
     const has = (k) =>
       of(k).filter((u) => !u.down && !u.vacant).length + queued.filter((q) => q === k).length;
@@ -200,19 +205,32 @@ export function campaign(start, style, micro, remember, onDecision) {
     }
     if (!count('factory') && (count('hq') || !can(rules.hq)))
       build('factory', dist(home, origin) < 5 ? factory : step(home, bearing(home, mid), 5));
-    const targetWorkers = Math.min(
-      mines.length,
-      (tick < 160 ? (shell ? 3 : 4) : tick < 410 ? 5 : 6) +
-        (array
-          ? 1 + Number(trucks.some((u) => u.station))
-          : Number(human && !!(salvager || trucks.some((u) => u.order === 'repair')))) +
-        Math.max(0, count('hq') - 1) * 2,
-    );
+    const bunker = shore && !count('turret');
+    if (bunker) build('turret', opening.defensivePoint, undefined, 3, 'fortify');
+    if (opening.siege && count('turret') < 2) {
+      const threat = near(home, threats) || mid;
+      build('turret', step(home, bearing(home, threat) + flank * 0.68, 4), undefined, 3, 'fortify');
+    }
+    const targetWorkers = allIn
+      ? opening.probe
+        ? 4
+        : 3
+      : brace && !opening.withdraw && force.length < 4
+        ? 4
+        : Math.min(
+            mines.length,
+            (tick < 160 ? (shell ? 3 : 4) : tick < 410 ? 5 : 6) +
+              (array
+                ? 1 + Number(trucks.some((u) => u.station))
+                : Number(human && !!(salvager || trucks.some((u) => u.order === 'repair')))) +
+              Math.max(0, count('hq') - 1) * 2,
+          );
     if (
       baseFree.length &&
       canMine &&
       has('truck') < targetWorkers &&
       (!emergency || paying.length < 2) &&
+      (!bunker || budget >= rules.turret.price + rules.truck.price) &&
       (!paying.length || !tick || tick >= 175 || budget >= 100) &&
       (paying.length < 3 || force.length || built || !tick)
     )
@@ -233,36 +251,53 @@ export function campaign(start, style, micro, remember, onDecision) {
       !emergency &&
       workers.length >= 3;
     const lab = of('lab').find((u) => !u.build);
-    const priority = plan.request.standoff
-      ? 'mobility'
-      : plan.request.armour
-        ? 'weapons'
-        : plan.request.crowded
-          ? 'armour'
-          : plan.request.forts
-            ? 'mobility'
-            : heritage[0];
-    const next = [priority, ...heritage].find((k) => !tech.includes(k));
-    const pursue = next && tick + projects[next].time + 95 < limit && !of('lab').some((u) => u.project);
-    if (
-      lab &&
+    const shop = of(tree.site).find((u) => !u.build);
+    const { next, host, pursue, upgrade, investing } = studies(
+      view,
+      plan,
+      style,
+      heritage,
+      lab,
+      shop,
+      projects,
+      limit,
+      bases.filter((u) => !u.build).length,
+      paying.length,
+      force,
+    );
+    const direction = bearing(home, mid);
+    const flankAngle = team === 1 ? -1 : 1;
+    const needWorkshop = upgrade && !count(tree.site) && !pioneer;
+    const wantLab =
+      (!brace || force.length >= 5) &&
+      !count('lab') &&
+      !allIn &&
+      (!fastBase || bases.length >= 2 || tick > 990) &&
+      !pioneer &&
+      !emergency &&
+      !bunker &&
+      tick >= 370 &&
+      (comfortable || budget >= 180 || (plan.request.hard && force.length >= 3)) &&
+      pursue;
+    const wantStudy =
+      host &&
       pursue &&
-      (comfortable || (lineReady && force.length >= 2 && budget > 145) || budget > 220) &&
-      can(projects[next], force.length < 4 ? 45 : 0)
-    ) {
-      send(lab, 'research', { tech: next });
+      investing &&
+      !pioneer &&
+      (!fastBase || bases.length >= 2 || tick > 990) &&
+      !bunker &&
+      (comfortable || force.length >= 3 || budget > 220 || (depots.length >= 2 && paying.length >= 6));
+    // Once the first laboratory project is funded, build the tooling during
+    // the study. Do not burn its components on a second general upgrade.
+    if (wantLab) build('lab', step(home, direction + flankAngle * 1.33, 4.8));
+    if (needWorkshop)
+      build(tree.site, step(home, direction - flankAngle * 1.52, 5), undefined, 5, 'tooling');
+    const saveForDesign =
+      tech.length && !tech.includes('mastery') && (needWorkshop || (count(tree.site) && !shop));
+    if (wantStudy && !saveForDesign && can(projects[next], force.length < 4 ? 45 : 0)) {
+      send(host, 'research', { tech: next });
       pay(projects[next]);
     }
-    const direction = bearing(home, mid);
-    if (
-      !count('lab') &&
-      tick >= 370 &&
-      !emergency &&
-      (comfortable || budget >= 170 || (plan.request.hard && force.length >= 3)) &&
-      pursue &&
-      can(rules.lab)
-    )
-      build('lab', step(home, direction + (team === 1 ? -1 : 1) * 1.33, 4.8));
     const secured = (p) => depots.some((u) => dist(u, p) < 7.9);
     const options = anchorages.filter(
       (p) =>
@@ -302,17 +337,22 @@ export function campaign(start, style, micro, remember, onDecision) {
     }
     const expand =
       !pioneer &&
-      tick >= 520 &&
+      (!brace || fastBase) &&
+      !allIn &&
+      !emergency &&
+      !bunker &&
+      tick >= (fastBase ? 180 : 520) &&
       tick < limit - 650 &&
-      comfortable &&
+      (comfortable || (fastBase && paying.length >= 3 && (force.length > 0 || tick >= 310))) &&
       tick - lastExpansion > 425 &&
       count('hq') < (tick > 1860 ? 3 : 2) &&
       !bases.some((b) => b.build) &&
       options.length > 0 &&
-      (count('lab') || tick >= 950);
-    if (expand && budget >= (shell ? 85 : 120)) {
+      (fastBase || count('lab') || tick >= 950);
+    if (expand && budget >= (shell ? 85 : 105)) {
       const score = (p) =>
-        dist(p, home) * 0.44 +
+        dist(p, home) * 0.44 -
+        mines.filter((d) => d.capacity > 240 && dist(d, p) <= start.mining.localRadius).length * 1.55 +
         plan.riskAt(p) * 4 -
         mines
           .filter((d) => dist(p, d) < 9)
@@ -327,7 +367,7 @@ export function campaign(start, style, micro, remember, onDecision) {
       }
     }
     // Physical logistics. Each job ties up one otherwise useful hauler.
-    if (array) {
+    if (array && !allIn && !brace) {
       relay.direct({
         barracks,
         trucks,
@@ -347,6 +387,9 @@ export function campaign(start, style, micro, remember, onDecision) {
     }
     if (
       shell &&
+      !allIn &&
+      !brace &&
+      !fastBase &&
       !has('warden') &&
       !trucks.some((u) => u.refit) &&
       paying.length >= (emergency || tick < 175 ? 3 : 6) &&
@@ -363,7 +406,7 @@ export function campaign(start, style, micro, remember, onDecision) {
         pay(rules.warden);
       }
     }
-    if (human) {
+    if (human && !allIn && !brace) {
       const assignment = fieldCrew(
         view,
         plan,
@@ -379,7 +422,13 @@ export function campaign(start, style, micro, remember, onDecision) {
       budget -= assignment.paid || 0;
       salvager = assignment.id ? assignment : null;
     }
+    const saving = !!pioneer || expand || (needWorkshop && !count(tree.site));
     if (
+      !allIn &&
+      !brace &&
+      !fastBase &&
+      !saving &&
+      !bunker &&
       !built &&
       can(rules[native.post]) &&
       !emergency &&
@@ -395,7 +444,11 @@ export function campaign(start, style, micro, remember, onDecision) {
       if (goal) build(native.post, goal, undefined, 1, 'listen');
     }
     if (
+      !allIn &&
+      !brace &&
       !built &&
+      !bunker &&
+      !saving &&
       plan.fort &&
       count(d.fort) < Math.min(3, Math.max(1, bases.length)) &&
       (threats.length || (count('lab') && budget >= rules[d.fort].price + 45)) &&
@@ -403,20 +456,30 @@ export function campaign(start, style, micro, remember, onDecision) {
     )
       build(d.fort, plan.fortGoal, undefined, 4, 'fortify');
     if (
+      !allIn &&
+      !saving &&
+      !bunker &&
       !count(native.support) &&
-      force.length >= 4 &&
+      (force.length >= 4 || (human && force.length >= 3 && contacts.some((c) => c.channel === 'scan'))) &&
       (count('lab') || (shell && lineReady)) &&
       !emergency &&
       can(rules[native.support])
     )
       build(native.support, step(home, direction + 0.45, 6));
     const defend = near(home, threats);
-    if (!count('turret') && ((defend && budget >= 95) || (bases.length > 1 && budget > 150))) {
+    if (
+      !allIn &&
+      !saving &&
+      !count('turret') &&
+      (defend || (bases.length > 1 && (budget > 100 || force.length < 3)))
+    ) {
       const base = defend ? near(defend, bases) || home : bases.at(-1);
       build('turret', step(base, bearing(base, defend || mid), 4.6));
     }
     if (
       !built &&
+      !allIn &&
+      !saving &&
       count('factory') === 1 &&
       budget >= 205 &&
       force.length >= 4 &&
@@ -426,33 +489,42 @@ export function campaign(start, style, micro, remember, onDecision) {
       build('factory', step(bases.at(-1) || home, direction + 0.8, 4.6));
     // Save for a meaningful purchase rather than spending each deposit
     // on a single escort. Release that saving when the apron is threatened.
-    const hold = emergency
-      ? 0
-      : Math.max(
-          reserve,
-          pioneer
-            ? shell
-              ? 105
-              : 165
-            : expand
-              ? 130
-              : comfortable && pursue && lab && fine >= projects[next].rare
-                ? projects[next].price
-                : comfortable && !count('lab') && tick >= 370 && pursue && fine >= rules.lab.rare
-                  ? rules.lab.price
-                  : 0,
-        );
-    // Save scarce components while the research team is ready. Recruit
-    // basic escorts if the line would otherwise consume the whole reserve.
-    const earmark =
-      lab && pursue && !emergency && !used.has(lab.id) && force.length >= 2 ? projects[next].rare : 0;
+    const wantKit = needWorkshop && !count(tree.site);
+    const waiting = wantStudy && !saveForDesign && !used.has(host.id) && force.length >= 3;
+    const priority = wantKit
+      ? rules[tree.site]
+      : waiting
+        ? projects[next]
+        : wantLab && !count('lab')
+          ? rules.lab
+          : null;
+    const hold =
+      emergency || allIn
+        ? 0
+        : Math.max(
+            reserve,
+            bunker && !count('turret')
+              ? rules.turret.price
+              : pioneer
+                ? shell
+                  ? 105
+                  : 165
+                : expand
+                  ? shell
+                    ? 85
+                    : 130
+                  : priority && fine >= priority.rare
+                    ? priority.price
+                    : 0,
+          );
+    const earmark = !emergency && priority ? priority.rare : 0;
     for (const f of barracks) {
       if (f.blocked || f.queue.length >= (shell ? 2 : 1) || slots <= 0) continue;
       const target = recruit(view, plan, has, lab, style);
       // Save the next delivery for a heavier gun, but never waste a clear
       // production line while there is surplus ore and no precision stock.
       let k = target;
-      if (fine - earmark < rules[target].rare || (emergency && budget < rules[target].price)) {
+      if (fine - earmark < rules[target].rare || (emergency && !brace && budget < rules[target].price)) {
         k = 'guard';
         if (budget >= hold + 120 && has('guard') >= 3) {
           k =
@@ -463,6 +535,21 @@ export function campaign(start, style, micro, remember, onDecision) {
       }
       if (can(rules[k], hold)) train(f, k);
     }
+    // This is the only extra privilege of an express order. The same
+    // components would finance a laboratory, weapons, or a recovery push.
+    for (const f of barracks) {
+      const live = commands.find((a) => a.id === f.id && a.op === 'train');
+      const kind = f.queue[0] ?? live?.kind;
+      if (!kind || f.expedited || f.blocked) continue;
+      const work = f.queue.length ? f.left : rules[kind].time;
+      const rushing = allIn && expedited < 1 && rules[kind].time >= 65;
+      const intercept = opening.resist && expedited < 1 && force.length < 3 && work >= 45;
+      if ((rushing || intercept) && work >= 30 && fine >= start.rules.expedite.precision) {
+        send(f, 'expedite', { intent: 'mobilize' });
+        fine -= start.rules.expedite.precision;
+        expedited++;
+      }
+    }
     // Use actual apron distances, remembered depletion and dangerous
     // approaches to switch a hauler to a free, higher-throughput ore face.
     const claimed = new Set(trucks.filter((u) => u.order === 'mine').map((u) => key(at(u))));
@@ -470,8 +557,11 @@ export function campaign(start, style, micro, remember, onDecision) {
       const depot = near(d, depots);
       if (!depot || armed.some((e) => board.inRange(e, d, e, 1.6))) return 0;
       return (
-        (d.capacity > 240 ? 30 + (fine < 10 ? 14 : 4) : 20) /
-        (3.6 + (2 * Math.max(1, dist(d, depot) - 3)) / rules.truck.speed)
+        (d.capacity > 240
+          ? 30 + (fine < 10 ? 14 : 4) * (dist(d, depot) <= start.mining.localRadius ? 2 : 1)
+          : 20) /
+        ((tech.includes('sorting') ? 2.6 : 3.6) +
+          (2 * Math.max(1, dist(d, depot) - 3)) / rules.truck.speed)
       );
     };
     for (const u of workers) {
@@ -576,10 +666,11 @@ export function campaign(start, style, micro, remember, onDecision) {
       (!published ||
         note.mode !== published.mode ||
         note.reason !== published.reason ||
+        note.opening !== published.opening ||
         tick - published.tick >= 10 * start.hz)
     ) {
       commands[0].decision = note;
-      published = { mode: note.mode, reason: note.reason, tick };
+      published = { mode: note.mode, reason: note.reason, opening: note.opening, tick };
     }
     return commands.slice(0, 64);
   };

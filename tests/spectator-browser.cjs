@@ -205,7 +205,11 @@ async function test(dir) {
     await click('#skill-info');
     assert.equal(await $('#skill-info').getAttribute('aria-expanded'), 'true');
     assert(await $('#unit-skills').isVisible());
+    await click('#air-zone');
+    assert.equal(await $('#air-zone').getAttribute('aria-pressed'), 'true');
+    assert.match(await text('#toast'), /对空 8\.5 格/);
     await click('#fire-zone');
+    assert.equal(await $('#air-zone').getAttribute('aria-pressed'), 'false');
     assert.equal(await $('#fire-zone').getAttribute('aria-pressed'), 'true');
     await key('r');
     assert.equal(await $('#fire-zone').getAttribute('aria-pressed'), 'false');
@@ -281,6 +285,7 @@ async function test(dir) {
     assert(await $('#solo').isHidden());
     assert.match(await text('#choice'), /仅目视/);
     assert(await $('#fire-zone').isHidden());
+    assert(await $('#air-zone').isHidden());
     assert.doesNotMatch(await text('#choice .more-info'), /待产|货舱|装填中/);
     await key('f');
     await seek(80);

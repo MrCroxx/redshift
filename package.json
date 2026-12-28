@@ -9,6 +9,8 @@
     "share": "node arena.mjs --share",
     "series": "node arena.mjs --series",
     "ffa": "node arena.mjs --ffa",
+    "openings": "node tests/openings.mjs",
+    "compare": "node arena.mjs --openings",
     "fronts": "node tests/fronts.mjs",
     "trials": "node tests/fronts.mjs --ffa",
     "test:browser": "node tests/smoke.cjs && node tests/expedition-browser.cjs && node tests/spectator-browser.cjs && node tests/caldera-browser.cjs",

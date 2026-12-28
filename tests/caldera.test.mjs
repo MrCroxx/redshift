@@ -94,8 +94,8 @@ test('Caldera requires three unique sides and broadcasts a real local encounter'
 test('the three JSONL teams reconstruct every decision, factory site, tech and elimination from the exported tape', () => {
   // This seating produces both a three-way exchange and an actual
   // emergency rebuild. Neither chapter is mandatory in a general match.
-  const featured = { ...caldera, factions: ['shell', 'array', 'human'] };
-  const styles = ['vanguard', 'parallax', 'vanguard'];
+  const featured = caldera;
+  const styles = ['vanguard', 'vanguard', 'rush'];
   const dir = mkdtempSync(join(tmpdir(), 'redshift-ffa-'));
   try {
     const summary = JSON.parse(
@@ -128,7 +128,7 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       sites = new Set(),
       tech = new Set(),
       builders = new Set();
-    assert.deepEqual(log.names, ['Vanguard', 'Parallax', 'Vanguard']);
+    assert.deepEqual(log.names, ['Vanguard', 'Vanguard', 'rush']);
     const policies = styles.map((style) => createPolicy(style));
     let latest = tape.reset(),
       feedback = [[], [], []],

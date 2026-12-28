@@ -9,15 +9,11 @@ const { pathToFileURL } = require('node:url');
 const root = resolve(__dirname, '..');
 async function check(dir) {
   const log = JSON.parse(
-    execFileSync(
-      process.execPath,
-      [join(root, 'arena.mjs'), '--ffa', 'vanguard', 'parallax', 'vanguard'],
-      {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { ...process.env, FACTIONS: 'shell,array,human', REPLAY: 'Caldera', REPLAY_CUE: 'opening' },
-      },
-    ),
+    execFileSync(process.execPath, [join(root, 'arena.mjs'), '--ffa', 'vanguard', 'vanguard', 'rush'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, FACTIONS: 'human,shell,array', REPLAY: 'Caldera', REPLAY_CUE: 'opening' },
+    }),
   );
   const file = join(dir, log.output);
   const browser = await chromium.launch({
@@ -252,7 +248,8 @@ async function check(dir) {
     assert((await $('#chronicle .incident').count()) > 0);
     await page.keyboard.press('Escape');
     await seek(log.tick);
-    assert.match(await $('#result span').textContent(), new RegExp(log.names[log.result]));
+    assert.equal(log.result, 2);
+    assert.equal(await $('#result span').textContent(), '紫方 · 阵列 获胜');
     assert.equal(await $('#end-stats tbody tr').count(), 3);
     await click('#eyes [data-team="2"]');
     assert.equal(await $('#end-stats tbody tr').count(), 1);
@@ -338,7 +335,7 @@ async function check(dir) {
         assert.equal(await $('.item[aria-pressed=true]').getAttribute('data-entry'), id);
         assert((await $('#name').textContent()).length >= 2);
         assert((await $('#facts dt').count()) >= 4);
-        assert.equal(await $('[data-tech]').count(), 4);
+        assert.equal(await $('[data-tech]').count(), 6);
         await click('[data-mode=action]');
         await inspect();
         count++;
@@ -374,21 +371,26 @@ async function check(dir) {
         }
       }
     }
-    assert.equal(count, 47);
-    assert.equal(sites, 21);
+    assert.equal(count, 56);
+    assert.equal(sites, 24);
     assert.equal(lines, 3);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.keyboard.press('/');
     await page.keyboard.type('bulwark');
     await page.keyboard.press('Enter');
     assert.equal(await $('#name').textContent(), '盾壳');
+    await click('[data-tech=sorting]');
+    assert.match(await $('#experiment').textContent(), /45 秒.*2 秒/);
+    await click('[data-tech=mastery]');
+    assert.match(await $('#experiment').textContent(), /65 秒.*钻城壳/);
+    assert.match(await $('#lab').textContent(), /蜕壳巢/);
     await click('[data-tech=specialty]');
     assert.match(await $('#experiment').textContent(), /70 秒/);
     assert((await $('#facts dd.up').count()) >= 1);
     await click('#source button');
     assert.equal(await $('#name').textContent(), '成壳间');
     await inspect();
-    console.log('Offline codex, 47 entries, 21 sites and three reversible production lines passed');
+    console.log('Offline codex, 56 entries, 24 sites and three reversible production lines passed');
   } finally {
     await browser.close();
   }

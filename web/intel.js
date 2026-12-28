@@ -1,3 +1,4 @@
+import { flying } from '../roster.js';
 import { W, H } from '../engine.js';
 import { evidence } from '../evidence.js';
 import { unitName } from '../lexicon.js';
@@ -157,7 +158,7 @@ export function overlay(canvas, expedition = false) {
       g.restore();
     }
     for (const enemy of view.enemies) {
-      const [x, y] = project(enemy.x, enemy.y, enemy.kind === 'drone' ? 2.17 : 1);
+      const [x, y] = project(enemy.x, enemy.y, flying(enemy.kind) ? 2.17 : 1);
       g.fillStyle = view.team ? '#ff7244' : '#74d6ff';
       g.beginPath();
       g.moveTo(x - 4, y - 6);

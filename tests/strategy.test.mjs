@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { engine, W, H } from '../engine.js';
-import { caldera, factions, doctrine, fighter, mobile } from '../roster.js';
+import { caldera, factions, doctrine, fighter, mobile, flying } from '../roster.js';
 import { inspectUnit, perSecond, hit, forceReport } from '../field-guide.js';
 import { arrival, compareAt, power, reconnaissance, createAssessment } from '../agents/assessment.js';
 import { expedition } from '../agents/expedition.js';
@@ -32,7 +32,7 @@ test('offline catalogue and first agent packet agree, without requiring a privil
     assert.deepEqual(catalogue[key], open[key]);
   for (const key of ['map', 'team', 'own', 'enemies', 'strength', 'deposits', 'fog', 'materials'])
     assert(!(key in catalogue));
-  assert.equal(catalogue.rules.version, 2);
+  assert.equal(catalogue.rules.version, 3);
   assert.deepEqual(catalogue.rules.construction, {
     contact: 'flat edge',
     clearance: 0.14,
@@ -40,11 +40,11 @@ test('offline catalogue and first agent packet agree, without requiring a privil
     shellAutonomy: 0.35,
   });
   assert.equal(open.mining.precisionPerRichLoad, 1);
-  assert.equal(Object.values(roster).flatMap(Object.values).length, 47);
+  assert.equal(Object.values(roster).flatMap(Object.values).length, 56);
   for (const f of factions) {
     for (const [k, s] of Object.entries(roster[f])) {
       assert(s.name && s.description && s.roles.length);
-      assert.equal(s.layer, k === 'drone' ? 'air' : mobile(k) ? 'ground' : 'building');
+      assert.equal(s.layer, flying(k) ? 'air' : mobile(k) ? 'ground' : 'building');
       assert.equal(s.footprint, mobile(k) ? null : ['hq', 'factory'].includes(k) ? 3 : 1);
       const make = s.production;
       assert(roster[f][make.by].commands.includes(make.op), f + ' ' + k);
@@ -154,7 +154,15 @@ test('team totals separate static arms, exclude blind contacts and never apply t
   assert.equal(report.visible[0].team, 2);
   assert.equal(report.visible[0].army.units, 1);
   assert(report.own.army.groundDps > report.visible[0].army.groundDps);
+  assert.equal(open.rules.reference.buildingArmour, roster.human.hq.armour);
+  // A guard hits a structure for three, versus seven on a tank.
+  assert.equal(report.visible[0].army.buildingDps, 5);
+  assert.equal(report.own.army.buildingDps, 6.67);
   assert.equal(report.visible[1].defence.units + report.visible[1].army.units, 0);
+  assert.equal(report.visible[1].army.buildingDps, 0);
+  const breaker = forceReport(roster, 0, [], [unit('borer', 6, 28, 36, 0, 'shell')], []);
+  assert(breaker.own.army.buildingDps > breaker.own.army.groundDps);
+  assert.equal(breaker.own.army.airDps, 0);
   assert.deepEqual(open.strength.visible, []);
   assert.equal(open.strength.own.army.groundDps, 0);
   assert.equal(open.strength.own.defence.units, 1);
@@ -195,7 +203,7 @@ test('remembered positions decay, clear on revisiting an empty tile and merge si
 });
 
 // Give an independent controller a position, not a simulator or an opponent.
-function analyse(army, enemies = [], extra = [], contacts = [], tick = 350) {
+function analyse(army, enemies = [], extra = [], contacts = [], tick = 350, style = 'foundry') {
   const view = {
     ...start,
     tick,
@@ -204,7 +212,7 @@ function analyse(army, enemies = [], extra = [], contacts = [], tick = 350) {
     contacts,
   };
   const situation = createAssessment(start)(view);
-  const result = expedition(start, 'foundry', home, mid, []).decide(
+  const result = expedition(start, style, home, mid, []).decide(
     situation,
     situation.view.own.filter((u) => fighter(u.kind)),
   );
@@ -234,6 +242,21 @@ test('one tick can lead to holding, exploiting a local opening, regrouping or se
     recruit(view, analyse(backed, [unit('drone', 104, 29, 37, 1)]).result, counts, true, 'foundry'),
     'flak',
   );
+});
+
+test('an expanding force checks siege strength before marching but still fights a local opening', () => {
+  const field = (army, enemies = []) =>
+    analyse(army, enemies, [unit('hq', 70, 6, 27)], [], 850, 'expand').result.note;
+  const rifles = guards(5);
+  const guns = [...rifles.slice(0, 3), unit('tank', 76, 26, 34), unit('tank', 77, 26, 36)];
+  const waiting = field(rifles),
+    fitted = field(guns);
+  assert.equal(waiting.mode, 'muster');
+  assert.equal(fitted.mode, 'secure');
+  assert(waiting.need > fitted.need);
+  const exposed = guards(2, 1, 31).map((u) => ({ ...u, hp: 7 }));
+  assert.equal(field(rifles, exposed).mode, 'engage');
+  assert.equal(analyse(guards(3), [], [], [], 350, 'rush').result.note.mode, 'advance');
 });
 
 test('a two-front attack gets disjoint local reserves, while a rumour gets a scouting order only', () => {

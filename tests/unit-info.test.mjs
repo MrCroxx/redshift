@@ -73,7 +73,7 @@ test('every field guide entry has a live card, and identified opponents disclose
       assert.deepEqual(enemy, unitInfo(g, { hidden: true }, u));
       n++;
     }
-  assert.equal(n, 47);
+  assert.equal(n, 56);
 });
 
 test('the card follows the paid construction clock, debuffs, cross-fixes and actual weapon modes', () => {
@@ -112,6 +112,36 @@ test('the card follows the paid construction clock, debuffs, cross-fixes and act
   assert.equal(gun.reach, 9.5);
   assert.equal(unitInfo(g, side, { ...tank, vacant: true }).reach, 0);
 });
+test('fire lanes use the real launch layer, blind zone and anti-air weapon', () => {
+  const gameWithWall = { ...game(), clear: () => false };
+  const origin = { x: 42, y: 27 };
+  const at = (f, k) => ({ ...unit(gameWithWall, f, k), ...origin });
+  const idx = origin.x + W * origin.y;
+  const gun = at('human', 'mortar');
+  const mask = fireTiles(gameWithWall, gun, 7.8);
+  assert.equal(mask[idx + 3], 0);
+  assert.equal(mask[idx + 4], 255);
+  assert.equal(mask[idx + 8], 0);
+  assert.equal(fireTiles(gameWithWall, at('human', 'gunship'), 5.1)[idx + 5], 255);
+  assert.equal(fireTiles(gameWithWall, at('array', 'driver'), 7.25)[idx + 5], 0);
+  for (const [f, k, r] of [
+    ['human', 'flak', 8.5],
+    ['shell', 'urchin', 8.1],
+    ['array', 'kite', 6.7],
+  ]) {
+    const u = at(f, k);
+    assert.equal(unitInfo(gameWithWall, side, u).airReach, r);
+    assert.equal(unitInfo(gameWithWall, { hidden: true }, u).airReach, 0);
+    assert.equal(unitInfo(gameWithWall, side, { ...u, down: 7 }).airReach, 0);
+    const air = fireTiles(gameWithWall, u, r, 'air');
+    assert.equal(air[idx + Math.floor(r)], 255);
+    assert.equal(air[idx + Math.ceil(r)], 0);
+  }
+  assert.equal(unitInfo(gameWithWall, side, gun).airReach, 0);
+  const classic = engine(bytes);
+  assert.doesNotMatch(unitInfo(classic, side, at('human', 'guard')).detail, /对建筑/);
+});
+
 test('one observer, direct and deployed fire distinguish terrain, blind zones and elevation', () => {
   const g = game(),
     gun = { ...unit(g, 'shell', 'tank'), x: 19, y: 18 };

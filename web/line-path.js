@@ -1,6 +1,6 @@
 // A stage prop is part of a paid factory order, never a combatant.
 // Only the open spectator sees its final roll onto a cleared apron.
-import { radius } from '../roster.js';
+import { flying, radius } from '../roster.js';
 import { ease, mix } from './kinematics.js';
 
 export function exitRun(e, tick, lookup) {
@@ -15,7 +15,7 @@ export function exitRun(e, tick, lookup) {
     const c = Math.cos(line.face),
       s = Math.sin(line.face);
     const occupied = units.some((u) => {
-      if (!radius[u.kind] || (u.kind === 'drone') !== (e.kind === 'drone')) return false;
+      if (!radius[u.kind] || flying(u.kind) !== flying(e.kind)) return false;
       const dx = u.x - e.x,
         dz = u.y - e.y;
       return (

@@ -146,7 +146,7 @@ export function minerals(scene, land, height, metal, stone) {
         color.needsUpdate = true;
         ore.userData.gilded = true;
       }
-      ore.scale.y = (0.22 + 0.78 * ratio) * (rich ? 1.28 : 1);
+      ore.scale.y = (0.22 + 0.78 * ratio) * (rich ? 1.28 : capacity < 240 ? 0.74 : 1);
     }
   };
 }

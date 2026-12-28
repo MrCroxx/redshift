@@ -1,4 +1,6 @@
-import { mobile, doctrine, specialty } from '../roster.js';
+import { openings } from './openings.js';
+import { perSecond } from '../field-guide.js';
+import { mobile, flying, doctrine, specialty } from '../roster.js';
 import { bearing, dist, large, step } from './field.js';
 import { near, point } from './foundations.js';
 import { arrival, armed, compareAt, power } from './assessment.js';
@@ -91,11 +93,11 @@ function protection(view, board, sites, known, force) {
 
 function preferences(faction, known, threats) {
   const solid = known.filter((u) => u.confidence > 0.42 && !u.down && !u.vacant);
-  const ground = solid.filter((u) => armed(u) && mobile(u.kind));
+  const ground = solid.filter((u) => armed(u) && mobile(u.kind) && !flying(u.kind));
   const crowded = ground.some((u) => ground.filter((v) => v !== u && dist(v, u) < 3.2).length >= 1);
   const armour = ground.filter((u) => u.stats.armour >= 2).length;
   const forts = solid.some((u) => !mobile(u.kind) && u.stats.damage && u.kind !== 'hq');
-  const air = solid.some((u) => u.kind === 'drone');
+  const air = solid.some((u) => flying(u.kind));
   const d = doctrine[faction];
   const standoff = ground.some((u) => u.siege || u.stats.range >= 6.2);
   const hard = (faction === 'human' && (forts || armour > 0)) || (faction !== 'human' && crowded);
@@ -107,8 +109,8 @@ function preferences(faction, known, threats) {
     hard,
     standoff,
     priority:
-      air && faction === 'human'
-        ? 'flak'
+      air && (faction === 'human' || solid.some((u) => armed(u) && flying(u.kind)))
+        ? { human: 'flak', shell: 'urchin', array: 'kite' }[faction]
         : standoff && faction !== 'array'
           ? 'tank'
           : hard
@@ -132,6 +134,7 @@ export function expedition(start, style, origin, mid, belts) {
     native = specialty[faction];
   const rivals = map.bases.map(point).filter((_, i) => i !== team);
   const atlas = ground(map);
+  const readOpening = openings(start, style, origin, mid);
   const routes =
     rivals.length === 2
       ? rivals
@@ -158,6 +161,7 @@ export function expedition(start, style, origin, mid, belts) {
   };
   function decide({ view, board, home, sites, known, reports, checkedAt, estimate }, force) {
     const { tick, own } = view;
+    const opening = readOpening({ view, known, reports, home }, force);
     const bases = own.filter((u) => u.kind === 'hq' && !u.build);
     const { alerts, screens } = protection(view, board, sites, known, force);
     const threats = alerts.flatMap((a) => a.hostiles);
@@ -167,12 +171,16 @@ export function expedition(start, style, origin, mid, belts) {
       clue = reports[0];
     if (!stage || dist(home, stage) > 22 || !board.clear(stage, stage, 0.6))
       stage = camp(home, mid, board);
+    if (opening.brace) stage = opening.defensivePoint;
+    else if (dist(stage, home) < 8) stage = camp(home, mid, board);
 
     const scoutType = (u) => u.kind === race.scout;
     const scouts = force.filter(scoutType);
     // Use a cohesive column to locate the front. A single far-ranging
     // scout must not drag an army across the entire map.
-    const firstScout = scouts.find((u) => u.id === patrol?.scout) || near(stage, scouts);
+    const firstScout = opening.allIn
+      ? null
+      : scouts.find((u) => u.id === patrol?.scout) || near(stage, scouts);
     const reserve = force.filter((u) => !screens.has(u.id) && u !== firstScout);
     const fit = reserve.filter((u) => armed(u) && u.hp >= u.max * 0.38);
     const column =
@@ -203,8 +211,18 @@ export function expedition(start, style, origin, mid, belts) {
     );
     const wasOut = launch;
     const support = own.some((u) => u.kind === 'factory' && u.queue.length > 0);
+    // A greedy opener has just split its income between two exposed
+    // depots. Before the first sortie, muster a larger escort if a
+    // full-health HQ would take over 25 seconds of uninterrupted fire.
+    // Local interceptions and a visible advantage still take priority.
+    let muster = baseline;
+    if (style === 'expand' && launchedAt < 0 && !urgent) {
+      const hq = { kind: 'hq', stats: roster[faction].hq };
+      const breachDps = fit.reduce((n, u) => n + perSecond(u, hq), 0);
+      if (breachDps * 25 < hq.stats.hp) muster = 7.25;
+    }
     const need =
-      baseline +
+      muster +
       Math.min(
         2.4,
         dangers.filter((e) => e.age < 5 * hz && (e.siege || e.stats.range > 6)).length * 0.55,
@@ -221,37 +239,41 @@ export function expedition(start, style, origin, mid, belts) {
     // A clear opening justifies committing before the nominal muster.
     // Keep the previous decision between thresholds to avoid one-tick reversals.
     const boxed = !alert && atRisk && local.theirs > 1.5 && local.ours < local.theirs * 0.72;
-    if (
+    const regroup =
       launch &&
       tick >= nextReview &&
       !urgent &&
       !closing &&
       ((boxed && strength < local.theirs * 1.22) || (strength < 1.65 && support)) &&
-      tick - launchedAt > 90
-    ) {
-      launch = false;
-      lastHold = tick;
-      nextReview = tick + 6 * hz;
-    }
+      tick - launchedAt > 90;
     const aging = lastHold >= 0 && tick - lastHold > 32 * hz;
     const noIncome =
       !own.some((u) => u.kind === 'truck' && (u.order === 'mine' || u.cargo)) &&
       !support &&
       view.materials < 40 &&
       tick > 1000;
-    if (
-      !launch &&
-      (closing ||
+    const screen =
+      opening.brace &&
+      !closing &&
+      (opening.withdraw || opening.resist || (!seenAdvantage && fit.length < 7));
+    // Pick the final order before changing the timers. A braced column
+    // waiting in front of its own turret has not started a campaign.
+    if (opening.allIn) launch = opening.wave;
+    else if (screen || regroup) launch = false;
+    else if (!launch)
+      launch = !!(
+        closing ||
         seenAdvantage ||
         (tick >= nextReview &&
           ((ready && !boxed) ||
             (aging && fit.length >= 2) ||
             (recovering && strength > 4.6 && assembled > 2.5) ||
-            (noIncome && fit.length >= 2))))
-    ) {
-      launch = true;
-      launchedAt = tick;
-      nextReview = tick + 10 * hz;
+            (noIncome && fit.length >= 2)))
+      );
+    if (launch !== wasOut) {
+      if (launch) launchedAt = tick;
+      else lastHold = tick;
+      nextReview = tick + (launch ? 10 : 6) * hz;
     }
     if (
       !consolidated &&
@@ -260,10 +282,10 @@ export function expedition(start, style, origin, mid, belts) {
         tick > 140 * hz)
     )
       consolidated = true;
-    const seize = launch && !consolidated && !seenAdvantage;
+    const seize = launch && !opening.allIn && !consolidated && !seenAdvantage;
     const mode = alert
       ? 'intercept'
-      : seenAdvantage
+      : launch && seenAdvantage
         ? 'engage'
         : launch
           ? seize
@@ -274,7 +296,7 @@ export function expedition(start, style, origin, mid, belts) {
             : 'muster';
     const reason = alert
       ? 'asset'
-      : seenAdvantage
+      : launch && seenAdvantage
         ? 'advantage'
         : closing
           ? 'deadline'
@@ -404,6 +426,8 @@ export function expedition(start, style, origin, mid, belts) {
     // A fresh loss or a new sighting is a reason to change posture. Attach
     // bounded, public annotations to real orders for reproducible analysis.
     const note = {
+      opening: opening.stance,
+      read: opening.read,
       mode,
       reason,
       x: Math.round(contact.x),
@@ -418,6 +442,7 @@ export function expedition(start, style, origin, mid, belts) {
       ...(request.priority && { counter: request.priority }),
     };
     return {
+      opening,
       alerts,
       threats,
       screens,

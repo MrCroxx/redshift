@@ -4,7 +4,7 @@ import * as T from 'three';
 import { clamp, ease } from './kinematics.js';
 
 import { HZ } from '../engine.js';
-import { munition, heavyShot } from './weapon.js';
+import { munition, heavyShot, barrage } from './weapon.js';
 
 const V = T.Vector3,
   up = new V(0, 1, 0);
@@ -75,9 +75,14 @@ export function ordnance(scene) {
     const flight = (shot.hitTick - shot.tick) / HZ;
     const duration =
       flight +
-      ({ pulse: 0.163, snap: 0.314, shear: 0.196, resin: shot.k === 26 ? 0.367 : 0.19, spine: 0.095 }[
-        type
-      ] ?? (shot.k === 8 ? 0.16 : 0.054));
+      ({
+        pulse: 0.163,
+        snap: 0.314,
+        grind: 0.288,
+        shear: 0.196,
+        resin: shot.k === 26 ? 0.367 : 0.19,
+        spine: 0.095,
+      }[type] ?? (barrage(shot.k) ? 0.16 : 0.054));
     const delta = b.clone().sub(a);
     const side = new V(-delta.z, 0, delta.x).normalize();
     shots.push({
@@ -101,7 +106,7 @@ export function ordnance(scene) {
       sideSign: shot.salvo % 2 ? -1 : 1,
       seed: shot.source * 21.39 + shot.tick,
       heavy: heavyShot(shot.k),
-      mortar: shot.k === 8,
+      mortar: barrage(shot.k),
       team: shot.team,
     });
   }
@@ -142,6 +147,23 @@ export function ordnance(scene) {
           ray.segment(p, q, 0.038 * fade, hue, 0.49 * fade);
           p.copy(q);
         }
+      }
+      return;
+    }
+    if (type === 'grind') {
+      // A brief rotating fan of chips presses into the struck face.
+      // No tether between the moving target and the rasp.
+      d.subVectors(b, a).normalize();
+      for (let i = 0; i < 17; i++) {
+        const angle = seed + i * 2.39996 + 3.6 * t;
+        const r = 0.064 + t * (0.207 + 0.094 * (i % 4));
+        p.copy(b)
+          .addScaledVector(side, Math.cos(angle) * r)
+          .addScaledVector(d, -t * (0.13 + 0.073 * (i % 3)));
+        p.y += Math.sin(angle) * r + 0.19 * t - 0.27 * t * t;
+        q.copy(p).addScaledVector(side, -Math.sin(angle) * 0.109 * fade);
+        q.y += Math.cos(angle) * 0.109 * fade;
+        shard.segment(p, q, (i % 3 ? 0.013 : 0.025) * fade, i % 4 ? 0xffda8a : 0xa5f5e7);
       }
       return;
     }

@@ -1,7 +1,23 @@
 import { decisionCue } from './decisions.js';
-import { skirmishes, siteChapters, siteReplay, lineChapters, productionReplay } from './skirmish.js';
+import {
+  skirmishes,
+  strategyReplay,
+  strategyChapters,
+  siteChapters,
+  siteReplay,
+  lineChapters,
+  productionReplay,
+} from './skirmish.js';
 import { signalReplay, terrainReplay } from './signal-replay.mjs';
-import { formations, config, firingDistance, caldera, controllers, teamNames } from './roster.js';
+import {
+  formations,
+  config,
+  firingDistance,
+  caldera,
+  controllers,
+  openingStyles,
+  teamNames,
+} from './roster.js';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -15,7 +31,8 @@ const template = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const args = process.argv.slice(2);
 const series = args[0] === '--series';
 const melee = args[0] === '--ffa';
-const share = series || melee || args[0] === '--share';
+const comparison = args[0] === '--openings';
+const share = comparison || series || melee || args[0] === '--share';
 if (share) args.shift();
 const bytes = Buffer.from(template.match(/id="core">([^<]+)/)[1], 'base64');
 if (args[0] === '--catalog') {
@@ -26,8 +43,9 @@ if (args[0] === '--catalog') {
 } else await main();
 
 function connect(spec, team) {
-  const index = spec ? controllers.indexOf(spec) : team;
-  const cmd = index < 0 ? JSON.parse(spec) : [process.execPath, baseline, controllers[index]];
+  const policies = [...controllers, ...openingStyles];
+  const index = spec ? policies.indexOf(spec) : team;
+  const cmd = index < 0 ? JSON.parse(spec) : [process.execPath, baseline, policies[index]];
   if (!Array.isArray(cmd) || !cmd.length || !cmd.every((v) => typeof v === 'string'))
     throw Error('Expected a command array');
   const proc = spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -36,7 +54,7 @@ function connect(spec, team) {
   proc.on('error', (e) => (fault = e));
   proc.stdin.on('error', (e) => (fault = e));
   return {
-    name: index < 0 ? 'Agent ' + (team + 1) : teamNames[index],
+    name: index < 0 ? 'Agent ' + (team + 1) : (teamNames[index] ?? spec),
     async act(view) {
       if (fault) throw fault;
       proc.stdin.write(JSON.stringify(view) + '\n');
@@ -68,17 +86,18 @@ function connect(spec, team) {
   };
 }
 
-async function play(setup) {
+async function play(setup, agentsForMatch = args) {
   const game = engine(bytes, setup);
   const agents = [],
     orders = [];
   let replies = game.teams.map(() => []);
   try {
-    for (const t of game.teams) agents.push(connect(args[t], t));
+    for (const t of game.teams) agents.push(connect(agentsForMatch[t], t));
     let frame = game.state();
     const sites = siteReplay(),
       lines = productionReplay();
-    const meetings = game.teams.length === 3 ? skirmishes() : null;
+    const meetings = setup && skirmishes(game.teams.length === 3);
+    const strategy = setup && strategyReplay();
     let firstShot, firstVolley, damage, repair, mining, tactics, cross;
     const acoustics = signalReplay();
     const terrain = terrainReplay(game);
@@ -107,8 +126,10 @@ async function play(setup) {
         frame = game.state();
         const { tick, shots, units } = frame;
         sites.advance(frame);
-        lines.advance(previous, frame, game.spectator().events);
+        const { events } = game.spectator();
+        lines.advance(previous, frame, events);
         meetings?.advance(frame);
+        strategy?.advance(previous, frame, events);
         if (setup && shots.length) terrain.advance(previous, frame);
         if (setup)
           for (const u of units) {
@@ -236,6 +257,7 @@ async function play(setup) {
     return {
       ...(setup && { setup, ...acoustics.best, ...terrain.best, cross, transfer }),
       ...meetings?.summary(),
+      ...strategy?.clips,
       ...sites.clips,
       ...lines.clips,
       decision: decisionCue(orders, setup, game.catalog),
@@ -256,7 +278,7 @@ async function play(setup) {
 }
 
 async function main() {
-  const cue = process.env.REPLAY_CUE || (series || melee ? 'opening' : 'combat');
+  const cue = process.env.REPLAY_CUE || (series || melee || comparison ? 'opening' : 'combat');
   if (
     ![
       'opening',
@@ -264,6 +286,7 @@ async function main() {
       'crossfire',
       'expansion',
       'rebuild',
+      ...strategyChapters,
       ...Object.values(siteChapters),
       ...Object.values(lineChapters),
       'combat',
@@ -279,35 +302,52 @@ async function main() {
     ].includes(cue)
   )
     throw Error('Unknown replay cue: ' + cue);
+  if (comparison && (args.length || process.env.FACTIONS === 'classic'))
+    throw Error('--openings compares the built-in policies on a two-faction map');
   const selected = melee
     ? config({ factions: process.env.FACTIONS?.split(',') ?? caldera.factions, map: caldera.map })
     : process.env.FACTIONS === 'classic'
       ? null
       : config({
-          factions: process.env.FACTIONS?.split(',') ?? formations[0].factions,
-          map: process.env.BATTLEFIELD || undefined,
+          factions:
+            process.env.FACTIONS?.split(',') ??
+            (comparison ? ['array', 'shell'] : formations[0].factions),
+          map: process.env.BATTLEFIELD || (comparison ? 'rift' : undefined),
         });
   const matches = [];
-  for (const setup of series ? formations : [selected]) matches.push(await play(setup));
-  const log = series ? { matches } : matches[0];
+  if (comparison) {
+    if (selected.factions.length !== 2) throw Error('--openings requires two factions');
+    for (const pair of [
+      ['rush', 'expand'],
+      ['rush', 'hold'],
+      ['expand', 'hold'],
+      ['expand', 'expand'],
+    ])
+      matches.push(await play(selected, pair));
+  } else for (const setup of series ? formations : [selected]) matches.push(await play(setup));
+  const log = series || comparison ? { matches } : matches[0];
   const page =
     share && matches.some((m) => m[cue])
       ? template.replace('<main>', '<main data-cue="' + cue + '">')
       : template;
   const output = writeTimestampedHtml(
     process.env.REPLAY ||
-      (series
-        ? 'Redshift-Fronts'
-        : selected?.map === caldera.map
-          ? 'Redshift-Caldera'
-          : share
-            ? 'Redshift'
-            : 'match'),
+      (comparison
+        ? 'Redshift-Openings'
+        : series
+          ? 'Redshift-Fronts'
+          : selected?.map === caldera.map
+            ? 'Redshift-Caldera'
+            : share
+              ? 'Redshift'
+              : 'match'),
     page.replace(
       'id="record">null',
       () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c'),
     ),
   );
   const brief = (log) => ({ ...log, orders: log.orders.length });
-  console.log(JSON.stringify({ ...(series ? { matches: matches.map(brief) } : brief(log)), output }));
+  console.log(
+    JSON.stringify({ ...(series || comparison ? { matches: matches.map(brief) } : brief(log)), output }),
+  );
 }

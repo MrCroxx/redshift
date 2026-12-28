@@ -1,3 +1,4 @@
+import { aerospace } from './aerospace.js';
 import {
   craft,
   PI,
@@ -206,10 +207,10 @@ export function armour(kind, team, high) {
       }
       vent(body, s * 0.275, 0.399, -0.285, 0.121, 4);
       // The paired trailing vanes leave a V between the sensor and engine.
-      beam(body, coat, [0.234 * s, 0.39, -0.33], [0.359 * s, 0.475, -0.547], 0.071, 0.139, 0.014);
-      rod(body, edge, [0.262 * s, 0.438, -0.34], [0.368 * s, 0.514, -0.539], 0.014);
+      beam(body, coat, [0.234 * s, 0.363, -0.33], [0.359 * s, 0.386, -0.547], 0.071, 0.139, 0.014);
+      rod(body, edge, [0.262 * s, 0.401, -0.34], [0.368 * s, 0.417, -0.539], 0.014);
       box(body, light, [s * 0.324, 0.336, 0.508], [0.087, 0.025, 0.03]);
-      rod(body, black, [s * 0.162, 0.32, -0.388], [s * 0.242, 0.464, -0.552], 0.014, 0.004);
+      rod(body, black, [s * 0.162, 0.32, -0.388], [s * 0.242, 0.424, -0.552], 0.014, 0.004);
       if (high)
         tube(
           body,
@@ -227,6 +228,10 @@ export function armour(kind, team, high) {
     disc(body, iron, [0, 0.45, 0], 0.218, 0.147, 0.196);
     hub(body, 0.52, 0.211);
     const head = group(body, 'Turret', [0, 0.598, 0.026]);
+    // The low scouting gun needs clearance over the hinged aft fins.
+    head.userData.lift = { slope: 0.06, stroke: 0.284 };
+    disc(head, black, [0, -0.158, -0.01], 0.139, 0.322, 0.145, 12);
+    disc(head, iron, [0, -0.127, -0.01], 0.152, 0.034, 0.152, 12);
     casing(head, ceramic, [0, 0, 0], [-0.215, 0.017, 0.203, 0.106], [0.149, -0.007, 0.163, 0.08]);
     const sweep = group(head, 'turntable', [0, 0.141, -0.056]);
     disc(sweep, iron, [0, -0.023, 0], 0.111, 0.053);
@@ -565,7 +570,8 @@ export function armour(kind, team, high) {
   }
   if (kind === 'outrider') scout();
   else if (kind === 'breaker') siege();
-  else battery();
+  else if (kind === 'bastion') battery();
+  else aerospace(kind, c, { wheel, vent, optic, hub });
   return c.finish();
 }
 
@@ -582,7 +588,7 @@ export function driveArmour(parts, p, scale) {
     for (let i = 0; i < 3; i++) {
       const wheel = parts['axle' + s + '_' + i];
       if (!wheel) break;
-      wheel.rotation.set(travel / 0.153, steer * (i - 1) * 0.88, 0, 'YXZ');
+      wheel.rotation.set(travel / (parts.spade1 ? 0.18 : 0.153), steer * (i - 1) * 0.88, 0, 'YXZ');
     }
     for (let i = 0; i < 6; i++) {
       const wheel = parts['bogie' + s + '_' + i];

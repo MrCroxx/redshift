@@ -80,7 +80,8 @@ pub struct Entity {
     aim: f32,
     work: u32,
     cargo: i32,
-    concentrate: bool,
+    // Keep the cut site with the cargo across detours and new orders.
+    concentrate: Option<P>,
     kit: bool,
     drive_speed: f32,
     bay: Option<P>,
@@ -115,7 +116,7 @@ impl Entity {
         self.revision = u32::MAX;
     }
     fn walk(&mut self, map: &Map, to: P, others: &[Entity], group: bool) -> bool {
-        let air = self.kind == DRONE;
+        let air = flying(self.kind);
         if self.stalled >= 4 || self.revision != map.revision || dist(to, self.dest) > 0.65 {
             let detour = self.stalled >= 4;
             self.stalled = 0;
@@ -129,7 +130,7 @@ impl Entity {
                     .filter(|e| {
                         e.id != self.id
                             && mobile(e.kind)
-                            && e.kind != DRONE
+                            && !flying(e.kind)
                             && dist(self.p, e.p) < 5.
                             && (detour || e.order == IDLE || e.down || e.siege)
                     })
@@ -140,7 +141,7 @@ impl Entity {
                     && others.iter().any(|v| {
                         v.id != self.id
                             && v.team == self.team
-                            && v.kind != DRONE
+                            && !flying(v.kind)
                             && mobile(v.kind)
                             && dist(v.p, to) < 3.
                     });
@@ -197,7 +198,7 @@ impl Entity {
             }
             let mut rank = c;
             for e in others {
-                if e.id == self.id || !mobile(e.kind) || (e.kind == DRONE) != air {
+                if e.id == self.id || !mobile(e.kind) || flying(e.kind) != air {
                     continue;
                 }
                 let gap = r + radius(e.kind);
@@ -295,7 +296,7 @@ impl Game {
         let mut g = Self {
             factions: factions.to_vec(),
             expedition,
-            ore: Ore::new(&map, n),
+            ore: Ore::new(&map, n, expedition),
             map,
             units: vec![],
             tick: 0,
@@ -375,7 +376,7 @@ impl Game {
             crew_hp: if faction == SHELL
                 && matches!(
                     k,
-                    TRUCK | GUARD | TANK | BULWARK | WARDEN | SKITTER | SPITTER
+                    TRUCK | GUARD | TANK | BULWARK | WARDEN | SKITTER | SPITTER | URCHIN | BORER
                 ) {
                 profile(SHELL, PILOT).hp
             } else {
@@ -417,7 +418,7 @@ impl Game {
             aim: face,
             work: 0,
             cargo: 0,
-            concentrate: false,
+            concentrate: None,
             kit: false,
             drive_speed: 0.,
             bay: None,
@@ -449,7 +450,7 @@ impl Game {
                 3.
             } else {
                 u.sight()
-                    + if self.map.ground[cell(u.p)] == 2 && u.kind != DRONE {
+                    + if self.map.ground[cell(u.p)] == 2 && !flying(u.kind) {
                         2.5
                     } else {
                         0.
@@ -465,14 +466,14 @@ impl Game {
                         && dist(pos(i), u.p)
                             <= if self.expedition
                                 && self.map.ground[center] != 2
-                                && u.kind != DRONE
+                                && !flying(u.kind)
                                 && self.map.ground[i] == 2
                             {
                                 (r - 1.75).max(2.)
                             } else {
                                 r
                             }
-                        && (u.kind == DRONE || self.map.ground[i] == 1 || self.map.los(u.p, pos(i)))
+                        && (flying(u.kind) || self.map.ground[i] == 1 || self.map.los(u.p, pos(i)))
                     {
                         fog[i] = 2;
                     }
@@ -498,6 +499,10 @@ impl Game {
             || !allowed(self.factions[t], k)
         {
             return 1;
+        }
+        let required = self.unlock(t, k);
+        if required != 0 {
+            return required;
         }
         let r = size(k);
         if !self.units.iter().any(|u| {
@@ -536,7 +541,7 @@ impl Game {
         }
         if self.units.iter().any(|u| {
             Some(u.id) != root
-                && u.kind != DRONE
+                && !flying(u.kind)
                 && (p.0 - u.p.0).abs() < r as f32 + 0.5 + radius(u.kind)
                 && (p.1 - u.p.1).abs() < r as f32 + 0.5 + radius(u.kind)
         }) {
@@ -590,6 +595,9 @@ impl Game {
         if op == RESUME && arg > 0 {
             return self.commission(i, 0, p, arg);
         }
+        if op == production::EXPEDITE {
+            return self.expedite(i);
+        }
         if op == research::ORDER {
             return self.research(i, k);
         }
@@ -618,19 +626,15 @@ impl Game {
                 || !allowed(faction, k)
                 || !((kind == HQ && matches!(k, TRUCK | PILOT))
                     || (kind == FACTORY
-                        && ((GUARD..=LANCE).contains(&k) || (OUTRIDER..=ARC).contains(&k))))
+                        && ((GUARD..=LANCE).contains(&k)
+                            || (OUTRIDER..=ARC).contains(&k)
+                            || (MORTAR..=DRIVER).contains(&k))))
             {
                 return 1;
             }
-            // A finished lab unlocks the heavy specialist. Once fabricated
-            // parts are paid for, destroying the lab cannot cancel the queue.
-            if advanced(k)
-                && !self
-                    .units
-                    .iter()
-                    .any(|v| v.team == t && v.kind == LAB && v.build == 0)
-            {
-                return 21;
+            let required = self.unlock(t, k);
+            if required != 0 {
+                return required;
             }
             if self.units[i].queue.len() >= 5 {
                 return 6;
@@ -752,7 +756,7 @@ impl Game {
                 else {
                     return 1;
                 };
-                if !profile(faction, kind).air && e.kind == DRONE {
+                if !profile(faction, kind).air && flying(e.kind) {
                     return 9;
                 }
                 dest = e.p;
@@ -801,7 +805,7 @@ impl Game {
         let mut repairs = vec![];
         let mut births = vec![];
         let mut paid = [false; 3];
-        for u in &mut self.units {
+        for (index, u) in self.units.iter_mut().enumerate() {
             let t = u.team;
             let k = u.kind;
             let spec = profile(u.faction, k);
@@ -857,7 +861,11 @@ impl Game {
                 if self.tick.is_multiple_of(5) {
                     self.mats[t] += 1
                 }
-                if self.tick.is_multiple_of(50) {
+                if self.tick.is_multiple_of(if self.expedition {
+                    mining::FINE_INTERVAL
+                } else {
+                    50
+                }) {
                     self.fine[t] += 1
                 }
             }
@@ -895,11 +903,15 @@ impl Game {
                 // Only a completed rich cut carries concentrate. A wreck
                 // worth the same amount or a refund is not a mineral load.
                 if self.expedition && load == 0 && u.cargo == mining::RICH_PAYLOAD {
-                    u.concentrate = true;
+                    u.concentrate = Some(self.map.seams[(u.target - 1) as usize]);
                 }
                 if load > 0 && u.cargo == 0 {
-                    self.fine[t] += i32::from(std::mem::take(&mut u.concentrate));
-                    self.events.push(Event::new(Change::Delivery, u, load));
+                    let precision = u.unload_concentrate(&snapshot);
+                    self.fine[t] += precision;
+                    self.events.push(Event {
+                        precision,
+                        ..Event::new(Change::Delivery, u, load)
+                    });
                 }
                 continue;
             }
@@ -932,10 +944,11 @@ impl Game {
             let mut chosen = None;
             let mut min = f32::MAX;
             let range = if u.siege { 9.5 } else { spec.range };
+            let aa = anti_air(k);
             let mut lock = None;
             if !u.silent && range > 0. && (u.order != MOVE || moves_firing(u.faction, k)) {
                 for (i, e) in snapshot.iter().enumerate() {
-                    if e.team == t || (!spec.air && e.kind == DRONE) || self.fog[t][cell(e.p)] < 2 {
+                    if e.team == t || (!spec.air && flying(e.kind)) || self.fog[t][cell(e.p)] < 2 {
                         continue;
                     }
                     let d = distance(u.p, e.p, e.kind);
@@ -943,7 +956,8 @@ impl Game {
                         u.goal = e.p;
                     }
                     // Indirect fire can use a spotter on the other side of a ridge.
-                    let cross = if (matches!(k, LANCE | LENS) || (k == TANK && u.faction == ARRAY))
+                    let cross = if (matches!(k, LANCE | LENS | DRIVER)
+                        || (k == TANK && u.faction == ARRAY))
                         && d <= range + u.fix_bonus()
                     {
                         u.crossfix(e, &snapshot, &self.map)
@@ -952,28 +966,32 @@ impl Game {
                     };
                     let reach = if cross.is_some() {
                         range + u.fix_bonus()
-                    } else if k == FLAK && e.kind == DRONE {
-                        8.5
+                    } else if flying(e.kind) {
+                        aa.map_or(range, |gun| gun.0)
                     } else {
                         range
                     };
                     if d > reach
                         || d < min_range(k)
                         || u.siege && d < 2.5
-                        || !u.siege && e.kind != DRONE && !self.map.los(u.p, e.p)
+                        || !u.siege
+                            && k != MORTAR
+                            && !flying(k)
+                            && !flying(e.kind)
+                            && !self.map.los(u.p, e.p)
                     {
                         continue;
                     }
                     let score = if u.order == FOCUS && e.id == u.target {
                         -100.
-                    } else if k == FLAK && e.kind == DRONE {
+                    } else if aa.is_some() && flying(e.kind) {
                         -10. + d
                     } else {
                         d + if e.down || e.vacant() {
                             12.
                         } else if e.kind < 3 {
                             5.
-                        } else if e.kind == DRONE {
+                        } else if flying(e.kind) {
                             2.
                         } else {
                             0.
@@ -1004,8 +1022,8 @@ impl Game {
                 if u.cd == 0 {
                     let (amount, pen, cool) = if u.siege {
                         (56, 2, 26)
-                    } else if k == FLAK && e.kind == DRONE {
-                        (22, 1, 5)
+                    } else if let Some((_, n, p, c)) = aa.filter(|_| flying(e.kind)) {
+                        (n, p, c)
                     } else {
                         (
                             spec.damage,
@@ -1023,7 +1041,21 @@ impl Game {
                         let arm = v.defence((f - v.aim).cos());
                         (n - (arm - pen).max(0)).max(1)
                     };
-                    dmg[i][t] += hit(e, amount + u.strike() + impact_bonus(k, e.kind));
+                    let bonus = if self.expedition {
+                        impact_bonus(k, e.kind)
+                    } else {
+                        0
+                    };
+                    let calibrated = if k == DRIVER && lock.is_some() {
+                        DRIVER_LOCK
+                    } else {
+                        0
+                    };
+                    let dealt = hit(e, amount + u.strike() + bonus + calibrated);
+                    dmg[i][t] += dealt;
+                    if k == BORER && !mobile(e.kind) {
+                        patch[index] += BORER_PATCH.min(e.hp).min(dealt);
+                    }
                     let mut bounce = None;
                     if k == SPITTER {
                         // The cyst fragments on contact. Cover stops the burst.
@@ -1031,7 +1063,7 @@ impl Game {
                         for (j, v) in snapshot.iter().enumerate() {
                             if i != j
                                 && v.team != t
-                                && v.kind != DRONE
+                                && !flying(v.kind)
                                 && dist(v.p, e.p) < BURST_RADIUS
                                 && self.map.los(e.p, v.p)
                             {
@@ -1049,7 +1081,7 @@ impl Game {
                             .filter(|(j, v)| {
                                 *j != i
                                     && v.team != t
-                                    && v.kind != DRONE
+                                    && !flying(v.kind)
                                     && self.fog[t][cell(v.p)] == 2
                                     && dist(v.p, e.p) <= ARC_RADIUS
                                     && self.map.los(e.p, v.p)
@@ -1070,14 +1102,19 @@ impl Game {
                         && u.faction == SHELL
                         && !u.siege
                         && mobile(e.kind)
-                        && e.kind != DRONE
+                        && !flying(e.kind)
                     {
                         coated[i] = coated[i].max(u.resin_ticks());
                     }
-                    if u.siege {
+                    if u.siege || k == MORTAR {
+                        let (radius, splash) = if u.siege {
+                            (1.8, 25)
+                        } else {
+                            (MORTAR_RADIUS, MORTAR_DAMAGE)
+                        };
                         for (j, v) in snapshot.iter().enumerate() {
-                            if j != i && v.kind != DRONE && dist(v.p, e.p) < 1.8 {
-                                dmg[j][t] += hit(v, 25);
+                            if j != i && !flying(v.kind) && dist(v.p, e.p) < radius {
+                                dmg[j][t] += hit(v, splash);
                             }
                         }
                     }
@@ -1151,7 +1188,7 @@ impl Game {
             let v = (u.p.0 - prev.0, u.p.1 - prev.1);
             let vv = v.0 * v.0 + v.1 * v.1;
             for (j, &(k, p)) in occupied.iter().enumerate() {
-                if j == i || !mobile(k) || (k == DRONE) != (u.kind == DRONE) {
+                if j == i || !mobile(k) || flying(k) != flying(u.kind) {
                     continue;
                 }
                 let delta = (p.0 - prev.0, p.1 - prev.1);

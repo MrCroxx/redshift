@@ -7,6 +7,9 @@ import { large, radius } from '../roster.js';
 const reach = {
   human: {
     lab: 0.765,
+    armory: 0.812,
+    gunship: 1.21,
+    mortar: 1.01,
     hq: 3.82,
     factory: 2.17,
     turret: 0.76,
@@ -24,6 +27,9 @@ const reach = {
   },
   shell: {
     lab: 0.755,
+    spire: 0.91,
+    borer: 1.2,
+    urchin: 1.004,
     hq: 2.11,
     factory: 2.081,
     turret: 0.76,
@@ -43,6 +49,9 @@ const reach = {
   },
   array: {
     lab: 0.699,
+    ring: 0.81,
+    driver: 1.027,
+    kite: 1.225,
     hq: 1.76,
     factory: 1.79,
     turret: 0.69,

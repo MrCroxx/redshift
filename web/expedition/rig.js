@@ -2,10 +2,13 @@ import * as T from 'three';
 import { clamp, ease } from '../kinematics.js';
 import { aimSocket } from '../motion.js';
 import { aimPoint } from '../damage.js';
-import { radius } from '../../roster.js';
+import { thrustPose } from './aerospace.js';
+import { radius, flying } from '../../roster.js';
 import { HZ } from '../../engine.js';
+import { baselinePose } from './interferometry.js';
 import { opticsPose } from './optics.js';
 import { array } from './array.js';
+import { calcitePose } from './calcites.js';
 import { broodPose } from './brood.js';
 import { shell } from './shell.js';
 import { armour, driveArmour } from './armour.js';
@@ -26,9 +29,13 @@ export const special = (u) =>
     'outrider',
     'breaker',
     'bastion',
+    'armory',
+    'mortar',
+    'gunship',
   ].includes(u.kind);
 export function buildBody(u, high) {
-  if (['outrider', 'breaker', 'bastion'].includes(u.kind)) return armour(u.kind, u.team, high);
+  if (['outrider', 'breaker', 'bastion', 'armory', 'mortar', 'gunship'].includes(u.kind))
+    return armour(u.kind, u.team, high);
   if (u.kind === 'lab') return laboratory(u, high);
   return builders[u.faction ?? 'human'](u.kind, u.team, high);
 }
@@ -102,7 +109,7 @@ export function animate(a, p, height) {
   const { time, run, kick, scan, hull } = p;
   if (k === 'lab') return studyPose(b, u, time);
   const beat = time * 2.65 + u.id * 1.681;
-  if (k === 'drone') {
+  if (flying(k)) {
     body.rotation.set(
       0.087 * run + 0.026 * Math.sin(beat),
       hull,
@@ -131,7 +138,7 @@ export function animate(a, p, height) {
     );
     body.position.y = -0.026 * p.shock - 0.018 * kick - 0.026 * p.fill;
   }
-  if (k === 'outrider') {
+  if (k === 'outrider' || k === 'flak') {
     // Rotate around the sprung chassis, not the ground contact. Stay
     // below the stops of the levelling ring when cresting a sharp ridge.
     body.rotation.x = clamp(body.rotation.x, -0.326, 0.326);
@@ -220,9 +227,17 @@ export function animate(a, p, height) {
     // Keep the optical plane horizontal above uneven ground.
     b.Turret.quaternion.copy(body.quaternion).invert().multiply(axisYaw.setFromAxisAngle(up, p.aim));
   }
-  if (k === 'outrider' || k === 'breaker' || k === 'bastion') driveArmour(b, p, body.scale.x);
-  if (u.faction === 'shell') broodPose(b, p, beat);
-  if (u.faction === 'array') opticsPose(b, p, beat);
+  if (k === 'mortar' || k === 'armory' || k === 'gunship') thrustPose(b, u, p);
+  if (k === 'outrider' || k === 'breaker' || k === 'bastion' || k === 'mortar')
+    driveArmour(b, p, body.scale.x);
+  if (u.faction === 'shell') {
+    broodPose(b, p, beat);
+    calcitePose(b, u, p, beat);
+  }
+  if (u.faction === 'array') {
+    opticsPose(b, p, beat);
+    baselinePose(b, u, p);
+  }
   if (b.valve1 || b.scute1) {
     // Let the feet conform to the slope while the flexible collar holds
     // the heavy shield above the centre of support. Tilting the whole
@@ -289,6 +304,13 @@ export function animate(a, p, height) {
     const rest = b.recoil.userData.rest;
     b.recoil.position.z =
       rest.p.z - kick * (k === 'lance' ? 0.165 : k === 'guard' ? 0.031 : k === 'flak' ? 0 : 0.071);
+    // Clear the edge of the whorl as the pressure sac extends. The
+    // reticle on a running needle rises just above its leading knee.
+    if (b.siphon && b.coil) {
+      b.recoil.position.z += 0.109 * p.weight;
+      b.recoil.position.y = rest.p.y + 0.046 * p.weight;
+    }
+    if (k === 'needle') b.recoil.position.y = rest.p.y + 0.062 * p.weight;
     const port = b['port' + ((p.lock?.salvo ?? 0) % 8)] ?? b.muzzle;
     if (k === 'flak') {
       for (const s of [-1, 1]) {

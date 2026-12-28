@@ -1,6 +1,6 @@
 // All inputs are annotated, local observations. A score of one is roughly
 // the strength of a fresh line infantry unit. This is not a win probability.
-import { mobile } from '../roster.js';
+import { mobile, flying } from '../roster.js';
 import { inspectUnit, perSecond, ready } from '../field-guide.js';
 import { dist, field, range, gap as distance } from './field.js';
 import { near, point } from './foundations.js';
@@ -38,13 +38,14 @@ export function power(u, targets = []) {
 
 export function arrival(u, p, board) {
   const distanceToPoint = distance(u, p),
-    gap = Math.max(0, distanceToPoint - range(u));
-  const path = u.siege || board.clear(u, p, 0);
+    reach = flying(p.kind) ? (u.stats.antiAir?.range ?? range(u)) : range(u),
+    gap = Math.max(0, distanceToPoint - reach);
+  const path = u.siege || u.stats.indirect || flying(u.kind) || board.clear(u, p, 0);
   const minimum = (u.siege ? u.stats.siegeWeapon.minRange : u.stats.minRange) || 0;
   if (!mobile(u.kind) || u.siege) return gap || !path || distanceToPoint < minimum ? Infinity : 0;
   // Estimate the detour, never ask the engine to path through hidden units.
   const speed = u.stats.speed * (u.resin || (u.coated && !u.age) ? 0.65 : 1);
-  return (gap + (path ? 0 : 3.5)) / Math.max(0.1, speed);
+  return (Math.max(gap, minimum - distanceToPoint) + (path ? 0 : 3.5)) / Math.max(0.1, speed);
 }
 
 export function compareAt(p, ours, opposition, board, horizon = 7) {
@@ -54,7 +55,7 @@ export function compareAt(p, ours, opposition, board, horizon = 7) {
   function total(side, other) {
     let score = 0;
     for (const u of side) {
-      const high = board.high(u) && !board.high(p) ? 1.09 : 1;
+      const high = !flying(u.kind) && board.high(u) && !board.high(p) ? 1.09 : 1;
       const weight = 1 - (0.73 * arrival(u, p, board)) / horizon;
       score += power(u, other) * weight * high;
     }

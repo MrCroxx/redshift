@@ -1,9 +1,9 @@
 import { HZ } from './engine.js';
-import { kinds, mobile } from './roster.js';
+import { kinds, mobile, industry } from './roster.js';
 
 // The observer may bookmark a meeting only if all three teams actually
 // fired into the same area. Kills, map centre and spawn order are irrelevant.
-export function skirmishes() {
+export function skirmishes(triple = true) {
   let recent = [],
     best = 0,
     mark,
@@ -28,7 +28,7 @@ export function skirmishes() {
           rebuild = { ...sites.get(u.id).site, end: frame.tick };
       }
       rescue = frame.rescue ?? [];
-      if (!frame.shots.length) return;
+      if (!triple || !frame.shots.length) return;
       recent = recent.filter((p) => frame.tick - p.tick < 30);
       for (const s of frame.shots)
         recent.push({
@@ -117,7 +117,7 @@ export function productionReplay() {
         const f = units.find((u) => u.id === v.link && u.kind === 'factory' && u.team === v.team);
         if (!f?.left || f.blocked) continue;
         const old = previous.units.find((u) => u.id === f.id);
-        if (!old || old.left - f.left <= 1) continue;
+        if (!old || tick % 3 || old.left - f.left <= 1 + Number(!!f.expedited)) continue;
         // Follow one actual worker for the entire approach. Two simultaneous
         // sockets must not keep resetting one another's timer.
         let run = uplinks.get(v.id);
@@ -169,6 +169,63 @@ export function productionReplay() {
   }
   function gate(f, tick) {
     return { tick, id: f.id, team: f.team, x: f.x, y: f.y, dx: Math.cos(f.face), dy: Math.sin(f.face) };
+  }
+  return { advance, clips };
+}
+
+// Chapters are receipts from the recorded game. Neither a chosen policy
+// nor a production order is evidence that an attack actually took place.
+export const strategyChapters = ['mobilize', 'incursion', 'research', 'advanced'];
+export function strategyReplay() {
+  const clips = {};
+  function advance(previous, frame, events = []) {
+    const { tick, shots, units } = frame;
+    if (!clips.research) {
+      const project = events.find((e) => e.type === 'researched');
+      if (project)
+        clips.research = { tick, id: project.id, team: project.team, x: project.x, y: project.y };
+    }
+    if (!clips.mobilize) {
+      const line = units.find((u) => u.expedited && u.kind === 'factory');
+      if (line)
+        clips.mobilize = {
+          tick,
+          id: line.id,
+          team: line.team,
+          x: line.x,
+          y: line.y,
+          kind: line.queue[0],
+        };
+    }
+    for (const shot of shots) {
+      if (clips.advanced && clips.incursion) break;
+      const kind = kinds[shot.k];
+      if (!mobile(kind)) continue;
+      const item = {
+        tick,
+        id: shot.source,
+        team: shot.team,
+        kind,
+        target: shot.target,
+        x: (shot.x + shot.bx) / 2,
+        y: (shot.y + shot.by) / 2,
+        span: Math.hypot(shot.x - shot.bx, shot.y - shot.by),
+      };
+      if (!clips.advanced && Object.values(industry).some((tree) => tree.apex === kind))
+        clips.advanced = item;
+      if (!clips.incursion) {
+        const target = previous.units.find((u) => u.id === shot.target);
+        if (!target || target.team === shot.team) continue;
+        const home = previous.units.find(
+          (u) =>
+            u.kind === 'hq' &&
+            !u.build &&
+            u.team === target.team &&
+            Math.hypot(u.x - shot.bx, u.y - shot.by) <= 8,
+        );
+        if (home) clips.incursion = { ...item, base: home.id };
+      }
+    }
   }
   return { advance, clips };
 }

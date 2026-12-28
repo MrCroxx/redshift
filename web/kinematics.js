@@ -9,7 +9,7 @@ export const mix = (a, b, t) => a + (b - a) * t;
 export const arc = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // Same tile-space disks as radius() in src/lib.rs. Air and ground
 // movements use separate collision planes.
-import { radius, large } from '../roster.js';
+import { flying, radius, large } from '../roster.js';
 const yaw = (angle) => Math.PI / 2 - angle;
 const bearing = (shot) => Math.atan2(shot.bx - shot.x, shot.by - shot.y);
 const hold = (angle) => ({ end: angle, speed: 0 });
@@ -405,7 +405,7 @@ export function sampleFormation(actors, ratio, tail = 0, land) {
     const pose = sampleMotion(motion, ratio, tail);
     samples.set(u.id, pose);
     const r = radius[u.kind];
-    if (r) mobile.push({ pose, r, travel, end: u, air: u.kind === 'drone' });
+    if (r) mobile.push({ pose, r, travel, end: u, air: flying(u.kind) });
     else buildings.push(u);
   }
   for (const a of mobile) if (a.travel) constrain(a, buildings, land);

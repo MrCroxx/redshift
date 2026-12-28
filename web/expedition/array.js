@@ -1,3 +1,4 @@
+import { interferometry } from './interferometry.js';
 import { optics } from './optics.js';
 import {
   craft,
@@ -915,7 +916,10 @@ export function array(kind, team, high) {
       group(turret, 'muzzle', [0, 0.088, 0.615]);
     }
   }
-  if (['needle', 'arc', 'lens'].includes(kind)) optics(kind, c, { legs, lens, pin, lattice, foundation });
+  if (['driver', 'kite', 'ring'].includes(kind))
+    interferometry(kind, c, { legs, pin, lens, lattice, bearing, foundation });
+  else if (['needle', 'arc', 'lens'].includes(kind))
+    optics(kind, c, { legs, lens, pin, lattice, foundation });
   else if (kind === 'drone') relay();
   else if (kind === 'hq') observatory();
   else if (kind === 'factory') gantry();

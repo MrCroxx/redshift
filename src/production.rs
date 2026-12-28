@@ -1,4 +1,6 @@
 use super::*;
+pub(super) const EXPEDITE: u8 = 24;
+pub(super) const EXPRESS_COST: i32 = 6;
 
 // Work on the paid order behind the active one belongs to that specific
 // chamber. Count half ticks so the overlap never depends on global tick parity.
@@ -8,6 +10,7 @@ pub(super) struct Job {
     pub blocked: bool,
     pub incubation: u32,
     pub right: bool,
+    pub expedited: bool,
 }
 
 // The frontage is chosen once when the foundations are laid. A cardinal
@@ -85,6 +88,31 @@ pub(super) struct Release {
     pub rally: Option<P>,
 }
 
+impl Game {
+    // Precision components pre-empt only the current order. These parts
+    // are consumed immediately, even if a player cancels the remaining job.
+    pub(super) fn expedite(&mut self, i: usize) -> i32 {
+        let u = &mut self.units[i];
+        if !self.expedition
+            || u.kind != FACTORY
+            || u.queue.is_empty()
+            || u.job.blocked
+            || u.left < 2
+        {
+            return 1;
+        }
+        if u.job.expedited {
+            return 25;
+        }
+        if self.fine[u.team] < EXPRESS_COST {
+            return 5;
+        }
+        self.fine[u.team] -= EXPRESS_COST;
+        u.job.expedited = true;
+        0
+    }
+}
+
 impl Entity {
     pub fn production(&self) -> (u32, bool) {
         (self.job.duration, self.job.blocked)
@@ -134,8 +162,7 @@ impl Entity {
         let clearance = if self.chamber() { 0.145 } else { 0.42 };
         for shift in [0., -clearance, clearance] {
             let q = port(self.p, self.face, 1.54 + r, side + shift);
-            let overlaps =
-                |k, p| (kind == DRONE) == (k == DRONE) && dist(p, q) < radius(k) + r + 0.04;
+            let overlaps = |k, p| flying(kind) == flying(k) && dist(p, q) < radius(k) + r + 0.04;
             if !map.fits(q, r)
                 || snapshot
                     .iter()
@@ -186,7 +213,9 @@ impl Entity {
         } else {
             0
         };
-        self.left = self.left.saturating_sub(1 + boost);
+        self.left = self
+            .left
+            .saturating_sub(1 + boost + u32::from(self.job.expedited));
         if self.left > 0 {
             return;
         }
@@ -229,6 +258,87 @@ mod tests {
     fn advance(g: &mut Game, ticks: u32) {
         for _ in 0..ticks {
             g.step();
+        }
+    }
+
+    #[test]
+    fn express_parts_buy_only_the_current_hull_and_cannot_be_refunded() {
+        for f in [HUMAN, SHELL, ARRAY] {
+            let mut g = yard(f);
+            let id = g.units[0].id;
+            assert_eq!(g.order(0, id, EXPEDITE, GATE, 0), 1);
+            pay(&mut g, GUARD);
+            g.fine[0] = EXPRESS_COST - 1;
+            assert_eq!(g.order(0, id, EXPEDITE, GATE, 0), 5);
+            assert!(!g.units[0].job.expedited);
+            g.fine[0] += 1;
+            assert_eq!(g.order(0, id, EXPEDITE, GATE, 0), 0);
+            assert_eq!(g.fine[0], 0);
+            assert_eq!(g.order(0, id, EXPEDITE, GATE, 0), 25);
+            advance(&mut g, 3);
+            assert_eq!(g.units[0].left, TIME[GUARD] - 6);
+            assert_eq!(g.order(0, id, 11, GATE, 0), 0);
+            assert_eq!(g.fine[0], 0);
+            assert_eq!(g.mats[0], 1000);
+            assert!(!g.units[0].job.expedited);
+
+            g.fine[0] = EXPRESS_COST;
+            pay(&mut g, GUARD);
+            pay(&mut g, GUARD);
+            assert_eq!(g.order(0, id, EXPEDITE, GATE, 0), 0);
+            let ticks = TIME[GUARD].div_ceil(2);
+            advance(&mut g, ticks - 1);
+            assert_eq!(g.units.len(), 1);
+            g.step();
+            assert_eq!(g.units.len(), 2);
+            let credit = if f == SHELL { ticks / 2 } else { 0 };
+            assert_eq!(g.units[0].left, TIME[GUARD] - credit);
+            assert!(!g.units[0].job.expedited);
+            g.step();
+            assert_eq!(g.units[0].left, TIME[GUARD] - credit - 1);
+        }
+    }
+
+    #[test]
+    fn completing_a_workshop_and_a_first_study_unlocks_only_its_own_design() {
+        for (team, site, line, apex) in [
+            (HUMAN, ARMORY, MORTAR, GUNSHIP),
+            (SHELL, SPIRE, URCHIN, BORER),
+            (ARRAY, RING, KITE, DRIVER),
+        ] {
+            let mut g = yard(team);
+            let f = g.units[0].id;
+            assert_eq!(g.order(0, f, 5, GATE, line as u32), 22);
+            assert_eq!(g.place(0, site, (14., 34.)), 21);
+            g.spawn(0, LAB, (16., 34.), false);
+            let lab = g.units[1].id;
+            g.spawn(0, site, (14., 34.), true);
+            let shop = g.units[2].id;
+            assert_eq!(g.order(0, f, 5, GATE, line as u32), 22);
+            g.units[2].build = 0;
+            assert_eq!(g.order(0, f, 5, GATE, apex as u32), 23);
+            assert_eq!(g.order(0, lab, research::ORDER, GATE, 6), 1);
+            assert_eq!(g.order(0, shop, research::ORDER, GATE, 6), 24);
+            assert_eq!(g.order(0, shop, research::ORDER, GATE, 5), 1);
+            assert_eq!(g.order(0, lab, research::ORDER, GATE, 5), 0);
+            assert_eq!(g.fine[0], 97);
+            advance(&mut g, research::PROJECTS[4].2);
+            assert_eq!(g.tech[0], research::SORTING);
+            assert_eq!(g.order(0, shop, research::ORDER, GATE, 6), 0);
+            assert_eq!(g.order(0, lab, research::ORDER, GATE, 1), 19);
+            pay(&mut g, line);
+            advance(&mut g, research::PROJECTS[5].2 - 1);
+            assert_eq!(g.order(0, f, 5, GATE, apex as u32), 23);
+            g.step();
+            assert_eq!(g.tech[0], research::SORTING | research::MASTERY);
+            assert_eq!(g.order(0, shop, research::ORDER, GATE, 6), 18);
+            pay(&mut g, apex);
+            g.units[2].hp = 0;
+            g.step();
+            assert_eq!(g.order(0, f, 5, GATE, apex as u32), 22);
+            assert_eq!(g.units[0].queue, [apex]);
+            assert_eq!(g.order(0, f, 5, GATE, line as u32), 22);
+            assert_eq!(g.order(0, f, 5, GATE, facility((team + 1) % 3) as u32), 1);
         }
     }
 

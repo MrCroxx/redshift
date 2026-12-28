@@ -22,6 +22,27 @@ export const reasons = {
   asset: '保护生产或采集单位',
   deadline: '决胜时间所剩不多',
 };
+// External controllers may opt in, without making a strategy label
+// visible in the opponent's observation or trusting arbitrary markup.
+export const stances = {
+  rush: '孤注快攻',
+  recover: '止损补矿',
+  screen: '守住矿线',
+  expand: '抢开分矿',
+  industry: '多矿生产',
+  science: '投资研发',
+  breakthrough: '进阶突破',
+  balanced: '稳步推进',
+};
+export const signals = {
+  column: '敌军逼近',
+  recent: '近期遇袭',
+  signal: '听到动静',
+  investment: '发现投资',
+  unknown: '尚无确证',
+};
+const tag = (raw, key, values) =>
+  typeof raw[key] === 'string' && Object.hasOwn(values, raw[key]) ? { [key]: raw[key] } : {};
 const amount = (v) => Number.isFinite(v) && v >= 0 && v < 10000;
 const square = (p) =>
   Number.isInteger(p?.x) && Number.isInteger(p.y) && p.x >= 0 && p.x < W && p.y >= 0 && p.y < H;
@@ -44,6 +65,8 @@ export function readPlan(raw, tick, catalog) {
     mode,
     reason,
     ...coord(raw),
+    ...tag(raw, 'opening', stances),
+    ...tag(raw, 'read', signals),
     ours,
     theirs,
     ready,

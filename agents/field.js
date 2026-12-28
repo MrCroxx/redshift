@@ -1,5 +1,6 @@
 import {
   mobile,
+  flying,
   fighter,
   radius as footprints,
   supportsAir,
@@ -31,7 +32,7 @@ export const step = (p, angle, length) => ({
 });
 export const combat = (u) =>
   !u.down && !u.vacant && !u.refit && !u.service && u.order !== 'leave' && fighter(u.kind);
-export const radius = (u) => (u.kind === 'drone' ? 0 : footprints[u.kind] || 0);
+export const radius = (u) => (flying(u.kind) ? 0 : footprints[u.kind] || 0);
 export const range = (u) =>
   u.siege ? 9.5 : u.stats?.range || { guard: 4.25, tank: 5.5, turret: 6.6, hq: 6 }[u.kind] || 0;
 
@@ -93,11 +94,11 @@ export function field(map, { own, enemies }) {
       !u.deploy &&
       (u.station ||
         ['beacon', 'needle', 'lens'].includes(u.kind) ||
-        (u.kind === 'guard' && u.still >= 10)),
+        ((u.kind === 'guard' || u.kind === 'kite') && u.still >= 10)),
   );
   const drones = own.filter((u) => u.kind === 'drone');
   function bearingPair(p, e, shooter = p, candidate) {
-    if (e.kind === 'drone') return null;
+    if (flying(e.kind)) return null;
     const seen = [];
     // A projected guard anchors after one second at rest. Replace its
     // old position so that a mobile sensor can never pair with itself.
@@ -105,9 +106,9 @@ export function field(map, { own, enemies }) {
       candidate && !candidate.resin ? [candidate, ...eyes.filter((v) => v.id !== candidate.id)] : eyes;
     for (const v of sources) {
       if (v === shooter || (shooter.id != null && v.id === shooter.id)) continue;
-      const reach = v.sight + (level(v) ? 2.5 : level(e) ? -1.75 : 0);
+      const reach = v.sight + (flying(v.kind) ? 0 : level(v) ? 2.5 : level(e) ? -1.75 : 0);
       const a = dist(v, e);
-      if (a > reach || !clear(v, e, 0)) continue;
+      if (a > reach || (!flying(v.kind) && !clear(v, e, 0))) continue;
       if (
         (dist(v, p) > 7 || !clear(v, p, 0)) &&
         !drones.some((d) => dist(d, p) <= 11 && dist(d, v) <= 11)
@@ -123,25 +124,46 @@ export function field(map, { own, enemies }) {
     return null;
   }
   function inRange(u, e, p = u, pad = 0) {
-    if (u.down || u.vacant || u.constructing || !range(u) || (!supportsAir(u.kind) && e.kind === 'drone'))
+    if (u.down || u.vacant || u.constructing || !range(u) || (!supportsAir(u.kind) && flying(e.kind)))
       return false;
     const d = gap(p, e);
     if (d < (u.stats?.minRange ?? 0)) return false;
-    const reach = u.kind === 'flak' && e.kind === 'drone' ? 8.5 : range(u);
+    const reach = flying(e.kind)
+      ? (u.stats?.antiAir?.range ?? (u.kind === 'flak' ? 8.5 : range(u)))
+      : range(u);
     const extra =
       d > reach + pad &&
       d <= reach + pad + (u.stats?.fix ?? 3) &&
       u.faction === 'array' &&
-      ['lance', 'tank', 'lens'].includes(u.kind) &&
+      ['lance', 'tank', 'lens', 'driver'].includes(u.kind) &&
       u.team === own[0]?.team &&
       bearingPair(p, e, u);
-    return (d <= reach + pad || !!extra) && (u.siege ? d >= 2.5 : e.kind === 'drone' || clear(p, e, 0));
+    return (
+      (d <= reach + pad || !!extra) &&
+      (u.siege ? d >= 2.5 : u.stats?.indirect || flying(u.kind) || flying(e.kind) || clear(p, e, 0))
+    );
   }
   // Reserve landing positions, not the whole route. Allow allies to vacate a
   // corridor, but never deliberately choose to drive through a wreck or enemy.
   const reserved = new Map();
   const at = (u) => reserved.get(u.id) || u;
   function lane(u, p, swap = false) {
+    if (flying(u.kind)) {
+      if (
+        p.x < 0 ||
+        p.x >= width ||
+        p.y < 0 ||
+        p.y >= height ||
+        units.some(
+          (v) =>
+            flying(v.kind) &&
+            v.id !== u.id &&
+            dist(at(v), p) < footprints[v.kind] + footprints[u.kind] + 0.04,
+        )
+      )
+        return;
+      return [];
+    }
     const r = radius(u);
     if (!clear(u, p, r)) return;
     const blockers = [];

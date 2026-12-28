@@ -1,7 +1,7 @@
 import { inspectTile, instrument } from './probe.js';
 import { unitName } from '../../lexicon.js';
 import { W, H } from '../../engine.js';
-import { names } from '../../roster.js';
+import { flying, names } from '../../roster.js';
 
 const air = '#6eead4',
   rock = '#efb77b',
@@ -195,7 +195,7 @@ export function tacticalLayers(canvas, game, scene) {
       g.restore();
     } else if (!mark.indirect) line(shooter, target, rock, 0.96);
     for (const eye of mark.observers) {
-      const v = at(eye, eye.kind === 'drone' ? 1.71 : 0.36);
+      const v = at(eye, flying(eye.kind) ? 1.71 : 0.36);
       line(v, tile, air, 0.92, [5, 3]);
       pin(v, air, unitName(eye) + '　' + eye.d.toFixed(1) + ' / ' + eye.reach + ' 格');
     }

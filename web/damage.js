@@ -1,4 +1,5 @@
-import { heavyShot } from './weapon.js';
+import { flying, kinds } from '../roster.js';
+import { heavyShot, barrage, melee } from './weapon.js';
 import { flightHeight } from './footprint.js';
 import { nearestHit } from './picking.js';
 import * as T from 'three';
@@ -9,6 +10,15 @@ import { rng } from './geometry.js';
 // Aim at the near face of the target. A round hitting the roof of the
 // factory or an airborne scout should not end beneath it at ground level.
 const profiles = {
+  armory: [0.304, 0.421],
+  mortar: [0.204, 0.332],
+  gunship: [0.171, 0],
+  spire: [0.27, 0.476],
+  urchin: [0.236, 0.211],
+  borer: [0.276, 0.229],
+  ring: [0.116, 0.601],
+  kite: [0.079, 0],
+  driver: [0.149, 0.412],
   tank: [0.282, 0.25],
   outrider: [0.191, 0.21],
   breaker: [0.287, 0.291],
@@ -42,10 +52,10 @@ const profiles = {
 };
 // Use the same world-space parabola for the 3D afterglow, the incoming
 // direction of the armour strike and the spectator's terrain diagram.
-export const arcs = (s) => s.k === 8 || (s.faction === 'shell' && s.k !== 11 && s.k !== 25);
+export const arcs = (s) => barrage(s.k) || (s.faction === 'shell' && !melee(s.k));
 const rise = (s) => {
   const distance = Math.hypot(s.bx - s.x, s.by - s.y);
-  return s.k === 8
+  return barrage(s.k)
     ? Math.max(2.025, 0.42 * (distance - 0.68))
     : Math.min(1.04, distance * (s.k === 26 ? 0.209 : s.k === 6 ? 0.175 : 0.074));
 };
@@ -65,16 +75,13 @@ export function contact(shot, height) {
   const { x, y, bx, by, kind, hitTick: tick = shot.tick } = shot;
   const [radius, elevation] = profiles[kind] || [0, 0.32];
   const distance = Math.hypot(x - bx, y - by);
-  const inset =
-    shot.k === 8
-      ? 0
-      : (shot.k === 11 || shot.k === 25) && (kind === 'hq' || kind === 'factory')
-        ? 1.21 / Math.max(1.21, Math.abs(x - bx), Math.abs(y - by))
-        : Math.min(
-            radius,
-            Math.max(0, distance - (shot.k === 11 || shot.k === 25 ? 0.6 : shot.k >= 6 ? 1.12 : 0.44)),
-          ) / (distance || 1);
-  const h = kind === 'drone' ? flightHeight(tick / HZ) : height(bx, by) + elevation;
+  const inset = barrage(shot.k)
+    ? 0
+    : melee(shot.k) && (kind === 'hq' || kind === 'factory')
+      ? 1.21 / Math.max(1.21, Math.abs(x - bx), Math.abs(y - by))
+      : Math.min(radius, Math.max(0, distance - (melee(shot.k) ? 0.6 : shot.k >= 6 ? 1.12 : 0.44))) /
+        (distance || 1);
+  const h = flying(kind) ? flightHeight(tick / HZ) : height(bx, by) + elevation;
   // Different emitters address different plates on the same vehicle.
   // The offset is part of the aim solution as well as the visible strike.
   const offset = kind === 'tank' && shot.source ? Math.sin(shot.source * 47 + tick * 1.23) * 0.16 : 0;
@@ -98,15 +105,26 @@ export function impact(before, u, shots, tick) {
     const x = before.x - (direct ? shot.x : shot.bx);
     const z = before.y - (direct ? shot.y : shot.by);
     const range = Math.hypot(x, z);
-    const splash = shot.k === 8 ? 1.8 : shot.k === 26 && shot.team !== before.team ? 1.85 : 0;
-    if (!direct && shot.bounce?.target !== before.id && (before.kind === 'drone' || range >= splash))
+    const weapon = kinds[shot.k];
+    const siege = shot.k === 8; // Siege-mode tank fire has its own shot id.
+    const splash =
+      weapon === 'mortar'
+        ? 2.1
+        : siege
+          ? 1.8
+          : weapon === 'spitter' && shot.team !== before.team
+            ? 1.85
+            : 0;
+    if (!direct && shot.bounce?.target !== before.id && (flying(before.kind) || range >= splash))
       continue;
     const weight =
       (!direct
-        ? shot.k === 8
-          ? 25
-          : 10
-        : shot.k === 8
+        ? weapon === 'mortar'
+          ? 21
+          : siege
+            ? 25
+            : 10
+        : siege
           ? 56
           : heavyShot(shot.k)
             ? 34

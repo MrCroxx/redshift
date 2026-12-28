@@ -1,3 +1,4 @@
+import { mobile } from '../roster.js';
 import { dist, range, radius, bearing, step, combat, runway } from './field.js';
 
 import { near } from './foundations.js';
@@ -67,7 +68,7 @@ export function crews(view, board, home, raiders, send) {
     view.materials < 5
   )
     return;
-  const cap = own.reduce((n, u) => n + u.queue.length + Number(!!radius(u) || u.kind === 'drone'), 0);
+  const cap = own.reduce((n, u) => n + u.queue.length + Number(mobile(u.kind)), 0);
   if (cap >= 55) return;
   const candidates = own.filter(
     (u) =>

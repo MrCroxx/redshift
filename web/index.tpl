@@ -46,7 +46,7 @@ __CAST_CSS__
     <dt>右键拖动 / 双指旋转</dt><dd>环绕 · 俯仰</dd>
     <dt>Q / E　·　N</dt><dd>旋转 · 朝向复位</dd>
     <dt>点选 / 双击 / F</dt><dd>查单位和矿脉 · 跟随</dd>
-    <dt>选中后按 R</dt><dd>单体目视 · 点射程看对地火力</dd>
+    <dt>选中后按 R</dt><dd>单体目视 · 对地与对空射程</dd>
     <dt>点击或拖动小地图</dt><dd>快速定位</dd>
     <dt>5 / 6 / 7</dt><dd>保存或返回机位</dd>
     <dt>Shift + 5 / 6 / 7</dt><dd>覆盖机位</dd>
@@ -96,6 +96,10 @@ __CAST_CSS__
           <div id="cuts" aria-label="片段标记">
             <button id="moments">关键帧</button>
             <button id="decision" hidden>出兵判断</button>
+            <button id="mobilize" hidden>精材赶工</button>
+            <button id="incursion" hidden>基地交火</button>
+            <button id="research" hidden>首项研究完成</button>
+            <button id="advanced" hidden>进阶兵种首击</button>
             <button id="crossfire" hidden>三方交火</button>
             <button id="construction" hidden>人类装配</button>
             <button id="growth" hidden>寄居种育壳</button>

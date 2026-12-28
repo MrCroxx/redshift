@@ -1,4 +1,4 @@
-import { modes, reasons } from '../../decisions.js';
+import { modes, reasons, stances, signals } from '../../decisions.js';
 import { clock } from './common.js';
 import { unitName } from '../../lexicon.js';
 
@@ -27,6 +27,7 @@ export function assessment(s) {
   return `<section class="assessment">
     <div class="posture"><span>AI</span><strong>${modes[p.mode]}</strong><time>${clock(p.tick)}</time></div>
     <p>${reasons[p.reason]}</p>
+    ${p.opening ? `<div class="estimate">${stances[p.opening]}<b>${signals[p.read] ?? ''}</b></div>` : ''}
     <div class="estimate" title="按耐久、火力、装甲、冷却与抵达时间估算。敌方只计目视及尚未过期的目击，未发现时兵力未知。">
       ${gather ? '已集结 / 目标' : '局部战力　己 / 敌'}<b>${ratio}</b></div>
     <div class="estimate" title="约 7 秒内可开火的单位数。守备包括受派拦截的单位及矿区留守。">可参战 / 守备<b>${p.ready} / ${p.guards}</b></div>

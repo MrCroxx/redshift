@@ -94,7 +94,7 @@ async function check(dir) {
         total++;
       }
     }
-    assert.equal(total, 47);
+    assert.equal(total, 56);
     assert.equal(await locator('#progress').inputValue(), stamp);
     await page.mouse.move(340, 275);
     await page.mouse.down();
@@ -105,7 +105,7 @@ async function check(dir) {
     await page.waitForFunction((t) => document.querySelector('#progress').value !== t, stamp);
     await paused();
     assert.deepEqual(errors, []);
-    console.log('47 high detail specimens, rotation, playback suspension and resume passed');
+    console.log('56 high detail specimens, rotation, playback suspension and resume passed');
 
     for (const [i, log] of matches.entries()) {
       if (i) {
@@ -226,6 +226,8 @@ async function check(dir) {
     await page.waitForFunction(() => document.querySelector('time').textContent !== '00:00');
     assert.deepEqual(errors, []);
     console.log('Deep link, narrow guide and live map selector passed');
+    await require('./openings-browser.cjs')(page, dir);
+    assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }

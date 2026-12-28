@@ -16,6 +16,7 @@ export const signature = {
   cutting: { air: 0.85, seismic: 0.92, ground: 0 },
   mimic: { air: 0.8, seismic: 0, ground: 1 },
   siege: { air: 1.15, seismic: 0.9, ground: 0 },
+  aircraft: { air: 1, seismic: 0, ground: 0 },
   cannon: { air: 1, seismic: 0.56, ground: 0 },
   gun: { air: 0.72, seismic: 0, ground: 0 },
 };

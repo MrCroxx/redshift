@@ -1,7 +1,7 @@
 // Scorekeeping lives on the playback side of the observation boundary.
 // Each displayed tick has its own cursor. Pre-reading a volley must never
 // reveal a casualty, an unloading truck or a queue completion early.
-import { fighter, mobile } from '../../roster.js';
+import { fighter, mobile, industry } from '../../roster.js';
 import { HZ, INTERVAL } from '../../engine.js';
 
 export function material(rule, kind) {
@@ -17,6 +17,9 @@ function side() {
   return {
     ore: 0,
     deliveries: 0,
+    refined: 0,
+    localLoads: 0,
+    rushCost: 0,
     trained: 0,
     built: 0,
     lost: 0,
@@ -36,6 +39,8 @@ function record(totals, e, rule) {
   switch (e.type) {
     case 'delivery':
       totals.ore += e.amount;
+      totals.refined += e.precision ?? 0;
+      if (e.precision > 1) totals.localLoads++;
       totals.deliveries++;
       break;
     case 'trained':
@@ -67,14 +72,15 @@ function record(totals, e, rule) {
 
 // At most two live helpers. They advance the clock on multiples of three,
 // so an ETA using only the average multiplier can be off by a tick.
-export function workTicks(left, helpers, tick) {
-  if (!helpers) return left;
+export function workTicks(left, helpers, tick, expedited = false) {
+  const rate = expedited ? 2 : 1;
+  if (!helpers) return Math.ceil(left / rate);
   let lo = 0,
     hi = left;
   while (lo < hi) {
     const n = (lo + hi) >> 1;
     const bonus = helpers * Math.floor(((tick % 3) + n) / 3);
-    if (n + bonus >= left) hi = n;
+    if (n * rate + bonus >= left) hi = n;
     else lo = n + 1;
   }
   return lo;
@@ -120,7 +126,7 @@ export function production(u, rule, tick, meta, helpers = 0, projects) {
   const reduced = type === 'train' && duration < rule[kind].time;
   const stalled = type === 'build' && !u.growing && !u.builder;
   const moving = type === 'dispatch' || ((type === 'repair' || type === 'board') && !u.work);
-  const eta = stalled || blocked || moving ? null : workTicks(remaining, helpers, tick);
+  const eta = stalled || blocked || moving ? null : workTicks(remaining, helpers, tick, u.expedited);
   // Keep prepaid growth visible when the second chamber becomes the
   // active job. Its remaining wall clock is shorter than the full cycle.
   const progress = blocked
@@ -179,6 +185,12 @@ export function scorebook(game) {
     events.length = samples.length = 0;
     for (const list of deliveries) list.length = 0;
     totals = deliveries.map(() => side());
+  }
+  // Count accepted charges even if the order finishes, is cancelled,
+  // or the factory is destroyed before the next observation. An archived
+  // score already owns a copy of these counters.
+  function expedite(team) {
+    totals[team].rushCost += game.rules.expedite.precision;
   }
   function append(frame, receipt = game.spectator()) {
     const { events: changes, lines } = receipt;
@@ -252,7 +264,13 @@ export function scorebook(game) {
           let helpers = 0;
           if (u.kind === 'factory')
             helpers = units.filter((v) => v.kind === 'truck' && v.sources[0] === u.id).length;
-          if (u.kind === 'hq' || u.kind === 'factory' || u.kind === 'lab') facilities.push(u);
+          if (
+            u.kind === 'hq' ||
+            u.kind === 'factory' ||
+            u.kind === 'lab' ||
+            u.kind === industry[u.faction]?.site
+          )
+            facilities.push(u);
           const job = production(u, rule, tick, lines.get(u.id), helpers, game.projects);
           if (job) jobs.push(job);
         }
@@ -288,5 +306,5 @@ export function scorebook(game) {
       events: pov === -1 ? events.slice(0, snapshot.nEvents) : [],
     };
   }
-  return { reset, append, read, history };
+  return { reset, append, expedite, read, history };
 }

@@ -1,4 +1,5 @@
-import { doctrine, specialty, mobile } from '../roster.js';
+import { rushOrder } from './openings.js';
+import { industry, doctrine, specialty, mobile } from '../roster.js';
 import { at, near } from './foundations.js';
 import { bearing, dist, step, radius, range, large } from './field.js';
 import { establishPair, screenGuns } from './network.js';
@@ -12,15 +13,41 @@ export function recruit(view, plan, has, lab, style) {
   const d = doctrine[faction],
     n = specialty[faction];
   const { request, urgent } = plan;
+  const phase = plan.opening;
+  const workshop = industry[faction];
+  const factoryReady = own.some((u) => u.kind === workshop.site && !u.build);
+  const unlock = (k) => {
+    const s = view.roster[faction][k];
+    return (
+      (!s.requires || (s.requires === 'lab' ? lab : factoryReady)) &&
+      (!s.requiresTech || view.tech?.includes(s.requiresTech))
+    );
+  };
+  if (phase?.allIn) return rushOrder(faction, has);
+  if (phase?.brace || (phase?.alarm && phase.early)) {
+    // Do not spend the last of a siege budget on an unarmed listener.
+    if (request.air && has('guard') && faction === 'human' && !has('flak')) return 'flak';
+    if (!has('guard')) return 'guard';
+    const anchor = faction === 'array' ? 'lance' : 'tank';
+    if (!has(anchor)) return anchor;
+    if (request.priority && !has(request.priority) && unlock(request.priority)) return request.priority;
+    if (!has(n.fighter)) return n.fighter;
+    if (has('guard') < 2) return 'guard';
+    if (has(anchor) < 2) return anchor;
+  }
   // A home alarm or verified counter can interrupt any opening.
   if (urgent && !has('guard') && !has('tank')) return 'guard';
   if (
     request.priority &&
     !has(request.priority) &&
-    (!view.roster[faction][request.priority].requires || lab) &&
+    unlock(request.priority) &&
     (request.air || urgent || plan.enemy || plan.alerts?.length)
   )
     return request.priority;
+  if (factoryReady && unlock(workshop.apex) && !has(workshop.apex) && has('guard') && !urgent)
+    return workshop.apex;
+  if (factoryReady && !has(workshop.line) && (has('tank') || request.air || request.hard))
+    return workshop.line;
   const opener = {
     human:
       style === 'vanguard'
@@ -60,6 +87,10 @@ export function recruit(view, plan, has, lab, style) {
     [n.fighter, 2.35 + (request.air && faction === 'human' ? 2 : 0)],
     [d.scout, 1 + (style === 'vanguard' ? 0.65 : 0)],
   ];
+  if (factoryReady) {
+    mix.push([workshop.line, request.air || request.crowded ? 2.4 : 1.5]);
+    if (unlock(workshop.apex)) mix.push([workshop.apex, request.forts || request.standoff ? 3.2 : 2.25]);
+  }
   if (lab) mix.push([d.heavy, request.hard ? 3.7 : 1.65]);
   let answer,
     best = -Infinity;
@@ -81,7 +112,7 @@ const due = (u, op, p, threshold = 1.2) => u.order !== op || dist(p, at(u)) > th
 const approaching = (u, point, desired = 0.95) => dist(u, point) > desired;
 const pad = (p, u, board, map) => {
   p = bound(p, map);
-  if (u.kind === 'drone' || board.clear(p, p, radius(u))) return p;
+  if (u.stats?.layer === 'air' || u.kind === 'drone' || board.clear(p, p, radius(u))) return p;
   for (const r of [1.5, 3, 5])
     for (let i = 0; i < 8; i++) {
       const q = step(p, (i * Math.PI) / 4, r);
@@ -140,7 +171,7 @@ export function reconnaissanceOrders(view, plan, board, force, home, target, pat
       air &&
       near(
         lead,
-        force.filter((v) => ['tank', 'lance'].includes(v.kind)),
+        force.filter((v) => ['tank', 'lance', 'driver'].includes(v.kind)),
       );
     let goal,
       intent = 'listen',
@@ -222,7 +253,7 @@ export function manoeuvre(view, plan, board, free, force, states, home, target, 
   const observers = new Set();
   if (faction === 'array')
     for (const u of force) {
-      if (!['lance', 'tank'].includes(u.kind)) continue;
+      if (!['lance', 'tank', 'driver'].includes(u.kind)) continue;
       for (const e of enemies)
         if (board.inRange(u, e)) for (const v of board.bearingPair(u, e) || []) observers.add(v.id);
     }
@@ -256,7 +287,18 @@ export function manoeuvre(view, plan, board, free, force, states, home, target, 
     const angle = bearing(advance, home);
     const slot = Math.floor(u.id / map.bases.length);
     const offset = ((slot % 5) - 2) * 0.34;
-    if (assigned) {
+    if (plan.opening?.brace && assigned && dist(home, assigned) > 16) {
+      p = step(plan.stage, bearing(home, assigned) + offset * 1.2, range(u) > 5 ? 1.7 : 2.7);
+      intent = 'picket';
+    } else if (assigned && plan.opening?.brace && dist(home, assigned) > 7) {
+      const intruder = near(u, threat);
+      if (intruder && dist(home, intruder) < 14) {
+        p = step(intruder, bearing(intruder, home) + offset * 0.65, Math.max(1, range(u) - 1.6));
+      } else {
+        p = step(plan.stage, bearing(home, assigned) + offset * 1.2, range(u) > 5 ? 1.7 : 2.8);
+      }
+      intent = 'intercept';
+    } else if (assigned) {
       p = step(assigned, bearing(assigned, home) + offset, Math.min(2, range(u) * 0.28));
       intent = 'intercept';
     } else if (plan.sentry === u) {
@@ -324,7 +366,10 @@ export function manoeuvre(view, plan, board, free, force, states, home, target, 
       p = step(plan.column, bearing(plan.column, home) + offset, 2.6);
       intent = 'reinforce';
     } else if (staging) {
-      if (plan.reason === 'outmatched' && threat.some((e) => dist(u, e) < range(e) + 3.4)) {
+      if (plan.opening?.brace) {
+        p = step(plan.stage, bearing(home, target) + offset * 2.4, range(u) > 5 ? 0.9 : 2.25);
+        intent = 'picket';
+      } else if (plan.reason === 'outmatched' && threat.some((e) => dist(u, e) < range(e) + 3.4)) {
         p = step(u, bearing(u, home), 6);
         op = 'move';
         intent = 'regroup';

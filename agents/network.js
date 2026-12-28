@@ -1,3 +1,4 @@
+import { flying } from '../roster.js';
 import { bearing, dist, radius, runway, step, range, gap } from './field.js';
 import { near } from './foundations.js';
 
@@ -104,12 +105,12 @@ export function network(mid, flank) {
 // column. Use only visible targets. Try a short step onto a flank, then
 // check height, terrain, radio path and the angle at the target again.
 export function establishPair(view, board, plan, free, force, observers) {
-  const targets = view.enemies.filter((u) => !u.down && !u.vacant && u.kind !== 'drone');
+  const targets = view.enemies.filter((u) => !u.down && !u.vacant && !flying(u.kind));
   const orders = new Map();
   if (!targets.length) return orders;
   const eyes = [...free].filter(
     (v) =>
-      ['needle', 'guard'].includes(v.kind) &&
+      ['needle', 'guard', 'kite'].includes(v.kind) &&
       !observers.has(v.id) &&
       !v.silent &&
       !v.resin &&
@@ -137,16 +138,18 @@ export function establishPair(view, board, plan, free, force, observers) {
           const travel = dist(eye, q);
           if (
             travel > 9 ||
-            !board.clear(q, q, radius(eye)) ||
-            !board.clear(eye, q, radius(eye)) ||
-            view.own.some((v) => v.id !== eye.id && dist(v, q) < radius(eye) + radius(v) + 0.12) ||
-            targets.some((t) => board.inRange(t, q, t, 0.27))
+            (flying(eye.kind)
+              ? !board.lane(eye, q)
+              : !board.clear(q, q, radius(eye)) ||
+                !board.clear(eye, q, radius(eye)) ||
+                view.own.some((v) => v.id !== eye.id && dist(v, q) < radius(eye) + radius(v) + 0.12)) ||
+            view.enemies.some((t) => board.inRange(t, { ...q, kind: eye.kind }, t, 0.27))
           )
             continue;
           const pair = board.bearingPair(g, target, g, { ...eye, ...q });
           if (!pair) continue;
           const peer = pair.find((v) => v.id !== eye.id);
-          const cost = travel - (board.high(q) ? 1.85 : 0) - dist(q, peer) * 0.16;
+          const cost = travel - (!flying(eye.kind) && board.high(q) ? 1.85 : 0) - dist(q, peer) * 0.16;
           if (!best || cost < best.cost) best = { eye, q, peer, cost };
         }
     }
@@ -172,7 +175,7 @@ export function screenGuns(view, board, plan, free, force, destination, observer
     ),
   );
   if (!gun) return;
-  const danger = view.enemies.filter((u) => !u.down && !u.vacant && u.kind !== 'drone');
+  const danger = view.enemies.filter((u) => !u.down && !u.vacant && !flying(u.kind));
   const focus = near(gun, danger);
   const target = focus && dist(focus, gun) < 13 ? focus : destination;
   if (dist(gun, target) < 4.8) return;
@@ -180,7 +183,7 @@ export function screenGuns(view, board, plan, free, force, destination, observer
   const eyes = [...free]
     .filter(
       (u) =>
-        ['needle', 'guard'].includes(u.kind) &&
+        ['needle', 'guard', 'kite'].includes(u.kind) &&
         u !== plan.sentry &&
         !plan.screens.has(u.id) &&
         !u.silent &&
@@ -202,16 +205,18 @@ export function screenGuns(view, board, plan, free, force, destination, observer
         const r = radius(eye);
         if (
           !board.clear(gun, q, 0) ||
-          !board.clear(q, q, r) ||
-          danger.some((e) => board.inRange(e, q, e, 0.25)) ||
-          view.own.some((v) => v !== eye && dist(q, v) < r + radius(v) + 0.08)
+          (flying(eye.kind)
+            ? !board.lane(eye, q)
+            : !board.clear(q, q, r) ||
+              view.own.some((v) => v !== eye && dist(q, v) < r + radius(v) + 0.08)) ||
+          view.enemies.some((e) => board.inRange(e, { ...q, kind: eye.kind }, e, 0.25))
         )
           continue;
         const cost =
           dist(q, eye) +
           2.1 * angle +
-          (board.clear(eye, q, r) ? 0 : 3) -
-          (board.high(q) ? 1.55 : 0) -
+          (flying(eye.kind) || board.clear(eye, q, r) ? 0 : 3) -
+          (!flying(eye.kind) && board.high(q) ? 1.55 : 0) -
           (board.clear(q, target, 0) ? 1 : 0);
         if (!best || cost < best.cost) best = { side, q, cost };
       }

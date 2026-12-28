@@ -1,4 +1,4 @@
-import { formations, factions, mapNames, caldera, names } from '../../roster.js';
+import { formations, factions, mapNames, caldera, names, openingNames } from '../../roster.js';
 
 // The hash is also a shareable link into an offline file. Only the index
 // chooses sides. Replays always take both their roster and map from the tape.
@@ -17,14 +17,23 @@ export function chooseMatch(record, select, initialCue) {
     );
     list = [...formations, ...extra, caldera, null].map((setup) => ({ setup }));
   }
-  const title = ({ setup }, i) =>
-    !setup
-      ? '人类 · 经典规则'
-      : (record ? String(i + 1).padStart(2, '0') + '　' : '') +
-        setup.factions.map((f) => names[f]).join(' / ') +
-        ' · ' +
-        mapNames[setup.map];
-  for (const [i, m] of list.entries()) select.add(new Option(title(m, i), i + 1));
+  const hasStyle = (style) => Object.hasOwn(openingNames, style);
+  function title({ setup, names: players }, i, pov) {
+    if (!setup) return '人类 · 经典规则';
+    const number = record ? String(i + 1).padStart(2, '0') + '　' : '';
+    if (players?.every(hasStyle) && pov === -1)
+      return number + players.map((k) => openingNames[k]).join(' / ');
+    const sides = setup.factions.map((f, t) => {
+      const style = players?.[t];
+      return names[f] + ((pov === -1 || t === pov) && hasStyle(style) ? '·' + openingNames[style] : '');
+    });
+    return number + sides.join(' / ') + ' · ' + mapNames[setup.map];
+  }
+  for (const [i, m] of list.entries()) select.add(new Option(title(m, i, -1), i + 1));
+  function labelMatches(pov) {
+    for (const [i, m] of list.entries()) select.options[i].textContent = title(m, i, pov);
+    select.title = select.options[index].textContent;
+  }
   const cue = scene || initialCue;
   let wanted = Number(params.get('match'));
   if (!record && ['classic', 'trace', 'scan', 'sight', '80', '90', '110'].includes(scene))
@@ -40,5 +49,6 @@ export function chooseMatch(record, select, initialCue) {
   };
   window.addEventListener('hashchange', () => location.reload());
   const match = list[index];
-  return { log: record ? match : null, setup: match.setup, scene, index };
+  labelMatches(-1);
+  return { log: record ? match : null, setup: match.setup, scene, index, labelMatches };
 }

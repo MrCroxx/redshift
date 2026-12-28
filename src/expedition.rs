@@ -97,7 +97,8 @@ impl Entity {
             .filter(|(_, v)| {
                 v.team == self.team
                     && mobile(v.kind)
-                    && !matches!(v.kind, DRONE | PILOT)
+                    && !flying(v.kind)
+                    && v.kind != PILOT
                     && v.hp < profile(v.faction, v.kind).hp
                     && dist(v.p, self.p) <= 4.5
                     && v.still >= 10
@@ -114,7 +115,7 @@ impl Entity {
         units: &[Entity],
         map: &Map,
     ) -> Option<FireSolution> {
-        if target.kind == DRONE {
+        if flying(target.kind) {
             return None;
         }
         let uplink = |v: &Entity| {
@@ -128,11 +129,16 @@ impl Entity {
                 || v.build > 0
                 || !(v.station
                     || matches!(v.kind, BEACON | NEEDLE | LENS)
-                    || (v.kind == GUARD && v.still >= 10))
+                    || (matches!(v.kind, GUARD | KITE) && v.still >= 10))
             {
                 return None;
             }
-            if !map.optical(v.p, target.p, v.sight()) {
+            let sees = if flying(v.kind) {
+                dist(v.p, target.p) <= v.sight()
+            } else {
+                map.optical(v.p, target.p, v.sight())
+            };
+            if !sees {
                 return None;
             }
             if dist(v.p, self.p) <= 7. && map.los(v.p, self.p) {
@@ -207,6 +213,125 @@ mod tests {
             assert!(g.units.iter().any(|u| u.kind == scout));
             assert!(g.units.iter().any(|u| u.kind == heavy));
             assert_eq!(g.order(0, plant, 5, HOME, heavy as u32), 21);
+        }
+    }
+    #[test]
+    fn weapons_can_harry_a_worker_before_they_can_breach_the_plating() {
+        for (faction, weapon, building, worker) in [
+            (HUMAN, GUARD, 4, 8),
+            (SHELL, GUARD, 8, 12),
+            (ARRAY, NEEDLE, 2, 6),
+            (HUMAN, FLAK, 2, 8),
+            (HUMAN, GUNSHIP, 56, 41),
+        ] {
+            for (target, expected) in [(FACTORY, building), (TRUCK, worker)] {
+                let mut g = open(faction);
+                g.spawn(0, weapon, (10., 10.), false);
+                g.spawn(1, target, (14., 10.), false);
+                let before = g.units[1].hp;
+                g.see();
+                g.step();
+                assert_eq!(g.units[1].hp, before - expected, "{weapon} vs {target}");
+            }
+        }
+    }
+
+    #[test]
+    fn mortar_arcs_require_sight_have_a_blind_zone_and_splash_both_ground_teams() {
+        let mut g = open(HUMAN);
+        g.spawn(0, MORTAR, (10., 10.), false);
+        g.spawn(1, TRUCK, (17., 10.), false);
+        g.spawn(1, TRUCK, (12., 10.), false);
+        for u in &mut g.units[1..] {
+            u.command(IDLE, u.p, 0);
+        }
+        let wall = cell((14., 10.));
+        g.map.ground[wall] = 1;
+        g.map.block[wall] = true;
+        g.see();
+        g.step();
+        assert!(g.shots.is_empty());
+        g.spawn(0, TRUCK, (17., 11.4), false);
+        g.spawn(0, GUNSHIP, (17., 10.1), false);
+        g.spawn(1, GUNSHIP, (18., 10.), false);
+        for u in &mut g.units[3..] {
+            u.command(IDLE, u.p, 0);
+            u.cd = 100;
+        }
+        g.see();
+        g.step();
+        assert_eq!(g.shots.len(), 1);
+        assert_eq!(g.shots[0].target, g.units[1].id);
+        assert_eq!(g.units[1].hp, 90 - 32);
+        assert_eq!(g.units[2].hp, 90);
+        assert_eq!(g.units[3].hp, 90 - MORTAR_DAMAGE);
+        for u in &g.units[4..] {
+            assert_eq!(u.hp, profile(HUMAN, GUNSHIP).hp);
+        }
+    }
+
+    #[test]
+    fn armoured_borer_only_recovers_health_from_hostile_buildings() {
+        for (kind, patch, damage) in [(TRUCK, 0, 51), (LAB, BORER_PATCH, 90)] {
+            let mut g = open(SHELL);
+            g.spawn(0, BORER, (10., 10.), false);
+            g.spawn(1, kind, (11.56, 10.), false);
+            assert!(!g.units[0].vacant());
+            g.units[0].hp = 170;
+            g.see();
+            g.step();
+            assert_eq!(g.units[0].hp, 170 + patch);
+            assert_eq!(g.units[1].hp, profile(HUMAN, kind).hp - damage);
+            assert_eq!(g.order(0, g.units[0].id, LEAVE, HOME, 0), 0);
+        }
+    }
+
+    #[test]
+    fn a_kite_needs_a_second_to_take_a_bearing_and_a_live_baseline_for_each_shot() {
+        let mut g = open(ARRAY);
+        g.spawn(0, DRIVER, (10., 10.), false);
+        g.spawn(0, KITE, (14., 7.), false);
+        g.spawn(0, NEEDLE, (14., 13.), false);
+        g.spawn(1, FACTORY, (20., 10.), false);
+        g.units[1].still = 8;
+        g.see();
+        g.step();
+        assert!(g.shots.is_empty());
+        for _ in 0..2 {
+            g.step();
+        }
+        assert_eq!(g.units[3].hp, 540 - 59 - 22 - DRIVER_LOCK);
+        assert!(g.units[0].cd <= 21);
+        g.units[0].cd = 0;
+        g.units[2].resin = 9;
+        g.step();
+        assert!(g.shots.is_empty());
+        assert_eq!(g.units[0].sources, [0; 2]);
+    }
+
+    #[test]
+    fn airborne_attackers_ignore_ground_obstacles_and_draw_actual_anti_air_fire() {
+        for (team, k, amount) in [(HUMAN, FLAK, 21), (SHELL, URCHIN, 31), (ARRAY, KITE, 14)] {
+            let mut g = open(team);
+            g.spawn(0, k, (10., 10.), false);
+            g.spawn(1, GUNSHIP, (16., 10.), false);
+            g.spawn(0, TANK, (16., 10.), false);
+            g.spawn(0, DRONE, (14., 11.), false);
+            let wall = cell((13., 10.));
+            g.map.ground[wall] = 1;
+            g.map.block[wall] = true;
+            g.see();
+            let plane = g.units[1].id;
+            assert_eq!(g.order(0, g.units[2].id, FOCUS, HOME, plane), 9);
+            assert_eq!(g.order(0, g.units[2].id, FOCUS, HOME, plane + 1000), 1);
+            assert_eq!(g.order(1, plane, MOVE, (9., 10.), 0), 0);
+            g.step();
+            assert_eq!(g.units[1].hp, profile(HUMAN, GUNSHIP).hp - amount);
+            g.units[0].cd = 100;
+            for _ in 0..24 {
+                g.step();
+            }
+            assert!(g.units[1].p.0 < 12.);
         }
     }
     #[test]

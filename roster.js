@@ -32,8 +32,17 @@ export const kinds = [
   'bastion',
   'snare',
   'lens',
+  'mortar',
+  'gunship',
+  'urchin',
+  'borer',
+  'kite',
+  'driver',
+  'armory',
+  'spire',
+  'ring',
 ];
-export const technology = ['weapons', 'armour', 'mobility', 'specialty'];
+export const technology = ['weapons', 'armour', 'mobility', 'specialty', 'sorting', 'mastery'];
 export const factions = ['human', 'shell', 'array'];
 export const names = { human: '人类', shell: '寄居种', array: '阵列' };
 export const landscapes = { basin: '玄武岩盆地', rift: '双脊裂谷' };
@@ -41,6 +50,8 @@ export const caldera = { factions: ['human', 'shell', 'array'], map: 'caldera' }
 export const mapNames = { ...landscapes, caldera: '三峰环谷' };
 export const controllers = ['foundry', 'vanguard', 'parallax'];
 export const teamNames = ['Foundry', 'Vanguard', 'Parallax'];
+export const openingNames = { rush: '快攻', hold: '固守', expand: '抢矿' };
+export const openingStyles = Object.keys(openingNames);
 export const specialty = {
   human: { observer: 'listener', fighter: 'flak', post: 'microphone', support: 'jammer' },
   shell: { observer: 'augur', fighter: 'bulwark', post: 'well', support: 'reef' },
@@ -51,7 +62,19 @@ export const doctrine = {
   shell: { scout: 'skitter', heavy: 'spitter', fort: 'snare' },
   array: { scout: 'needle', heavy: 'arc', fort: 'lens' },
 };
+export const industry = {
+  human: { site: 'armory', line: 'mortar', apex: 'gunship' },
+  shell: { site: 'spire', line: 'urchin', apex: 'borer' },
+  array: { site: 'ring', line: 'kite', apex: 'driver' },
+};
+export const flying = (k) => k === 'drone' || k === 'gunship' || k === 'kite';
 export const radius = {
+  mortar: 0.505,
+  gunship: 0.585,
+  urchin: 0.48,
+  borer: 0.6,
+  kite: 0.43,
+  driver: 0.585,
   outrider: 0.43,
   breaker: 0.59,
   skitter: 0.35,
@@ -86,10 +109,16 @@ export const fighter = (k) =>
     'spitter',
     'needle',
     'arc',
+    'mortar',
+    'gunship',
+    'urchin',
+    'borer',
+    'kite',
+    'driver',
   ].includes(k);
 export const observer = (k) => ['listener', 'augur', 'fan'].includes(k);
 export const supportsAir = (k) =>
-  ['hq', 'turret', 'guard', 'flak', 'outrider', 'needle', 'lens'].includes(k);
+  ['hq', 'turret', 'guard', 'flak', 'outrider', 'needle', 'lens', 'urchin', 'kite'].includes(k);
 export const large = (u) => u.kind === 'hq' || u.kind === 'factory';
 // Distance to the nearest occupied tile centre, matching src/lib.rs::distance.
 export function firingDistance(p, e) {
@@ -120,7 +149,7 @@ export function config(setup) {
   return { factions: [...sides], map };
 }
 export function readCatalog(w) {
-  const stride = 23;
+  const stride = 30;
   return Object.fromEntries(
     factions.map((faction, index) => {
       const start = w.catalog(index);
@@ -143,7 +172,7 @@ export function readCatalog(w) {
           rare,
           time,
           minimum,
-          lab,
+          dependency,
           drive,
           scan,
           structure,
@@ -151,6 +180,13 @@ export function readCatalog(w) {
           secondary,
           splash,
           slow,
+          mastery,
+          consume,
+          lock,
+          airRange,
+          airDamage,
+          airPen,
+          airCycle,
         ] = a.subarray(stride * i, stride * (i + 1));
         if (available)
           roster[k] = {
@@ -167,8 +203,14 @@ export function readCatalog(w) {
             price,
             rare,
             time,
-            ...(minimum && { minRange: minimum }),
-            ...(lab && { requires: 'lab' }),
+            ...(minimum && { minRange: +minimum.toFixed(2) }),
+            ...(dependency && { requires: kinds[dependency] }),
+            ...(mastery && { requiresTech: 'mastery' }),
+            ...(consume && { restoreOnBuilding: consume }),
+            ...(lock && { lockDamage: lock }),
+            ...(airRange && {
+              antiAir: { range: +airRange.toFixed(2), damage: airDamage, pen: airPen, cycle: airCycle },
+            }),
             ...(drive && { mobileFire: true }),
             ...(scan && { scanCooldown: scan }),
             ...(structure && { vsBuilding: structure }),
@@ -177,7 +219,8 @@ export function readCatalog(w) {
               secondary: {
                 range: +secondary.toFixed(2),
                 damage: splash,
-                mode: k === 'arc' ? 'chain' : 'burst',
+                mode: k === 'arc' ? 'chain' : k === 'mortar' ? 'splash' : 'burst',
+                ...(k === 'mortar' && { friendlyFire: true }),
               },
             }),
             ...(slow && { resin: slow }),
@@ -207,7 +250,8 @@ export function upgraded(stats, kind, faction, tech = []) {
     }),
     armour: stats.armour + Number(tech.includes('armour') && mobile(kind)),
     speed: +(
-      stats.speed * (tech.includes('mobility') && !['truck', 'drone', 'pilot'].includes(kind) ? 1.08 : 1)
+      stats.speed *
+      (tech.includes('mobility') && !flying(kind) && !['truck', 'pilot'].includes(kind) ? 1.08 : 1)
     ).toFixed(3),
     pen: stats.pen + pierce,
     ...(kind === 'bulwark' && { shield: special ? 6 : 4 }),
@@ -216,6 +260,7 @@ export function upgraded(stats, kind, faction, tech = []) {
         resin: special ? 30 : 25,
         ...(stats.coating && { coating: { ...stats.coating, ticks: special ? 30 : 25 } }),
       }),
-    ...(faction === 'array' && ['tank', 'lance', 'lens'].includes(kind) && { fix: special ? 3.6 : 3 }),
+    ...(faction === 'array' &&
+      ['tank', 'lance', 'lens', 'driver'].includes(kind) && { fix: special ? 3.6 : 3 }),
   };
 }

@@ -1,9 +1,9 @@
 import { ease } from './kinematics.js';
 import { chapters } from './cast/chapters.js';
-import { siteChapters, lineChapters } from '../skirmish.js';
+import { siteChapters, lineChapters, strategyChapters } from '../skirmish.js';
 import { guide } from './expedition/guide.js';
 import { framing, volleyDirector } from './director.js';
-import { fighter, mapNames, teamNames, names as factionNames } from '../roster.js';
+import { fighter, mapNames, teamNames, openingNames, names as factionNames } from '../roster.js';
 import { board } from './cast/board.js';
 import { report } from './cast/report.js';
 import { inspectionCard, pulseTrack } from './cast/inspection.js';
@@ -25,6 +25,7 @@ const {
   log,
   setup,
   scene: requested,
+  labelMatches,
 } = chooseMatch(JSON.parse($('#record').textContent), $('#matches'), page.dataset.cue);
 const game = engine(
   Uint8Array.from(atob($('#core').textContent), (c) => c.charCodeAt(0)),
@@ -63,8 +64,6 @@ if (setup) {
       b.textContent = factionNames[f];
     }
 }
-const matchTitle = $('#matches').selectedOptions[0]?.textContent ?? $('#place').textContent;
-$('#matches').title = matchTitle;
 document.title = document.title.replace(
   '自动对战',
   (setup ? mapNames[setup.map] : '第六泵站') +
@@ -350,6 +349,7 @@ for (const el of document.querySelectorAll('#eyes button')) {
     $('#toast').textContent = '';
     $('#end-stats tbody').replaceChildren();
     pov = Number(el.dataset.team);
+    labelMatches(pov);
     nav.switchPins();
     if (pov !== -1) boards.side(pov);
     showBookmarks();
@@ -419,7 +419,19 @@ function finish() {
         `<tr class="side-${s.team}"><th scope="row">${icon(s.faction)}${faction(s)}</th><td>${s.army}</td><td>${s.lost}</td><td>${s.ore}</td></tr>`,
     )
     .join('');
-  $('#result span').textContent = now.result === game.teams.length ? '平局' : names[now.result] + ' 获胜';
+  // Two teams can be running the same policy. A winner label should
+  // identify the team even when both names on the scoreboards match.
+  const winner = now.result;
+  let label = '平局';
+  if (winner < game.teams.length) {
+    const name = names[winner];
+    const identify = Object.hasOwn(openingNames, name) || names.filter((n) => n === name).length > 1;
+    label =
+      (identify
+        ? teamLabel(winner) + (setup ? ' · ' + factionNames[setup.factions[winner]] : '')
+        : name) + ' 获胜';
+  }
+  $('#result span').textContent = label;
 }
 // A critically damped camera keeps its velocity when the next shot changes
 // the subject. Explicit jumps (bookmarks and paused camera changes) settle
@@ -522,7 +534,11 @@ function direct(dt) {
     const pan = 0.156 + Math.min(0.33, lead * 0.19);
     dest = { x: action.x + action.dx * pan, y: action.y + action.dy * pan };
     size = Math.max(6.4, 4.34 * aspect) + 1.04 * lead;
-  } else if (['expansion', 'rebuild'].includes(activeChapter())) {
+  } else if (['incursion', 'advanced'].includes(activeChapter())) {
+    dest = { x: action.x, y: action.y - 0.36 };
+    const width = Math.max(13, action.span + 7);
+    size = Math.max(width, aspect * width * 0.74);
+  } else if (['expansion', 'rebuild', 'mobilize', 'research'].includes(activeChapter())) {
     // Keep the chosen site and its working perimeter together. The
     // general battle camera can still be restored at any time.
     dest = { x: action.x, y: action.y - 0.5 };
@@ -796,6 +812,7 @@ function endInspection() {
 }
 const landmarks = [
   'crossfire',
+  ...strategyChapters,
   'expansion',
   'rebuild',
   ...Object.values(siteChapters),
@@ -882,9 +899,18 @@ function landmark(kind) {
   const cue = log?.[kind];
   if (!cue || pov !== -1) return;
   view(false, false);
-  const industry = kind !== 'crossfire';
-  jump(Math.max(0, cue.tick - (industry ? 22 : 12)), false);
-  const holdUntil = industry ? (cue.end ?? cue.tick + 150) + 9 : cue.tick + 52;
+  const industry = !['crossfire', 'incursion', 'advanced'].includes(kind);
+  const compare = kind === 'research';
+  const lead = compare ? 0 : kind === 'mobilize' ? 2 : industry ? 22 : 12;
+  jump(Math.max(0, cue.tick - lead), compare);
+  if (compare) boards.open('economy', cue.team);
+  if (kind === 'mobilize') boards.open('jobs', cue.team);
+  const holdUntil =
+    kind === 'mobilize' || compare
+      ? cue.tick + 55
+      : industry
+        ? (cue.end ?? cue.tick + 150) + 9
+        : cue.tick + 52;
   action = { ...cue, tick: now.tick, holdUntil, chapter: kind };
   const gate = kind === lineChapters.human || kind === lineChapters.shell;
   if (gate || kind === lineChapters.array || Object.values(siteChapters).includes(kind)) {

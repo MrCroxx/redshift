@@ -1,4 +1,4 @@
-import { radius } from '../roster.js';
+import { flying, radius } from '../roster.js';
 import { factoryFloor, emptyFloor } from './line.js';
 import { flightHeight } from './footprint.js';
 import { specimen as exhibit } from './expedition/demo.js';
@@ -13,7 +13,7 @@ import { crown, ramStroke } from '../art/source/truck.js';
 import { advanceMotion, clamp, sampleFormation, sampleMotion, ease, arc } from './kinematics.js';
 import { poseActor, muzzle } from './pose.js';
 import { ordnance } from './ordnance.js';
-import { munition, heavyShot } from './weapon.js';
+import { munition, heavyShot, barrage } from './weapon.js';
 import { weathering, debris, impact, contact, strike, weldSite, barragePath, arcs } from './damage.js';
 import { wreck } from './wreck.js';
 import { weather } from './weather.js';
@@ -153,7 +153,7 @@ export function renderer(canvas, land, setup, homes) {
       tank: 1.93,
       guard: 0.91,
     }[k];
-    if (footSize || (custom && k !== 'drone')) {
+    if (footSize || (custom && !flying(k))) {
       const sh = new T.Mesh(foot, shadow);
       sh.position.y = 0.043;
       // Match the tile-space footprint even for a lightweight distant
@@ -199,7 +199,7 @@ export function renderer(canvas, land, setup, homes) {
           light(0xff8d27, 0.58, -0.117, 0.555, 0.074);
         } else light(0xff831b, 1.63, 0, 0.55, 0.23);
       }
-      if (k === 'drone') light(0x4cafff, 0.75, 0, 0.002, -0.47);
+      if (flying(k)) light(0x4cafff, 0.75, 0, 0.002, -0.47);
       if (k === 'truck' || k === 'tank')
         for (let s of [-1, 1])
           if (high && k === 'truck') light(0xffc274, 0.183, s * 0.218, 0.593, 0.531);
@@ -284,10 +284,10 @@ export function renderer(canvas, land, setup, homes) {
         height,
       );
     inFlight.set(shot.source, { a, b, path, jump });
-    if (k === 8) barrages.set(shot.source + '/' + shot.hitTick, { tick: shot.hitTick, path });
+    if (barrage(k)) barrages.set(shot.source + '/' + shot.hitTick, { tick: shot.hitTick, path });
     const type = munition(shot);
     rounds.emit(shot, a, b, path, birth, jump);
-    if (type === 'shear') return;
+    if (type === 'shear' || type === 'grind') return;
     if (type === 'snap') {
       spark(a, 0.54, 0x95f7d4, 0.156, new V(), 0.57);
       return;
@@ -321,7 +321,7 @@ export function renderer(canvas, land, setup, homes) {
     }
     const type = munition(shot),
       big = heavyShot(k);
-    if (type === 'shear') {
+    if (type === 'shear' || type === 'grind') {
       spark(b, 0.35, 0xffdd97, 0.125, new V(0, 0.18, 0), 0.47);
       fragments.burst(b, Math.atan2(x - bx, y - by), 5, 0.31, 0);
       return;
@@ -636,7 +636,7 @@ export function renderer(canvas, land, setup, homes) {
       const pad = u.kind === 'hq' || u.kind === 'factory' ? 5.5 : 2.9;
       if (Math.abs(cameraSpace.x) > half + pad || Math.abs(cameraSpace.y) > vertical + pad) {
         current.root.visible = false;
-        current.root.position.set(p.x, u.kind === 'drone' ? flightHeight(time) : height(p.x, p.z), p.z);
+        current.root.position.set(p.x, flying(u.kind) ? flightHeight(time) : height(p.x, p.z), p.z);
         continue;
       }
       const a = atDetail(u, width);

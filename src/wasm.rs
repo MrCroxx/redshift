@@ -158,11 +158,12 @@ pub extern "C" fn view() -> *const f32 {
                         u.builder as f32
                     },
                     u.growing as u8 as f32,
-                    u.concentrate as u8 as f32,
+                    u.concentrate.map_or(0., |p| (cell(p) + 1) as f32),
                     u.job.incubation as f32,
                     u.job.right as u8 as f32,
                     u.job.blocked as u8 as f32,
                     u.saved as u8 as f32,
+                    u.job.expedited as u8 as f32,
                 ]);
             }
             for s in &g.shots {
@@ -229,6 +230,22 @@ pub extern "C" fn impulses() -> *const f32 {
 }
 
 #[no_mangle]
+pub extern "C" fn expedite_price() -> i32 {
+    production::EXPRESS_COST
+}
+#[no_mangle]
+pub extern "C" fn sorted_cut_ticks() -> u32 {
+    mining::SORTED_CUT
+}
+#[no_mangle]
+pub extern "C" fn local_radius() -> f32 {
+    mining::LOCAL_RADIUS
+}
+#[no_mangle]
+pub extern "C" fn fine_interval() -> u32 {
+    mining::FINE_INTERVAL
+}
+#[no_mangle]
 pub extern "C" fn projects() -> *const f32 {
     OUT.with(|o| {
         let mut a = o.borrow_mut();
@@ -263,25 +280,30 @@ pub extern "C" fn catalog(f: usize) -> *const f32 {
                 RARE[k] as f32,
                 TIME[k] as f32,
                 min_range(k),
-                advanced(k) as u8 as f32,
+                prerequisite(k).unwrap_or(0) as f32,
                 moves_firing(f, k) as u8 as f32,
                 scans(k) as f32,
                 impact_bonus(k, HQ) as f32,
                 impact_bonus(k, TRUCK) as f32,
-                if k == ARC {
-                    ARC_RADIUS
-                } else if k == SPITTER {
-                    BURST_RADIUS
-                } else {
-                    0.
+                match k {
+                    ARC => ARC_RADIUS,
+                    SPITTER => BURST_RADIUS,
+                    MORTAR => MORTAR_RADIUS,
+                    _ => 0.,
                 },
                 match k {
                     ARC => ARC_DAMAGE,
                     SPITTER => BURST_DAMAGE,
+                    MORTAR => MORTAR_DAMAGE,
                     _ => 0,
                 } as f32,
                 if k == SNARE { SNARE_TICKS as f32 } else { 0. },
+                final_design(k) as u8 as f32,
+                if k == BORER { BORER_PATCH as f32 } else { 0. },
+                if k == DRIVER { DRIVER_LOCK as f32 } else { 0. },
             ]);
+            let (range, hit, pen, cycle) = anti_air(k).unwrap_or_default();
+            a.extend([range, hit as f32, pen as f32, cycle as f32]);
         }
         a.as_ptr()
     })
@@ -315,6 +337,7 @@ pub extern "C" fn spectator() -> *const f32 {
                     e.pos.0,
                     e.pos.1,
                     e.amount as f32,
+                    e.precision as f32,
                 ]);
             }
             for u in &game.units {

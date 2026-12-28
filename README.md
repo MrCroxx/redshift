@@ -2,13 +2,24 @@
 
 打开 [三族混战](index.html#match=19) 观看三名 Agent 在三峰环谷交战。左上角可切换战场和对阵，右上角有图鉴、战报和战术图层。使用支持 WebGL 2 的浏览器即可离线运行。所有观战操作只改变镜头、播放进度和显示的信息。
 
-[独立模型图鉴](codex.html)　·　[三族玩法与情报规则](docs/design/expedition.md)　·　[经典人类镜像战](index.html#classic)　·　[早期美术推演](docs/design/compare.html)
+[快攻与发展对照](docs/design/openings.md)　·　[独立模型图鉴](codex.html)　·　[三族玩法与情报规则](docs/design/expedition.md)　·　[经典人类镜像战](index.html#classic)　·　[早期美术推演](docs/design/compare.html)
 
 ![三族工厂、出兵与作战单位的实机模型对照](docs/design/art/faction-lines.png)
 
+## 快攻、固守与抢矿
+
+```sh
+REPLAY_CUE=incursion npm run compare
+```
+
+打开导出的 `Redshift-Openings-时间戳.html`。左上角可在同一张地图、相同种族与出生位的四局实战间切换。第一局阵列赶工突击，第二局换成守矿的对手，后两局阵列改为抢矿，分别面对固守和同样抢矿的对手。选「片段 → 首项研究完成」可暂停比较各方的开矿与投入。
+
+- 运行 `node arena.mjs --share rush hold` 自选开局，或用 `FACTIONS=shell,human BATTLEFIELD=basin npm run compare` 更换对阵。三种开局也能用于混战。
+- 运行 `npm run openings` 重跑 180 局对照，详见[数值、进阶路线与实测结果](docs/design/openings.md)。
+
 ## 观战与复盘
 
-每方从一座基地、三个采集单位、215 材料和 30 精材起步。采集单位需要到场施工，截击施工队能延缓对方投产。基地可以多造，资源可以分区采运。三族各有一种实验建筑，单项研究用时 45 至 70 秒。
+每方从一座基地、三个采集单位、215 材料和 30 精材起步。采集单位需要到场施工，截击施工队能延缓对方投产。基地可以多造，资源可以分区采运。三族在实验室研究基础项目，在各自的专属设施研究进阶项目。单项研究用时 45 至 70 秒。
 
 | 阵营 | 出兵与战场取舍 | 回放片段 |
 | --- | --- | --- |
@@ -23,13 +34,13 @@
 | `1` 生产 | 查看排队顺序、剩余工期、施工与研究，也能跟进抢修、改装和乘员转移。点订单定位生产者。三方模式下在列表顶部切换阵营。 |
 | `2` 编成 | 查看出兵依据、局部战力与守备分配，点击目标和侦察坐标移动镜头。按类型轮巡机动单位和建筑。人口占用包含现存单位、已排队的订单和离壳预留。失能、空壳、改装中和正在离壳的单位不计入可战兵力。 |
 | `3` 战损 | 分开统计被摧毁的单位和建筑。点击某一类回看最近一次损失。材料和精材按标准造价估算，含初始部队。护卫壳包含采集壳底盘，失能与接管不算摧毁。 |
-| `4` 经济 | 查看车载、累计交付和近 30 秒入库量。只计实际交付的矿石和回收材料。点场上矿脉查看余量。 |
+| `4` 经济 | 比较基地、研究、赶工开销、富矿精材和近 30 秒入库量。累计交付只计入矿石和回收材料。点场上矿脉查看余量。 |
 | `B` 战报 | 暂停并比较八项历史曲线。点曲线定位时刻，点事件回看现场，再点「返回」恢复进度和机位。时间轴上的阵营色刻度标记损失，菱形标记可直接跳转的片段。 |
 | `Z` / `X` / `C` / `G` | 橙方、全知、蓝方、紫方。阵营视角按本方最近一次决策展示可见情报。视野外的矿量未知，隐藏全局事件、对手经济曲线和全知片段。 |
 
 **自由浏览**　拖动画面、按 WASD 或拖动小地图移动镜头，按住 Shift 加速。滚轮在指针处缩放，右键拖动调整方向和俯仰，Q / E 旋转，N 朝北。触屏可拖动、双指捏合和旋转。暂停时也能移动。按 5、6、7 在当前视角保存或调回机位，Shift 加对应数字覆盖。机位仅在本局页面中保留。
 
-**跟随和目视**　点一个单位看装甲、穿甲、射程、视野、开火冷却、生产或采集进度等，展开「能力详情」查看特殊规则。双击或按 F 跟随，按 R 查看单体目视，点「射程」查看对地火力覆盖和曲射盲区。阵营视角只显示敌军公开参数和目视状态，目标离开视野就解除跟随。点缩略图可在三族图鉴中旋转模型。Esc 先取消选择，再恢复自动镜头。
+**跟随和目视**　点一个单位看装甲、穿甲、射程、视野、开火冷却、生产或采集进度等，展开「能力详情」查看特殊规则。双击或按 F 跟随，按 R 查看单体目视，点「对地」看直射遮挡与曲射盲区，点「对空」检查防空覆盖。看得到射程的地方仍需本方目视才能开火。阵营视角只显示敌军公开参数和目视状态，目标离开视野就解除跟随。点缩略图可在三族图鉴中旋转模型。Esc 先取消选择，再恢复自动镜头。
 
 **血条**　按 V 在自动、全显、隐藏间循环。自动模式突出受伤、失能、空壳、施工和选中目标。浅色段显示刚损失的耐久，金色细线为施工进度，绿点表示黏液减速。H 切换纯净画面，空格暂停。
 
@@ -41,7 +52,7 @@
 npm run ffa
 FACTIONS=array,shell,human REPLAY_CUE=dispatch node arena.mjs --ffa foundry parallax vanguard
 FACTIONS=array,shell,human REPLAY_CUE=decision node arena.mjs --ffa foundry parallax vanguard
-FACTIONS=shell,array,human REPLAY_CUE=rebuild node arena.mjs --ffa vanguard parallax vanguard
+FACTIONS=human,shell,array REPLAY_CUE=rebuild node arena.mjs --ffa vanguard vanguard rush
 ```
 
 每次对局输出一份 `Redshift-Caldera-时间戳.html`。默认由 Foundry、Vanguard 和 Parallax 分别指挥人类、寄居种和阵列。`--ffa` 在三峰环谷使用三个不同种族，可以按队伍编号传入最多三个进程命令。
@@ -93,7 +104,7 @@ npm run series
 | 时间轴 / 左右键 | 拖动后暂停。左右键每次移动 0.1 秒，按住 Shift 时每次移动 1 秒。可在特写内逐步查看。 |
 | 播放速度 | 在 0.25×、0.5×、1×、2×、4× 间循环切换。 |
 
-用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `opening`、`construction`、`growth`、`unfold`、`dispatch`、`brood`、`linkup`、`decision`、`expansion`、`rebuild`、`crossfire`、`combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例使用[矿区侦察对手](tests/fixtures/ore-scout.mjs)。
+用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `opening`、`construction`、`growth`、`unfold`、`dispatch`、`brood`、`linkup`、`decision`、`mobilize`、`incursion`、`research`、`advanced`、`expansion`、`rebuild`、`crossfire`、`combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例使用[矿区侦察对手](tests/fixtures/ore-scout.mjs)。
 
 ```sh
 REPLAY_CUE=tactics REPLAY=Redshift-Tactics.html node arena.mjs --share
@@ -105,7 +116,7 @@ FACTIONS=classic REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --
 
 在[出兵演示](codex.html#human/factory)里可切换三族，用同一机位对照人类的坡道、寄居种的左右壳腔和阵列的接入台。拖动滑杆可随时回看过程。演示把工序压缩到六秒，停在交付画面，实际工期以名册为准。
 
-[独立图鉴](codex.html) 收录 26 个移动单位和 21 座建筑，按种族分别计数。可以搜索、切换待机和运作、拖动施工进度，对比研究前后的参数。观战中打开「图鉴」会暂停比赛，点建筑的「建造演示」可以倒拖和暂停，关闭后回到原来的对战时刻。两处图鉴和对战共用 [Three.js 模型、材质与关节](web/expedition) 和 [Rust 名册](src/roster.rs)。远景使用轻量模型。
+[独立图鉴](codex.html) 收录 32 个移动单位和 24 座建筑，按种族分别计数。可以搜索、切换待机和运作、拖动施工进度，对比研究前后的参数。观战中打开「图鉴」会暂停比赛，点建筑的「建造演示」可以倒拖和暂停，关闭后回到原来的对战时刻。两处图鉴和对战共用 [Three.js 模型、材质与关节](web/expedition) 和 [Rust 名册](src/roster.rs)。远景使用轻量模型。
 
 [机械哥特直射车](gothic.html) 可试射并在同一机位切换新旧模型，查看正侧面、俯视、编队和线框。比赛和登陆场展台使用钳形脉冲发射器。[早期概念图](docs/world/art/gothic-foundry.png) 和 [旧模型](art/models/rover.glb) 保留供对照。
 
@@ -149,8 +160,9 @@ npm run --silent catalog
 
 ## 内置 Agent 如何决策
 
-Foundry、Vanguard 和 Parallax 使用确定性的规则策略。每场比赛、每支队伍各有一个 `createPolicy(style)` 实例。每秒接收一次本方观察，保存首轮地图和己方上轮状态。两次决策间，模拟器执行 10 步，负责寻路、避障、自动射击和伤害结算。两次观察间被击毁的单位来不及接到撤退指令。
+Foundry、Vanguard、Parallax 以及三个开局策略均使用确定性规则。每场比赛、每支队伍各有一个 `createPolicy(style)` 实例。每秒接收一次本方观察，保存首轮地图和己方上轮状态。两次决策间，模拟器执行 10 步，负责寻路、避障、自动射击和伤害结算。两次观察间被击毁的单位来不及接到撤退指令。
 
+- [开局判断](agents/openings.js) 根据行军时间、目视敌军、最近的动静与己方损失调整投入。`rush` 优先赶工出击，受挫会尝试补矿。`hold` 优先守住生产区。`expand` 优先争夺富矿。所有策略使用同一套规则、造价与可见信息。
 - [战线判断](agents/expedition.js) 把能及时赶到的火力和眼前的敌军作比较。兵力不足时集结或重整，出现局部优势就迎战。远处的动静先派轻型单位查证，确认矿区遇袭后按位置分兵拦截。
 - [编队与补兵](agents/manoeuvre.js) 根据已见重甲、密集编队、防御工事和飞行器调整生产，选择侦察、掩护或突袭。[扩张与研究](agents/campaign.js) 安排工地、分矿、研究和紧急重建。[寄居种调度](agents/crews.js) 管理离壳、接管与野外监听。
 - [战术决策](agents/tactics.js) 结合掉血、可见威胁、武器冷却和友军位置决定反击或后撤。友军侧移让出退路，残血单位复查落点。后排卡住时，优先保留即将开火的炮位，让后排绕行。集火会估算已分配的伤害，架设火炮会考虑友伤范围。
@@ -185,7 +197,8 @@ Foundry、Vanguard 和 Parallax 使用确定性的规则策略。每场比赛、
 | resume | id, target | 派采集单位接替停工项目，target 为己方工地编号，不再次收费 |
 | salvage | id | 人类采矿车驻留战场回收残骸，运回后入账 |
 | root | id | 寄居种空载采集壳花费 105 材料，原地扎根为育壳庭 |
-| research | id, tech | 在完工的 lab 启动 weapons、armour、mobility 或 specialty，每项一次 |
+| expedite | id | 花 6 精材赶工当前车间订单，仅限一次，不退赶工费 |
+| research | id, tech | 实验室可研究 weapons、armour、mobility、specialty 或 sorting。完成任一项后在本族专属设施研究 mastery |
 | refit | id | 寄居种空载采集壳与护卫壳互换 |
 | leave / board | id，接管另需 target | 寄居种主动离壳，或让离壳员接管己方空壳 |
 | link | id, target | 阵列空载采集节点停靠制造台的侧面或背面供能 |
@@ -199,10 +212,11 @@ Foundry、Vanguard 和 Parallax 使用确定性的规则策略。每场比赛、
 
 ## 分散采矿
 
-两张双人地图各有 48 处矿脉，其中 16 处富矿。三峰环谷有 54 处，其中 18 处富矿。普通矿储量 240，每次采 20，富矿储量 480，每次采 30。采空后留下不可通行的岩床。每轮 `deposits` 给出 `x, y, capacity, remaining`。位置与容量公开，视野外余量为 `null`。矿脉本身不提供视野。
+两张双人地图各有 48 处矿脉，其中 16 处富矿。三峰环谷有 54 处，其中 18 处富矿。三族地图上每个出生点旁的三条近矿各有 200，其余普通矿 240，每次采 20。富矿储量 480，每次采 30。采空后留下不可通行的岩床。每轮 `deposits` 给出 `x, y, capacity, remaining`。位置与容量公开，视野外余量为 `null`。矿脉本身不提供视野。
 
 - 新车会结合当前位置和回程距离自动选矿，确认矿点采空后改派。每方在同一矿点只能分配一辆车。要改派到指定矿点，可发 `{"op":"mine","id":5,"x":4,"y":10}`。非矿格返回 `not-ore`，己方已占用返回 `ore-busy`，只给一个坐标返回 `invalid`。
-- 首轮 `mining` 中的 `cut`、`unload` 和 `payload` 分别是切削步数 30、卸货步数 6 和普通矿单车载量 20。三族规则下，采足一车 30 份富矿的采集单位会带上 `concentrate`，卸货时另得 1 精材。残骸和未满载的矿石不提供精材。采满才扣除储量，送到可用卸货点并卸完才入账。有完工基地时，每队每 5 步获得 1 材料、每 50 步获得 1 精材。多基地缩短运输路线，基础收入每队只算一份。
+- `mining.cut` 为 30 步，完成矿石分选后采用 `sortedCut` 的 20 步。卸货仍需 6 步。采足 30 份富矿时标记 `concentrate` 与 `cutSite`。交付后额外获得 1 精材，在距开采点 9 格内的可用卸货点交付再得 1。残骸与未满载矿石不提供精材。
+- 采满才扣储量，卸完才入账。有完工基地时，每队每 5 步获得 1 材料，三族规则每 150 步获得 1 精材。多基地缩短运输路线，配给每队只算一份。经典规则每 50 步获得 1 精材，普通矿储量均为 240。
 - 己方工程车 `cargo` 为车载矿石量，`fill` 为货舱充填比例，`kit` 表示是否携带抢修备件。途中改派抢修保留车载矿石，成功消耗备件。未用的备件可以继续抢修或带回基地退还 24 材料。
 - 车辆先转向再向前加速。直达线路会在空间允许时分开去程与返程，受阻后按车宽重新寻路。满载后自动选择卸货位。
 
@@ -248,4 +262,4 @@ node tests/scrimmage.mjs "$reference_dir/previous.mjs"
 - `critical` 每个警戒兵或直射车只记首次在决策时受损且剩余耐久不高于三分之一的情况。`survived` 统计 3 秒后仍存活且未失能的单位。缺少完整后续观察的样本不计入。
 - `moving` 按秒统计持有移动、推进或集火命令的作战单位。`stalled` 估算其中前方有近距离友军、距目标超过 1.2 格、移动不足半格且未开火的样本，排除冷却、架设和失能状态。`longest` 是连续符合条件的最长秒数。地形也可能造成这样的停顿。
 
-当前版本包括三种文明、两张双人地图、一张三人地图、分散采矿和每方四项单级研究。浏览器运行确定性的内置策略，外部 Agent 通过命令行参赛。联网直播和第三方模型服务尚未接入。
+当前版本包括三种文明、两张双人地图、一张三人地图、分散采矿和每方六项单级研究。浏览器运行确定性的内置策略，外部 Agent 通过命令行参赛。联网直播和第三方模型服务尚未接入。

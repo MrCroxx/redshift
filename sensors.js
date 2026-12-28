@@ -1,3 +1,4 @@
+import { flying } from './roster.js';
 import { acoustics, channel, reception, signature } from './acoustics.js';
 // Public receiver ranges in map tiles. A ground return is Doppler, not sight.
 export const passive = {
@@ -22,6 +23,9 @@ export const passive = {
   arc: 9,
   bastion: 9,
   lens: 13,
+  mortar: 7,
+  urchin: 8,
+  driver: 8,
 };
 export const sweep = 14;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -44,6 +48,12 @@ const weight = {
   spitter: 3,
   needle: 2,
   arc: 2,
+  mortar: 3,
+  gunship: 3,
+  urchin: 2,
+  borer: 3,
+  kite: 1,
+  driver: 3,
 };
 const movement = [null, signature.foot, signature.light, signature.heavy];
 export function baseline(hits) {
@@ -113,13 +123,7 @@ export function signals(team, frame, previous, fog, width, history, terrain = nu
     const scanned = own.some((v) => v.pulse && dist(v, u) <= scanRadius(v));
     if (scanned) {
       if (shielded) report(u, 'scan', 'presence');
-      else
-        report(
-          u,
-          'scan',
-          'class',
-          u.kind === 'drone' ? 'air' : weight[u.kind] === 1 ? 'foot' : 'vehicle',
-        );
+      else report(u, 'scan', 'class', flying(u.kind) ? 'air' : weight[u.kind] === 1 ? 'foot' : 'vehicle');
       if (!terrain) continue;
     }
     // The unshelled pilot has no motor or metal chassis. Only active
@@ -129,7 +133,7 @@ export function signals(team, frame, previous, fog, width, history, terrain = nu
     const decoy = u.kind === 'drone' && u.mimic;
     const moving = before && dist(u, before) >= 0.05;
     const mass = decoy ? 3 : weight[u.kind];
-    if (pickups.length && (u.kind !== 'drone' || decoy)) {
+    if (pickups.length && (!flying(u.kind) || decoy)) {
       const cutting = u.kind === 'truck' && u.order === 'mine' && u.work > 0 && u.cargo === 0;
       const source = decoy
         ? signature.mimic
@@ -145,7 +149,7 @@ export function signals(team, frame, previous, fog, width, history, terrain = nu
       if (source?.air) listen(u, 'air', source.air, mass === 3);
       if (source?.seismic) listen(u, 'seismic', source.seismic, mass === 3);
     }
-    if (scanned || tick % 20 !== 0 || u.silent || (!decoy && (u.kind === 'drone' || !moving))) continue;
+    if (scanned || tick % 20 !== 0 || u.silent || (!decoy && (flying(u.kind) || !moving))) continue;
     const hits = listeners.filter(
       (v) => dist(v, u) <= radarRadius(v) * movement[mass].ground && (!terrain || terrain.clear(v, u)),
     );
@@ -161,8 +165,15 @@ export function signals(team, frame, previous, fog, width, history, terrain = nu
   if (terrain)
     for (const p of impulses) {
       if ((p.receiver != null && p.receiver !== team) || p.team === team || illuminated(p)) continue;
-      const heavy = [6, 8, 13, 24, 26, 29].includes(p.k);
-      const source = p.k === 8 ? signature.siege : heavy ? signature.cannon : signature.gun;
+      const heavy = [6, 8, 13, 24, 26, 29, 32, 33, 35, 37].includes(p.k);
+      const source =
+        p.k === 33
+          ? signature.aircraft
+          : p.k === 8 || p.k === 32
+            ? signature.siege
+            : heavy
+              ? signature.cannon
+              : signature.gun;
       listen(p, 'air', source.air, heavy, p.listeners);
       if (source.seismic) listen(p, 'seismic', source.seismic, true, p.listeners);
     }

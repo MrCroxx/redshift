@@ -1,5 +1,5 @@
 import { W, H } from '../../engine.js';
-import { fighter, mobile } from '../../roster.js';
+import { flying, fighter, mobile } from '../../roster.js';
 import { mapIntel } from '../intel.js';
 import { clamp } from '../kinematics.js';
 
@@ -77,12 +77,12 @@ export function minimap(canvas, land, scene) {
     c.strokeStyle = '#070e16';
     c.lineWidth = 0.85;
     if (u.vacant || u.down) c.globalAlpha = 0.58;
-    if (k === 'hq' || k === 'drone' || k === 'pilot') c.rotate(Math.PI / 4);
+    if (k === 'hq' || flying(k) || k === 'pilot') c.rotate(Math.PI / 4);
     const r = k === 'hq' ? 5.35 : k === 'factory' ? 4.1 : k === 'truck' ? 2.1 : 3;
     c.beginPath();
     if (fighter(k)) dot(0, 0, k === 'tank' || k === 'bulwark' ? 3.4 : 2.8);
     else if (k === 'truck') dot(0, 0, 2.35);
-    else if (mobile(k) && k !== 'drone' && k !== 'pilot') {
+    else if (mobile(k) && !flying(k) && k !== 'pilot') {
       c.moveTo(0, -3.7);
       c.lineTo(3.3, 2.2);
       c.lineTo(-3.3, 2.2);

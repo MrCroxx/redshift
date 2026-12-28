@@ -1,7 +1,15 @@
-import { describeRoster, forceReport } from './field-guide.js';
+import { describeRoster, forceReport, reference } from './field-guide.js';
 import { signals, passive, sweep } from './sensors.js';
 import { acoustics, propagation } from './acoustics.js';
-import { config, kinds, readCatalog, factions, technology } from './roster.js';
+import {
+  config,
+  kinds,
+  readCatalog,
+  factions,
+  technology,
+  industry,
+  flying as airborne,
+} from './roster.js';
 export { kinds };
 // Both spectators and the headless arena use this ABI. Only observe() crosses
 // the boundary to an agent. Positions are measured in tiles, time in ticks.
@@ -39,6 +47,7 @@ export const ops = [
   'root',
   'research',
   'resume',
+  'expedite',
 ];
 const errors = [
   'ok',
@@ -63,13 +72,17 @@ const errors = [
   'lab-busy',
   'construction-busy',
   'lab-required',
+  'workshop-required',
+  'mastery-required',
+  'study-required',
+  'already-expedited',
 ];
 // Evaluate one terrain cell using the same tile centre and f32 distance
 // as Game::see. Used for the spectator probe and shot attribution only.
 export function tileSight(game, u, p) {
   const ground = game.land[p.x + p.y * W];
   const high = game.land[Math.round(u.x) + W * Math.round(u.y)] === 2;
-  const flying = u.kind === 'drone';
+  const flying = airborne(u.kind);
   const base = u.build ? 3 : u.sight;
   const reach = flying
     ? base
@@ -107,7 +120,14 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     cut: w.cut_ticks(),
     unload: w.unload_ticks(),
     payload: w.payload(),
-    ...(setup && { richPayload: 30, precisionPerRichLoad: 1 }),
+    ...(setup && {
+      richPayload: 30,
+      precisionPerRichLoad: 1,
+      localPrecisionBonus: 1,
+      localRadius: w.local_radius(),
+      passivePrecisionInterval: w.fine_interval(),
+      sortedCut: w.sorted_cut_ticks(),
+    }),
   };
   const catalog = describeRoster(readCatalog(w));
   const projectPtr = w.projects();
@@ -119,14 +139,10 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     }),
   );
   const guideRules = {
-    version: 2,
+    version: 3,
     capacity: w.capacity(),
     units: { time: 'tick', distance: 'tile', speed: 'tile/s' },
-    reference: {
-      groundArmour: 2,
-      airArmour: 0,
-      scope: 'ready direct fire only, mutually exclusive targets',
-    },
+    reference,
     construction: {
       contact: 'flat edge',
       clearance: +w.tool_reach().toFixed(3),
@@ -135,7 +151,15 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     },
     vision: { highGround: 2.5, uphill: -1.75 },
     crossfire: { spacing: 3, angle: 30, uplink: 7, relay: 11 },
+    industry,
+    expedite: { by: 'factory', precision: w.expedite_price(), extraWork: 1, refundable: false },
     research: {
+      sorting: { cut: mining.sortedCut },
+      mastery: {
+        requiresCompleted: 1,
+        byFaction: Object.fromEntries(factions.map((f) => [f, industry[f].site])),
+        unlocks: Object.fromEntries(factions.map((f) => [f, industry[f].apex])),
+      },
       weapons: { directDamage: 1 },
       armour: { mobileArmour: 1 },
       mobility: { groundCombatSpeed: 1.08 },
@@ -158,7 +182,7 @@ export function engine(bytes, options, { compactFog = false } = {}) {
   // The output region belongs to the next WASM call. Copy it only when a
   // spectator keeps a compressed frame beyond this turn of the simulation.
   const shotStride = 12,
-    stride = 56,
+    stride = 57,
     flags = freeForAll ? 14 : 11,
     header = flags + 1 + teams.length * 2;
   function packet() {
@@ -231,6 +255,7 @@ export function engine(bytes, options, { compactFog = false } = {}) {
         right,
         blocked,
         saved,
+        expedited,
       ] = a.subarray(i, i + stride);
       units.push({
         id,
@@ -253,13 +278,24 @@ export function engine(bytes, options, { compactFog = false } = {}) {
         order: ops[order],
         ...(kinds[k] === 'truck' && {
           kit: !!kit,
-          ...(setup && { concentrate: !!concentrate }),
+          ...(setup && {
+            concentrate: !!concentrate,
+            ...(concentrate && {
+              cutSite: { x: (concentrate - 1) % W, y: Math.floor((concentrate - 1) / W) },
+            }),
+          }),
           fill:
             cargo > 0
               ? Math.min(1, cargo / mining.payload) *
                 (ops[order] === 'mine' ? 1 - work / mining.unload : 1)
               : ops[order] === 'mine' && !kit
-                ? work / mining.cut
+                ? Math.min(
+                    1,
+                    work /
+                      (setup && a[flags + 1 + teams.length + team] & (1 << technology.indexOf('sorting'))
+                        ? mining.sortedCut
+                        : mining.cut),
+                  )
                 : 0,
         }),
         gx,
@@ -285,6 +321,7 @@ export function engine(bytes, options, { compactFog = false } = {}) {
           }),
         ...(q1 && {
           blocked: !!blocked,
+          ...(expedited && { expedited: true }),
           progress: blocked ? 1 : 1 - left / catalog[sides[team]][kinds[q1]].time,
         }),
         ...(saved && { saved: true }),
@@ -576,12 +613,12 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     ];
     const ptr = w.spectator();
     const [n, jobs] = new Float32Array(w.memory.buffer, ptr, 2);
-    const packet = new Float32Array(w.memory.buffer, ptr + 8, n * 7 + jobs * 3);
+    const packet = new Float32Array(w.memory.buffer, ptr + 8, n * 8 + jobs * 3);
     const events = [],
       lines = new Map();
     let i = 0;
-    for (let j = 0; j < n; j++, i += 7) {
-      const [tag, team, k, id, x, y, amount] = packet.subarray(i, i + 7);
+    for (let j = 0; j < n; j++, i += 8) {
+      const [tag, team, k, id, x, y, amount, precision] = packet.subarray(i, i + 8);
       const type = changes[tag];
       events.push({
         type,
@@ -592,6 +629,7 @@ export function engine(bytes, options, { compactFog = false } = {}) {
         x,
         y,
         ...(type === 'trained' ? { producer: amount, amount: 0 } : { amount }),
+        ...(type === 'delivery' && { precision }),
       });
     }
     for (let j = 0; j < jobs; j++, i += 3) {
@@ -604,6 +642,7 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     teams,
     homes,
     projects,
+    rules: setup ? guideRules : undefined,
     catalog,
     mining,
     capacity: w.capacity(),

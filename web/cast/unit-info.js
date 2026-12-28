@@ -1,5 +1,5 @@
 import { W } from '../../engine.js';
-import { large, upgraded } from '../../roster.js';
+import { flying, large, upgraded } from '../../roster.js';
 import { radarRadius, scanRadius } from '../../sensors.js';
 import { channel, reception } from '../../acoustics.js';
 import { unitName, catalogText, projectName } from '../../lexicon.js';
@@ -7,6 +7,9 @@ import { statusOf, seconds, etaText, jobLabels, percent } from './common.js';
 
 const abilities = {
   human: {
+    armory: '榴弹车 · 研发矢量升力',
+    mortar: '越障曲射 · 近距盲区 · 有友伤',
+    gunship: '空中突袭 · 仅对地 · 破坏建筑',
     outrider: '移动射击 · 近程扫描 · 追踪',
     breaker: '破障弹 · 对建筑 +24 · 穿甲 4',
     bastion: '远程反甲 · 近处盲区 2.75 格',
@@ -17,13 +20,16 @@ const abilities = {
     tank: '电磁钳炮 · 曲射部署 · 战地抢修',
     flak: '双炮轮射 · 防空优先 · 对空 8.5 格',
     truck: '采运 · 装配 · 抢修 · 回收',
-    lab: '武器 · 装甲 · 机动 · 分段加速',
+    lab: '攻防 · 机动 · 矿石分选 · 分段加速',
     drone: '主动扫描 · 模拟重车',
     listener: '被动听音 · 静默行驶',
     microphone: '固定听音 · 双站判重',
     jammer: '扫描干扰 · 回波模糊',
   },
   shell: {
+    spire: '棘冠壳 · 研发矿质回流',
+    urchin: '远程防空 · 近距护卫 · 离壳',
+    borer: '贴身破城 · 攻击建筑恢复耐久 · 离壳',
     skitter: '贴身切割 · 反采集与侦察 · 静默',
     spitter: '破片扩散 · 对地群攻 · 离壳',
     snare: '地振监听 · 滞液减速',
@@ -34,7 +40,7 @@ const abilities = {
     tank: '黏液减速 · 展开抛射 · 离壳',
     bulwark: '合壳震击 · 正面盾甲 · 离壳',
     truck: '采运 · 培植 · 改装 · 扎根',
-    lab: '武器 · 装甲 · 机动 · 层状矿化',
+    lab: '攻防 · 机动 · 矿石分选 · 层状矿化',
     warden: '棘刺护卫 · 卸甲复工 · 离壳',
     pilot: '接管空壳 · 静止听振',
     drone: '主动扫描 · 模拟重车',
@@ -43,6 +49,9 @@ const abilities = {
     reef: '修补壳体 · 空壳加速',
   },
   array: {
+    ring: '悬翼架 · 研发脉冲同步',
+    kite: '空中拦截 · 悬停测距',
+    driver: '远程穿甲 · 交叉观测增伤',
     needle: '移动观测 · 被动测距 · 对空',
     arc: '近距跳弧 · 次级伤害 10',
     lens: '交叉观测 · 远距目视 · 对空',
@@ -53,7 +62,7 @@ const abilities = {
     tank: '双臂投射 · 交叉观测增程',
     lance: '远程贯穿 · 交叉观测增程',
     truck: '采运 · 贴靠装配 · 接入 · 观测',
-    lab: '武器 · 装甲 · 机动 · 长基线校准',
+    lab: '攻防 · 机动 · 矿石分选 · 长基线校准',
     fan: '展开观测 · 主动扫描',
     drone: '中继视线 · 扫描 · 模拟重车',
     prism: '主动扫描 · 揭示静默移动',
@@ -64,7 +73,7 @@ const abilities = {
 export function visionRange(game, u) {
   if (u.down || u.vacant) return 0;
   if (u.build) return 3;
-  const high = game.land[Math.round(u.x) + W * Math.round(u.y)] === 2 && u.kind !== 'drone';
+  const high = game.land[Math.round(u.x) + W * Math.round(u.y)] === 2 && !flying(u.kind);
   return u.sight + (high ? 2.5 : 0);
 }
 const round = (v) => +v.toFixed(2);
@@ -83,7 +92,8 @@ export function unitInfo(game, side, u) {
   const sight = hidden ? rule.sight : visionRange(game, u);
   const sightLabel = !hidden && sight > u.sight ? '高地目视' : '目视';
   const cycle = gun.cycle - (locked ? rule.cycleReduction : 0);
-  const { damage, pen } = gun;
+  const damage = gun.damage + (locked ? (rule.lockDamage ?? 0) : 0),
+    pen = gun.pen;
   const stats = [
     ['装甲', rule.armour],
     [sightLabel, round(sight)],
@@ -111,20 +121,27 @@ export function unitInfo(game, side, u) {
       const air = rule.antiAir;
       more.push('对空 ' + air.range + ' 格 · 伤害 ' + air.damage + ' · 穿甲 ' + air.pen);
     }
-    if (rule.vsBuilding) more.push('对建筑 +' + rule.vsBuilding);
+    if (game.setup && rule.vsBuilding)
+      more.push('对建筑 ' + (rule.vsBuilding > 0 ? '+' : '') + rule.vsBuilding);
     if (rule.vsSupport) more.push('对后勤 +' + rule.vsSupport);
     if (rule.secondary) {
       const effect = rule.secondary;
       more.push(
-        (effect.mode === 'chain' ? '跳弧 ' : '破裂 ') + effect.range + ' 格 · 伤害 ' + effect.damage,
+        { chain: '跳弧 ', burst: '破裂 ', splash: '溅射 ' }[effect.mode] +
+          effect.range +
+          ' 格 · 伤害 ' +
+          effect.damage +
+          (effect.friendlyFire ? ' · 有友伤' : ''),
       );
     }
+    if (rule.restoreOnBuilding) more.push('命中建筑最多恢复 ' + rule.restoreOnBuilding);
+    if (rule.lockDamage) more.push('交叉观测伤害 +' + rule.lockDamage + (locked ? '（已生效）' : ''));
     if (k === 'bulwark') more.push('正面装甲 +' + (rule.shield ?? 4));
     if (rule.resin && !u.siege) more.push('黏液 ' + seconds(rule.resin));
     if (u.siege) more.push('1.8 格溅射 · 有友伤');
   } else if (rule.speed) stats.push(['移速', round(speed)]);
   if (!hidden && k === 'truck')
-    stats.push(['货舱', u.cargo + ' 材料' + (u.concentrate ? ' · 1 精材' : '')]);
+    stats.push(['货舱', u.cargo + ' 材料' + (u.concentrate ? ' · 富矿' : '')]);
   if (hidden)
     return {
       title: abilities[f][k],
@@ -134,6 +151,7 @@ export function unitInfo(game, side, u) {
       live: (u.coated ? '黏液减速 · ' : '') + '仅目视 · 指令、冷却和生产未知',
       detail: '公开参数　' + more.join('　'),
       reach: 0,
+      airReach: 0,
     };
   const job = side.jobs.find((j) => j.u.id === u.id);
   let progress = null,
@@ -141,7 +159,7 @@ export function unitInfo(game, side, u) {
   const lines = [];
   if (u.resin) {
     lines.push('黏液减速 ' + seconds(u.resin));
-    if (f === 'array' && ['guard', 'needle', 'fan', 'truck'].includes(k))
+    if (f === 'array' && ['guard', 'needle', 'fan', 'truck', 'kite'].includes(k))
       lines.push('测距中断 · 仍可目视');
     alarm = true;
   }
@@ -166,6 +184,7 @@ export function unitInfo(game, side, u) {
     const waiting = job.waiting.slice(u.brood ? 1 : 0);
     if (waiting.length)
       more.push('待产 ' + waiting.map((kind) => unitName({ kind, faction: f })).join('、'));
+    if (u.expedited) more.push('赶工中 · 本单每步多完成 1 工时');
     if (job.helpers) more.push(job.helpers + ' 台接入加速');
     if (job.reduced) more.push('已接续预育进度');
     progress = job.progress;
@@ -190,7 +209,11 @@ export function unitInfo(game, side, u) {
     if (k === 'truck') {
       if (u.kit) lines.push('携带抢修套件');
       if (u.order === 'mine' && u.work) {
-        const ticks = u.cargo ? game.mining.unload : game.mining.cut;
+        const ticks = u.cargo
+          ? game.mining.unload
+          : side.tech?.includes('sorting')
+            ? game.mining.sortedCut
+            : game.mining.cut;
         progress = u.work / ticks;
         lines.push('剩余 ' + seconds(ticks - u.work));
       } else if (u.order === 'link')
@@ -241,5 +264,6 @@ export function unitInfo(game, side, u) {
     detail: more.join('　'),
     progress,
     reach: ready(u) ? reach : 0,
+    airReach: ready(u) && !u.siege && rule.air ? (rule.antiAir?.range ?? rule.range) : 0,
   };
 }

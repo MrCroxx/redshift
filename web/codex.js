@@ -1,5 +1,15 @@
 import { engine, HZ } from '../engine.js';
-import { caldera, factions, names, mobile, technology, upgraded, large } from '../roster.js';
+import {
+  flying,
+  caldera,
+  factions,
+  names,
+  mobile,
+  technology,
+  upgraded,
+  large,
+  industry,
+} from '../roster.js';
 import { portrait, portraits } from './cast/sheet.js';
 import { icon } from './cast/common.js';
 import { materials } from './geometry.js';
@@ -9,7 +19,7 @@ import { special } from './expedition/rig.js';
 import { turntable, displayUnit, stats, madeBy, sourceLabel } from './expedition/guide.js';
 import { linePhase } from './expedition/line-study.js';
 import { specimen, buildSeconds, siteProgress, sitePhase } from './expedition/demo.js';
-import { catalogText, projectName, projectEffects, unitName } from '../lexicon.js';
+import { catalogText, projectName, projectKey, projectEffects, unitName } from '../lexicon.js';
 
 const $ = (id) => document.getElementById(id);
 const exportTime = document.title.match(/ · \d{4}-.* UTC\+8$/)?.[0] ?? '';
@@ -140,10 +150,10 @@ function research(key) {
     })
     .join('');
   $('basis').textContent = key ? '单项预览' : '基础数值';
-  $('lab').innerHTML = k === 'lab' ? '单项一级' : link(lookup(f, 'lab'), unitName(lookup(f, 'lab')));
+  const host = key === 'mastery' ? industry[f].site : 'lab';
+  $('lab').innerHTML = k === host ? '本建筑研发' : link(lookup(f, host), unitName(lookup(f, host)));
   if (!key) {
-    $('experiment').textContent =
-      '选择一项预览效果。每族同时研究一项，研发完成后对现役和新生产的单位生效。';
+    $('experiment').textContent = '每方同时研究一项。完成任一基础研究，才能在专属建筑研发进阶兵种。';
   } else {
     const p = core.projects[key];
     $('experiment').innerHTML =
@@ -154,7 +164,8 @@ function research(key) {
       ' 精材　' +
       p.time / HZ +
       ' 秒</strong><p>' +
-      projectEffects[key === 'specialty' ? f : key] +
+      projectEffects[projectKey(key, f)] +
+      (key === 'mastery' ? ' 需要已完成至少一项基础研究。' : '') +
       '</p>';
   }
 }
@@ -185,7 +196,7 @@ function show(u, push = true) {
   document.body.dataset.faction = f;
   document.title = name + ' · ' + names[f] + '　/　REDSHIFT' + exportTime;
   for (const el of $('factions').children) pressed(el, el.dataset.faction === f);
-  const category = mobile(k) ? (k === 'drone' ? '空中单位' : '地面单位') : '建筑';
+  const category = mobile(k) ? (flying(k) ? '空中单位' : '地面单位') : '建筑';
   $('count').textContent = 'INDEX　' + number(entries.indexOf(u) + 1) + '　/　' + entries.length;
   $('origin').textContent = codes[f] + '　·　' + number(entries.indexOf(u) + 1);
   $('class').textContent = names[f] + '　 /　' + category;
@@ -196,6 +207,7 @@ function show(u, push = true) {
   $('source').innerHTML =
     link(lookup(f, madeBy(k)), sourceLabel(f, k)) +
     (spec.requires ? '　需' + link(lookup(f, spec.requires), catalogText[f][spec.requires][0]) : '') +
+    (spec.requiresTech ? ' · ' + projectName(spec.requiresTech, f) : '') +
     format(spec);
   $('note').textContent = mobile(k)
     ? {
@@ -211,7 +223,7 @@ function show(u, push = true) {
   action.textContent =
     k === 'factory'
       ? '出兵'
-      : k === 'lab'
+      : k === 'lab' || k === industry[f].site
         ? '研发'
         : k === 'truck'
           ? '采掘'

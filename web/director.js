@@ -1,4 +1,4 @@
-import { fighter, large } from '../roster.js';
+import { flying, fighter, large } from '../roster.js';
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const combatant = (u) => fighter(u.kind) && !u.down && !u.vacant && !u.refit;
 const centre = (lo, hi) => (lo + hi) / 2;
@@ -57,7 +57,7 @@ export function framing(frame, intel, focus, event, aspect, homes) {
   // enter this theatre. Do not chase distant miners or lone air patrols.
   for (const u of all) {
     const d = distance(u, spot);
-    if ((large(u) && d < 9.5) || (u.kind === 'turret' && d < 8.5) || (u.kind === 'drone' && d < 7.8))
+    if ((large(u) && d < 9.5) || (u.kind === 'turret' && d < 8.5) || (flying(u.kind) && d < 7.8))
       goal.push(u);
     else if (d < 15 && combatant(u) && u.order === 'push' && distance(spot, { x: u.gx, y: u.gy }) < 7.5)
       goal.push(u);

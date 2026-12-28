@@ -212,16 +212,22 @@ export function vehicles(
 // Dressing the mount with a lookAt would only line up its centre tube.
 export function aimSocket(joint, world, socket, weight) {
   const dir = joint.parent.worldToLocal(world).sub(joint.position);
-  const flat = Math.max(0.001, Math.hypot(dir.x, dir.z));
   // On elevated ring mounts the barrel must clear the glacis/roof before
   // aiming down. Move the yaw bearing along its local vertical, then solve
   // parallax from that new origin. The gunner's lock drives both servos.
-  const lift = joint.parent.userData.lift;
+  const mount = joint.parent;
+  const lift = mount.userData.lift;
   if (lift) {
-    const height = clamp((-dir.y / flat - lift.slope) * 1.12, 0, lift.stroke) * weight;
-    joint.parent.position.y += height;
-    dir.y -= height;
+    // The optical bench can be stabilised against the slope. Clearance
+    // depends on the hull frame, while yaw and pitch use the bench frame.
+    const toHull = mount.quaternion;
+    const offset = dir.clone().applyQuaternion(toHull);
+    const descent = -offset.y / Math.max(0.001, Math.hypot(offset.x, offset.z));
+    const height = clamp((descent - lift.slope) * 1.12, 0, lift.stroke) * weight;
+    mount.position.y += height;
+    if (height) dir.sub(offset.set(0, height, 0).applyQuaternion(toHull.clone().invert()));
   }
+  const flat = Math.max(0.001, Math.hypot(dir.x, dir.z));
   const parallax = Math.asin(clamp(socket.x / flat, -1, 1));
   const yaw = Math.atan2(dir.x, dir.z) - parallax;
   const forward = Math.max(0.001, flat * Math.cos(parallax));
@@ -247,7 +253,7 @@ export function aimTurret(turret, hull, pose, contact) {
     const offset = Math.asin(clamp((aperture[1] - pivot[1]) / local.length(), -1, 1));
     // The hull can already be pitched by a steep ramp. Leave enough
     // depression and elevation for a level shot across the slope.
-    pitch = mix(pitch, clamp(offset - elevation, lock.k === 8 ? -1.49 : -0.58, 0.62), weight);
+    pitch = mix(pitch, clamp(offset - elevation, lock.k === 8 ? -Math.PI / 2 : -0.7, 0.7), weight);
   }
   const sag = down * (1 - weight);
   const side = pose.failure?.jaw ?? 1;

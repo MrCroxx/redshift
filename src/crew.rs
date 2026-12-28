@@ -13,7 +13,7 @@ impl Entity {
         self.faction == SHELL
             && matches!(
                 self.kind,
-                GUARD | WARDEN | BULWARK | TANK | SKITTER | SPITTER
+                GUARD | WARDEN | BULWARK | TANK | SKITTER | SPITTER | URCHIN | BORER
             )
     }
     pub(super) fn vacant(&self) -> bool {
@@ -114,7 +114,7 @@ impl Game {
                 let clear = self
                     .units
                     .iter()
-                    .filter(|u| u.hp > 0 && u.id != shell.id && mobile(u.kind) && u.kind != DRONE)
+                    .filter(|u| u.hp > 0 && u.id != shell.id && mobile(u.kind) && !flying(u.kind))
                     .all(|u| {
                         let t =
                             ((u.p.0 - shell.p.0) * v.0 + (u.p.1 - shell.p.1) * v.1).clamp(0., len);

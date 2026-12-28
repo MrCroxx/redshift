@@ -2,6 +2,14 @@
 
 运行 `npm run --silent catalog` 或 `node arena.mjs --catalog` 可获得一行 JSON，无需启动对局。要替换内置控制器，见 [JSONL 协议](../../README.md#标准输入输出协议)。
 
+## 开局资金和科技
+
+`rules.version` 为 3。下面的字段同时用于首轮观察和离线图鉴。
+
+- 用 `rules.industry[faction]` 查专属设施 `site`、先解锁的 `line` 与最终型号 `apex`。单位 `production.requires` 和 `production.requiresTech` 分别表示下单时需要的完工建筑和已完成研究。研究建筑列出 `projects`，价格与时长见顶层同名表。研究期间观察己方 `project` 与 `study`。
+- `mining` 提供基础精材间隔 `passivePrecisionInterval`、富矿交付奖励 `precisionPerRichLoad`、近距奖励 `localPrecisionBonus`、半径 `localRadius` 与分选后的开采时长 `sortedCut`。己方满载富矿的工人会携带 `cutSite`，改变目的地不会改变矿石来源。
+- 用 `{"op":"expedite","id":9}` 让己方完工车间的第一单赶工。实际编号查 `own`。可与 `train` 同轮按顺序发出。代价见 `rules.expedite.precision`，每步额外工作量见 `extraWork`，`left` 仍按工作量计。只能用于剩余工期至少两步且未堵门的队首订单。成功后该订单带 `expedited` 标记，交付或取消后清除。取消不退赶工费。
+
 ## 读懂一场交战
 
 三族规则的第 0 步提供 `roster`、`rules`、`projects`、`mining` 和 `sensors`，内容和离线图鉴相同。缓存首包，之后按 `roster[u.faction][u.kind]` 查询。同一个 `kind` 在不同阵营可能有不同的武器。每秒 10 步，每 10 步提交指令。时间用步，距离用格，移速用格每秒。
@@ -24,9 +32,10 @@
 
 ## 只比较已知兵力
 
-每轮 `strength.own` 提供己方统计。`strength.visible` 只列出本轮有目视目标的敌方队伍，按 `team` 区分。双方都分机动火力 `army` 和固定防御 `defence`。每组给出可战数量 `units`、剩余耐久合计 `hp`、对装甲 2 地面目标的参考秒伤 `groundDps` 和对无甲空中目标的参考秒伤 `airDps`。
+每轮 `strength.own` 提供己方统计。`strength.visible` 只列出本轮有目视目标的敌方队伍，按 `team` 区分。双方都分机动火力 `army` 和固定防御 `defence`。每组给出可战数量 `units`、剩余耐久合计 `hp`、对装甲 2 地面目标的参考秒伤 `groundDps`、对无甲空中目标的参考秒伤 `airDps` 和对装甲 3 建筑的参考秒伤 `buildingDps`。参考装甲在 `rules.reference` 中公开。
 
-- 两种秒伤共用射击机会，不能相加。参考值按单目标计算，排除跳弧、溅射和友伤。己方按当前科技和形态计算，敌方只用公开基础参数。
+- 三种秒伤共用射击机会，不能相加。参考值按单目标计算，排除跳弧、溅射和友伤。己方按当前科技和形态计算，敌方只用公开基础参数。
+- 例如人类警戒兵对地面参考目标每秒约 11.67 点，对基地每秒只有 5 点。可用目标建筑的剩余耐久除以能及时到场的对建筑秒伤，估计理想拆除时间。实际还要留出走位、重新瞄准和守方拦截时间。
 - 己方空壳、失能、施工、改装和静默等无法开火的单位不计入火力。敌方只按目视公开的状态计算。未看到敌军时，敌军总兵力未知。
 - 矿车和辅助单位也会出现在 `enemies`，所以目视目标数和目视战斗单位数可能不同。`contacts` 中没有可集火的 ID，不能用回波数计算兵力。
 

@@ -23,14 +23,14 @@ async function verifyRigs(browser, filename) {
       core,
     );
     const result = await page.evaluate((bytes) => rigs.verify(bytes), bytes);
-    assert.deepEqual(result, { count: 94, ranged: 48 });
-    assert.equal(await page.evaluate((bytes) => rigs.verifyConstruction(bytes), bytes), 42);
+    assert.deepEqual(result, { count: 112, ranged: 60 });
+    assert.equal(await page.evaluate((bytes) => rigs.verifyConstruction(bytes), bytes), 48);
     const shots = await page.evaluate(
       ([bytes, matches]) => rigs.verifyBattles(bytes, matches),
       [bytes, matches],
     );
     assert(shots.ranged > 0 && shots.snaps > 0 && shots.flak > 0);
-    console.log('Checked 47 near/far models in 16 poses and real combat', shots);
+    console.log('Checked 56 near/far models in 16 poses and real combat', shots);
   } finally {
     await page.close();
   }

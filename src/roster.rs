@@ -34,20 +34,52 @@ pub const ARC: usize = 28;
 pub const BASTION: usize = 29;
 pub const SNARE: usize = 30;
 pub const LENS: usize = 31;
-pub const COUNT: usize = 32;
+pub const MORTAR: usize = 32;
+pub const GUNSHIP: usize = 33;
+pub const URCHIN: usize = 34;
+pub const BORER: usize = 35;
+pub const KITE: usize = 36;
+pub const DRIVER: usize = 37;
+pub const ARMORY: usize = 38;
+pub const SPIRE: usize = 39;
+pub const RING: usize = 40;
+pub const COUNT: usize = 41;
+
+pub fn flying(k: usize) -> bool {
+    matches!(k, DRONE | GUNSHIP | KITE)
+}
+pub fn facility(f: usize) -> usize {
+    [ARMORY, SPIRE, RING][f]
+}
+pub fn workshop(k: usize) -> bool {
+    matches!(k, ARMORY | SPIRE | RING)
+}
+pub fn final_design(k: usize) -> bool {
+    matches!(k, GUNSHIP | BORER | DRIVER)
+}
+pub fn prerequisite(k: usize) -> Option<usize> {
+    match k {
+        MORTAR | GUNSHIP => Some(ARMORY),
+        URCHIN | BORER => Some(SPIRE),
+        KITE | DRIVER => Some(RING),
+        _ if advanced(k) || workshop(k) => Some(LAB),
+        _ => None,
+    }
+}
 
 pub fn advanced(k: usize) -> bool {
     matches!(k, BREAKER | SPITTER | ARC)
 }
 pub fn min_range(kind: usize) -> f32 {
-    if kind == BASTION {
-        2.75
-    } else {
-        0.
+    match kind {
+        BASTION => 2.75,
+        MORTAR => 3.1,
+        DRIVER => 3.6,
+        _ => 0.,
     }
 }
 pub fn moves_firing(f: usize, k: usize) -> bool {
-    (k == GUARD && f != SHELL) || matches!(k, FLAK | OUTRIDER)
+    (k == GUARD && f != SHELL) || matches!(k, FLAK | OUTRIDER | KITE)
 }
 pub fn scans(k: usize) -> u32 {
     match k {
@@ -60,11 +92,22 @@ pub fn scans(k: usize) -> u32 {
 }
 pub fn impact_bonus(weapon: usize, target: usize) -> i32 {
     match weapon {
+        // Small arms still kill workers. The casing on a fixed installation
+        // absorbs much of their fire. A committed column needs breaching tools.
+        GUARD | NEEDLE | OUTRIDER | KITE if !mobile(target) => -3,
+        FLAK | WARDEN | SKITTER if !mobile(target) => -5,
         BREAKER if !mobile(target) => 24,
+        GUNSHIP if !mobile(target) => 15,
+        BORER if !mobile(target) => 39,
+        DRIVER if !mobile(target) => 22,
         SKITTER if matches!(target, TRUCK | LISTENER | AUGUR | FAN) => 5,
         _ => 0,
     }
 }
+pub const MORTAR_RADIUS: f32 = 2.1;
+pub const MORTAR_DAMAGE: i32 = 21;
+pub const BORER_PATCH: i32 = 14;
+pub const DRIVER_LOCK: i32 = 26;
 pub const ARC_RADIUS: f32 = 2.8;
 pub const ARC_DAMAGE: i32 = 10;
 pub const BURST_RADIUS: f32 = 1.85;
@@ -74,21 +117,27 @@ pub const SNARE_TICKS: u32 = 35;
 pub fn allowed(faction: usize, k: usize) -> bool {
     match k {
         HQ | FACTORY | LAB | GUN..=DRONE => true,
-        LISTENER | FLAK | MICROPHONE | JAMMER | OUTRIDER | BREAKER | BASTION => faction == HUMAN,
-        AUGUR | BULWARK | WARDEN | WELL | REEF | PILOT | SKITTER | SPITTER | SNARE => {
-            faction == SHELL
+        LISTENER | FLAK | MICROPHONE | JAMMER | OUTRIDER | BREAKER | BASTION | MORTAR | GUNSHIP
+        | ARMORY => faction == HUMAN,
+        AUGUR | BULWARK | WARDEN | WELL | REEF | PILOT | SKITTER | SPITTER | SNARE | URCHIN
+        | BORER | SPIRE => faction == SHELL,
+        FAN | LANCE | BEACON | PRISM | NEEDLE | ARC | LENS | KITE | DRIVER | RING => {
+            faction == ARRAY
         }
-        FAN | LANCE | BEACON | PRISM | NEEDLE | ARC | LENS => faction == ARRAY,
         _ => false,
     }
 }
 pub fn mobile(k: usize) -> bool {
-    (TRUCK..=WARDEN).contains(&k) || k == PILOT || (OUTRIDER..=ARC).contains(&k)
+    (TRUCK..=WARDEN).contains(&k)
+        || k == PILOT
+        || (OUTRIDER..=ARC).contains(&k)
+        || (MORTAR..=DRIVER).contains(&k)
 }
 pub fn constructible(k: usize) -> bool {
     matches!(
         k,
-        HQ | FACTORY | GUN | LAB | MICROPHONE..=PRISM | BASTION | SNARE | LENS
+        HQ | FACTORY | GUN | LAB | MICROPHONE
+            ..=PRISM | BASTION | SNARE | LENS | ARMORY | SPIRE | RING
     )
 }
 pub fn radius(kind: usize) -> f32 {
@@ -106,20 +155,26 @@ pub fn radius(kind: usize) -> f32 {
         SPITTER => 0.53,
         NEEDLE => 0.39,
         ARC => 0.52,
+        MORTAR => 0.505,
+        GUNSHIP | DRIVER => 0.585,
+        URCHIN => 0.48,
+        BORER => 0.60,
+        KITE => 0.43,
         _ => 0.,
     }
 }
 // All queues use simulation ticks. Warden is the same worker while armed.
 pub const PRICE: [i32; COUNT] = [
-    165, 120, 0, 85, 50, 45, 90, 50, 45, 72, 40, 84, 50, 85, 18, 44, 67, 45, 70, 45, 70, 18, 95,
-    55, 110, 40, 88, 52, 92, 98, 76, 91,
+    165, 120, 0, 70, 50, 45, 90, 50, 45, 72, 40, 84, 50, 85, 18, 44, 67, 45, 70, 45, 70, 18, 95,
+    55, 110, 40, 88, 52, 92, 98, 76, 91, 98, 165, 72, 160, 76, 168, 110, 100, 105,
 ];
 pub const RARE: [i32; COUNT] = [
-    0, 10, 0, 5, 0, 0, 5, 5, 3, 4, 2, 4, 3, 5, 0, 2, 5, 2, 5, 2, 5, 0, 4, 1, 6, 0, 5, 1, 5, 5, 3, 4,
+    0, 10, 0, 3, 0, 0, 5, 5, 3, 4, 2, 4, 3, 5, 0, 2, 5, 2, 5, 2, 5, 0, 4, 1, 6, 0, 5, 1, 5, 5, 3,
+    4, 5, 10, 3, 9, 4, 10, 5, 5, 5,
 ];
 pub const TIME: [u32; COUNT] = [
-    150, 120, 0, 70, 55, 45, 90, 55, 45, 65, 42, 80, 48, 76, 60, 45, 65, 45, 65, 45, 45, 65, 130,
-    53, 110, 43, 85, 49, 88, 90, 68, 84,
+    150, 120, 0, 60, 55, 45, 90, 55, 45, 65, 42, 80, 48, 76, 60, 45, 65, 45, 65, 45, 45, 65, 130,
+    53, 110, 43, 85, 49, 88, 90, 68, 84, 90, 150, 65, 145, 68, 155, 145, 150, 140,
 ];
 
 #[derive(Clone, Copy)]
@@ -140,7 +195,7 @@ pub fn profile(f: usize, k: usize) -> Profile {
     let (hp, armour, speed, sight) = match (f, k) {
         (_, HQ) => (1150, 3, 0., 8.),
         (_, FACTORY) => (540, 2, 0., 5.),
-        (_, GUN) => (260, 2, 0., 7.),
+        (_, GUN) => (315, 2, 0., 7.5),
         (_, LAB) => (340, 1, 0., 5.),
         (_, TRUCK) => (90, 1, 2.45, 5.25),
         (_, WARDEN) => (90, 1, 2.76, 4.),
@@ -168,6 +223,13 @@ pub fn profile(f: usize, k: usize) -> Profile {
         (_, BASTION) => (255, 3, 0., 5.25),
         (_, SNARE) => (224, 1, 0., 6.5),
         (_, LENS) => (188, 1, 0., 9.),
+        (_, MORTAR) => (116, 1, 2.05, 5.25),
+        (_, GUNSHIP) => (218, 2, 3.68, 7.),
+        (_, URCHIN) => (132, 2, 2.36, 7.),
+        (_, BORER) => (398, 5, 2.12, 5.25),
+        (_, KITE) => (92, 0, 4.1, 7.5),
+        (_, DRIVER) => (196, 2, 1.73, 5.75),
+        (_, ARMORY | SPIRE | RING) => (355, 2, 0., 5.),
         (_, LANCE) => (126, 1, 2.12, 6.),
         (_, MICROPHONE | WELL | BEACON) => (155, 1, 0., if k == BEACON { 8.5 } else { 6. }),
         (_, JAMMER | REEF | PRISM) => (220, 2, 0., 5.),
@@ -175,7 +237,7 @@ pub fn profile(f: usize, k: usize) -> Profile {
     };
     let (range, damage, pen, cycle, air) = match (f, k) {
         (_, HQ) => (6., 10, 0, 10, true),
-        (_, GUN) => (6.6, 16, 1, 9, true),
+        (_, GUN) => (7.35, 19, 2, 8, true),
         (SHELL, GUARD) => (4.35, 12, 1, 8, true),
         (ARRAY, GUARD) => (4.65, 9, 0, 7, true),
         (_, GUARD) => (4.25, 9, 0, 6, true),
@@ -194,6 +256,12 @@ pub fn profile(f: usize, k: usize) -> Profile {
         (_, ARC) => (4.65, 17, 1, 10, false),
         (_, BASTION) => (8.9, 39, 4, 20, false),
         (_, SNARE) => (5.65, 11, 1, 10, false),
+        (_, MORTAR) => (7.8, 32, 1, 25, false),
+        (_, GUNSHIP) => (5.1, 41, 3, 14, false),
+        (_, URCHIN) => (4.6, 10, 1, 9, true),
+        (_, BORER) => (1.66, 51, 4, 14, false),
+        (_, KITE) => (4.3, 7, 1, 7, true),
+        (_, DRIVER) => (7.25, 59, 5, 25, false),
         (_, LENS) => (4.8, 13, 1, 11, true),
         _ => (0., 0, 0, 0, false),
     };
@@ -207,6 +275,14 @@ pub fn profile(f: usize, k: usize) -> Profile {
         pen,
         cycle,
         air,
+    }
+}
+pub fn anti_air(k: usize) -> Option<(f32, i32, i32, u32)> {
+    match k {
+        FLAK => Some((8.5, 22, 1, 5)),
+        URCHIN => Some((8.1, 31, 2, 8)),
+        KITE => Some((6.7, 15, 1, 7)),
+        _ => None,
     }
 }
 pub fn frontline_shield(kind: usize, forward: f32) -> i32 {

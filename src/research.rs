@@ -4,26 +4,57 @@
 use super::*;
 
 pub(super) const ORDER: u8 = 22;
-pub(super) const PROJECTS: [(i32, i32, u32); 4] = [
+pub(super) const PROJECTS: [(i32, i32, u32); 6] = [
     (85, 5, 55 * HZ),
     (85, 5, 60 * HZ),
     (70, 4, 45 * HZ),
     (110, 7, 70 * HZ),
+    (70, 3, 45 * HZ),  // sorting
+    (125, 8, 65 * HZ), // final design, at a faction workshop
 ];
 const ATTACK: u8 = 1;
 const DEFENCE: u8 = 2;
 const MOBILITY: u8 = 4;
 const SPECIALTY: u8 = 8;
+pub(super) const SORTING: u8 = 16;
+pub(super) const MASTERY: u8 = 32;
 
 impl Game {
+    // Prerequisites are checked at purchase. A paid kit in transit or a
+    // hull in the queue survives the loss of its design facility.
+    pub(super) fn unlock(&self, team: usize, k: usize) -> i32 {
+        if let Some(required) = prerequisite(k) {
+            if !self
+                .units
+                .iter()
+                .any(|v| v.team == team && v.kind == required && v.build == 0)
+            {
+                return if required == LAB { 21 } else { 22 };
+            }
+        }
+        if final_design(k) && self.tech[team] & MASTERY == 0 {
+            return 23;
+        }
+        0
+    }
+
     pub(super) fn research(&mut self, i: usize, project: usize) -> i32 {
         let lab = &self.units[i];
         let team = lab.team;
         let Some(&(cost, rare, duration)) = PROJECTS.get(project.wrapping_sub(1)) else {
             return 1;
         };
-        if !self.expedition || lab.kind != LAB {
+        let final_study = project == PROJECTS.len();
+        let host = if final_study {
+            facility(lab.faction)
+        } else {
+            LAB
+        };
+        if !self.expedition || lab.kind != host {
             return 1;
+        }
+        if final_study && self.tech[team] == 0 {
+            return 24;
         }
         if self.tech[team] & (1 << (project - 1)) != 0 {
             return 18;
@@ -65,7 +96,9 @@ impl Game {
 
 impl Entity {
     pub(super) fn speed(&self) -> f32 {
-        let multiplier = if self.tech & MOBILITY != 0 && !matches!(self.kind, TRUCK | DRONE | PILOT)
+        let multiplier = if self.tech & MOBILITY != 0
+            && !flying(self.kind)
+            && !matches!(self.kind, TRUCK | PILOT)
         {
             1.08
         } else {

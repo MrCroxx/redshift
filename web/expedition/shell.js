@@ -1,3 +1,4 @@
+import { calcites } from './calcites.js';
 import { brood } from './brood.js';
 import { shieldShell } from './bulwark.js';
 import {
@@ -1311,7 +1312,8 @@ export function shell(kind, team, high) {
     }
   }
 
-  if (['skitter', 'spitter', 'snare'].includes(kind)) brood(kind, c, { feet, eyes, emitter });
+  if (['urchin', 'borer', 'spire'].includes(kind)) calcites(kind, c, { feet, eyes, chimney });
+  else if (['skitter', 'spitter', 'snare'].includes(kind)) brood(kind, c, { feet, eyes, emitter });
   else if (kind === 'drone') sail();
   else if (kind === 'pilot') pilot();
   else if (kind === 'hq') nursery();

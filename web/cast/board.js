@@ -1,5 +1,5 @@
 import { assessment } from './assessment.js';
-import { fighter, mobile } from '../../roster.js';
+import { fighter, mobile, openingNames } from '../../roster.js';
 import { unitName, projectName } from '../../lexicon.js';
 import {
   byId,
@@ -49,7 +49,9 @@ function scoreboard(el, s, names, classic) {
     ${icon(s.faction)}<span><strong></strong><em></em><small></small></span><i class="integrity"><i></i></i></button>
     <div class="counters">${metrics.map((m) => metric(...m)).join('')}</div>
     <div class="veiled" hidden>${icon('lock')}<span>战争迷雾</span><b></b></div>`;
-  const name = names[s.team];
+  const raw = names[s.team];
+  const hasStyle = Object.hasOwn(openingNames, raw);
+  const name = hasStyle ? openingNames[raw] : raw;
   el.querySelector('.club strong').textContent = classic ? name : faction(s);
   el.querySelector('.club em').textContent = classic ? (s.team ? '蓝方' : '橙方') : name;
   el.querySelector('.club').title = (classic ? '' : faction(s) + ' · ') + name + '　轮巡基地和工厂';
@@ -62,8 +64,13 @@ function scoreboard(el, s, names, classic) {
   const counters = el.querySelector('.counters');
   return (side) => {
     hidden.hidden = !side.hidden;
+    if (hasStyle) {
+      const label = side.hidden ? '' : name;
+      updateText(el.querySelector('.club em'), label);
+      club.title = side.hidden ? faction(s) : faction(s) + ' · ' + label + '　轮巡基地和工厂';
+    }
     line.hidden = counters.hidden = !!side.hidden;
-    club.disabled = side.hidden || !side.facilities.some((u) => u.kind !== 'lab');
+    club.disabled = side.hidden || !side.facilities.some((u) => u.kind === 'hq' || u.kind === 'factory');
     el.classList.toggle('eliminated', !side.hidden && side.active === false);
     el.classList.toggle('rescue', !side.hidden && !!side.rescue && side.active !== false);
     if (side.hidden) {
@@ -122,15 +129,19 @@ function jobRow(j) {
     type === 'research' ? projectName(u.project, u.faction) : unitName({ kind, faction: u.faction });
   const source = type === 'train' ? unitName(u) : jobLabels[type];
   const title = `${source} #${u.id} · ${jobLabels[type]}${label}　点击定位`;
-  const boost = helpers
-    ? '接入 ×' + helpers
-    : u.brood
-      ? u.brood.right
-        ? '右腔'
-        : '左腔'
-      : reduced
-        ? '接续'
-        : '';
+  const boost = u.expedited
+    ? helpers
+      ? '赶工 · 接入 ×' + helpers
+      : '精材赶工'
+    : helpers
+      ? '接入 ×' + helpers
+      : u.brood
+        ? u.brood.right
+          ? '右腔'
+          : '左腔'
+        : reduced
+          ? '接续'
+          : '';
   return `<button class="job" data-unit="${u.id}" title="${title}">
     ${portrait(u, kind)}
     <span class="job-main">
@@ -218,6 +229,19 @@ function economy(s) {
   return (
     heading('economy', '采集入库', '+' + s.ore) +
     pair(['近 30 秒', '+' + s.recent], ['运送中', s.cargo]) +
+    pair(
+      ['完工基地', s.facilities.filter((u) => u.kind === 'hq' && !u.build).length],
+      ['完成研究', s.tech.length],
+    ) +
+    (s.refined || s.rushCost
+      ? pair(['富矿精材', '+' + s.refined], ['赶工精材', s.rushCost ? '−' + s.rushCost : '0'])
+      : '') +
+    (s.localLoads ? '<div class="caption">近距富矿 ' + s.localLoads + ' 车 · 额外精材已计入</div>' : '') +
+    (s.tech.length
+      ? '<div class="unlocked">' +
+        s.tech.map((k) => '<span>' + projectName(k, s.faction) + '</span>').join('') +
+        '</div>'
+      : '') +
     s.units
       .filter((u) => u.kind === 'truck')
       .map(

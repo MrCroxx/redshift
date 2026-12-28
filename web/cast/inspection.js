@@ -17,6 +17,7 @@ export function inspectionCard({ scene, nav, game, toast }) {
     current = '',
     solo = null,
     reach = 0,
+    airReach = 0,
     observer = null,
     tiles = null,
     lastUnit = null;
@@ -34,18 +35,30 @@ export function inspectionCard({ scene, nav, game, toast }) {
     toast(modes[bars]);
   };
   function toggleSight(mode = 'sight') {
-    if (!observer || !nav.active || observer.id !== nav.chosen || (mode === 'fire' && !reach)) {
+    if (
+      !observer ||
+      !nav.active ||
+      observer.id !== nav.chosen ||
+      (mode === 'fire' && !reach) ||
+      (mode === 'air' && !airReach)
+    ) {
       toast('先选中可检查的单位或建筑');
       return;
     }
     solo = solo === mode ? null : mode;
     lastUnit = null;
     if (solo) {
-      const fire = solo === 'fire';
-      nav.survey(observer, fire ? reach : visionRange(game, observer));
-      toast(
-        fire ? '琥珀色 · 对地射程，开火仍需己方视野' : '青色 · ' + unitName(observer) + '的独立目视范围',
-      );
+      if (solo === 'sight') {
+        nav.survey(observer, visionRange(game, observer));
+        toast('青色 · ' + unitName(observer) + '的独立目视范围');
+      } else {
+        const air = solo === 'air';
+        nav.survey(observer, air ? airReach : reach);
+        toast(
+          (air ? '蓝色 · 对空 ' + airReach : '琥珀色 · 对地 ' + +reach.toFixed(2)) +
+            ' 格，开火仍需己方视野',
+        );
+      }
     }
   }
   function depositCard(d) {
@@ -54,7 +67,7 @@ export function inspectionCard({ scene, nav, game, toast }) {
       current = key;
       card.className = 'mineral';
       card.innerHTML = `${icon('materials')}<div class="traits">
-        <div class="row"><b>${d.capacity > 240 ? '富矿脉' : '天然矿脉'}</b><small>格位 ${d.x} , ${d.y}</small></div>
+        <div class="row"><b>${d.capacity > 240 ? '富矿脉' : d.capacity < 240 && game.setup ? '浅层矿脉' : '天然矿脉'}</b><small>格位 ${d.x} , ${d.y}</small></div>
         <div class="row"><small>剩余储量</small><span class="numbers"></span></div>
         ${fill(0)}<p></p>
       </div><div class="choice-actions"><button id="deselect">取消</button></div>`;
@@ -72,7 +85,11 @@ export function inspectionCard({ scene, nav, game, toast }) {
           : '已采出 ' +
             (d.capacity - d.remaining) +
             ' · 每车 ' +
-            (d.capacity > 240 ? (game.setup ? '30 材料 · 1 精材' : 30) : 20),
+            (d.capacity > 240
+              ? game.setup
+                ? '30 材料 · 1 精材，' + game.mining.localRadius + ' 格内交付再得 1'
+                : 30
+              : 20),
     );
     card.querySelector('.meter i').style.width = (known ? d.remaining / d.capacity : 0) * 100 + '%';
   }
@@ -93,10 +110,15 @@ export function inspectionCard({ scene, nav, game, toast }) {
     const info = unitInfo(game, side, u);
     observer = side.hidden || u.vacant || u.down ? null : u;
     reach = info.reach;
+    airReach = info.airReach;
     const key = [s.pov, u.id, u.kind].join('/');
-    if (!observer || current !== key || (solo === 'fire' && !reach)) solo = null;
+    if (!observer || current !== key || (solo === 'fire' && !reach) || (solo === 'air' && !airReach))
+      solo = null;
     if (solo && lastUnit !== observer)
-      tiles = solo === 'fire' ? fireTiles(game, u, reach) : sightTiles(game, u);
+      tiles =
+        solo === 'sight'
+          ? sightTiles(game, u)
+          : fireTiles(game, u, solo === 'air' ? airReach : reach, solo);
     if (!solo) tiles = null;
     lastUnit = solo ? observer : null;
     if (current !== key) {
@@ -117,7 +139,8 @@ export function inspectionCard({ scene, nav, game, toast }) {
       <div class="choice-actions">
         <button id="follow" title="跟随当前目标（F）"></button>
         <button id="solo" title="单个单位的目视范围（R）">目视</button>
-        <button id="fire-zone" title="该单位对地射程">射程</button>
+        <button id="fire-zone" title="该单位对地射程">对地</button>
+        <button id="air-zone" title="该单位对空射程">对空</button>
         <button id="deselect" title="取消选择（Esc）">取消</button>
       </div>
       <div class="more-info"><button id="skill-info" aria-expanded="false" aria-controls="unit-skills">能力详情</button><small></small></div>
@@ -126,6 +149,7 @@ export function inspectionCard({ scene, nav, game, toast }) {
       byId('follow').onclick = nav.follow;
       byId('solo').onclick = () => toggleSight();
       byId('fire-zone').onclick = () => toggleSight('fire');
+      byId('air-zone').onclick = () => toggleSight('air');
       byId('deselect').onclick = nav.clear;
       byId('skill-info').onclick = () => {
         const panel = byId('unit-skills');
@@ -137,6 +161,7 @@ export function inspectionCard({ scene, nav, game, toast }) {
     for (const [id, mode, allowed] of [
       ['solo', 'sight', observer],
       ['fire-zone', 'fire', reach],
+      ['air-zone', 'air', airReach],
     ]) {
       const button = byId(id);
       button.hidden = !allowed;

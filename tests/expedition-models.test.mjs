@@ -119,7 +119,7 @@ test('both levels of every expedition rig have indexed PBR geometry, finite pose
         n++;
       }
     }
-  assert.equal(n, 82);
+  assert.equal(n, 100);
 });
 
 test('deployed array receivers physically open and return to travel pose', () => {

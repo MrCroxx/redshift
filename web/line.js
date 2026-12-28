@@ -1,3 +1,4 @@
+import { flying } from '../roster.js';
 import { HZ } from '../engine.js';
 import { advanceMotion, sampleMotion, ease, mix } from './kinematics.js';
 import { flightHeight } from './footprint.js';
@@ -65,10 +66,9 @@ export function workpiece(a, models, ratio, height, pose) {
   b.motion.tick = tick;
   const p = sampleMotion(b.motion, ratio);
   const ramp = height(u.x + x, u.y + z) - a.root.position.y;
-  const y =
-    kind === 'drone'
-      ? mix(pose.height, flightHeight(p.time) - a.root.position.y, ease((run - 0.41) / 0.59))
-      : pose.height + ramp * run;
+  const y = flying(kind)
+    ? mix(pose.height, flightHeight(p.time) - a.root.position.y, ease((run - 0.41) / 0.59))
+    : pose.height + ramp * run;
   p.stride = p.distance = Math.hypot(x, z);
   p.run = 4 * run * (1 - run);
   poseActor(b, ratio, flat, p);

@@ -101,6 +101,7 @@ export function playback(game, log) {
               if (plan) notes.push(plan);
             }
           }
+          if (cmd.op === 'expedite') scores.expedite(team);
           if (cmd.op === 'repair') jobs.set(cmd.id, cmd.target);
         }
       }

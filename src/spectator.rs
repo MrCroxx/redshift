@@ -28,6 +28,7 @@ pub struct Event {
     pub pos: P,
     // Materials, project number or (for Trained) the producer id.
     pub amount: i32,
+    pub precision: i32,
 }
 
 impl Event {
@@ -39,6 +40,7 @@ impl Event {
             id: u.id,
             pos: u.p,
             amount,
+            precision: 0,
         }
     }
 }

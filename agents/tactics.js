@@ -1,3 +1,4 @@
+import { flying } from '../roster.js';
 import { hit } from '../field-guide.js';
 import { bearing, combat, dist, gap, large, radius, range, segmentDistance, step } from './field.js';
 
@@ -35,6 +36,15 @@ const priority = {
   snare: 9,
   lens: 10,
   lab: 4,
+  mortar: 13,
+  gunship: 15,
+  urchin: 10,
+  borer: 12,
+  kite: 10,
+  driver: 15,
+  armory: 6,
+  spire: 6,
+  ring: 6,
 };
 const expectedHit = (u, e) =>
   u.stats ? hit(u, e) : u.kind === 'guard' ? 8 - armor[e.kind] : 34 - Math.max(0, armor[e.kind] - 2);
@@ -56,8 +66,17 @@ export function tactics(view, field, states, force, home, order) {
     available.delete(u);
     mem(u).moving = intent;
   }
-  const exposure = (p) =>
-    guns.reduce((value, e) => value + (field.inRange(e, p, e, 0.4) ? harm(e) : 0), 0);
+  const exposure = (p, unit = p) => {
+    // A ground position and the airspace over it have different counters.
+    const air = flying(unit.kind);
+    const target = air ? { ...p, kind: unit.kind } : p;
+    return guns.reduce(
+      (value, e) =>
+        value +
+        (field.inRange(e, target, e, 0.4) ? (air ? (e.stats?.antiAir?.damage ?? harm(e)) : harm(e)) : 0),
+      0,
+    );
+  };
   // Shift the blocker sideways to a separate patch of ground. Never ask
   // both units to dodge each other, or send the screening unit into more fire.
   function shoulder(blocker, from, to, urgent) {
@@ -79,7 +98,7 @@ export function tactics(view, field, states, force, home, order) {
           const p = step(blocker, a + (side * Math.PI) / 2 + offset, d);
           if (segmentDistance(from, to, p) < radius(from) + radius(blocker) + 0.15) continue;
           if (field.lane(blocker, p)?.length !== 0) continue;
-          const risk = exposure(p);
+          const risk = exposure(p, blocker);
           if (risk > baseRisk + 4) continue;
           const covers = targets.some((e) => field.inRange(blocker, e, p));
           if (!urgent && targets.length && !covers) continue;
@@ -107,7 +126,7 @@ export function tactics(view, field, states, force, home, order) {
         // A pursuer may have caught up before the next shot. Replan only
         // when the current position and the previous exit are both lethal.
         if (m.coverUntil <= tick || u.hp > u.max * 0.27 || exposure(u) < u.hp) return false;
-        return u.order !== 'move' || exposure({ x: u.gx, y: u.gy }) >= u.hp;
+        return u.order !== 'move' || exposure({ x: u.gx, y: u.gy }, u) >= u.hp;
       })
       .sort((a, b) => a.hp / a.max - b.hp / b.max);
     for (const u of hurt) {
@@ -122,7 +141,10 @@ export function tactics(view, field, states, force, home, order) {
         guns.some((e) => !e.siege && gap(e, u) <= range(e) + 0.45 && !field.clear(e, u, 0))
       )
         continue;
-      const burst = pressure.reduce((n, e) => n + harm(e), 0);
+      const burst = pressure.reduce(
+        (n, e) => n + (flying(u.kind) ? (e.stats?.antiAir?.damage ?? harm(e)) : harm(e)),
+        0,
+      );
       // Leave the line only when a second burst may be lethal or reserves
       // can take over. Isolated units keep firing through chip damage.
       const supported = friendly.some(
@@ -155,7 +177,7 @@ export function tactics(view, field, states, force, home, order) {
             if (blocker && mem(blocker)?.loss) continue;
             const room = blocker && shoulder(blocker, u, p, true);
             if (blocker && !room) continue;
-            const risk = exposure(p);
+            const risk = exposure(p, u);
             if (risk > initial || (risk === initial && (!m.loss || mode !== 'retreat'))) continue;
             const allies = friendly.filter((v) => v !== u && dist(field.at(v), p) < 4.8);
             const safety = threat ? Math.min(3.8, dist(threat, p) - dist(threat, u)) : 0;
@@ -221,17 +243,70 @@ export function tactics(view, field, states, force, home, order) {
       if (best) move(u, best, 'kite');
     }
   }
+  function standoff() {
+    for (const u of available) {
+      const min = u.stats?.minRange || 0;
+      const secondary = u.stats?.secondary;
+      const air = u.kind === 'gunship';
+      if (!min && !air) continue;
+      const targets = reachable.get(u);
+      const opensFire =
+        secondary?.friendlyFire &&
+        targets.length &&
+        targets.every((e) => own.some((v) => !flying(v.kind) && dist(e, v) < secondary.range));
+      const threatened = air
+        ? guns.filter((e) => field.inRange(e, u, e, 0.47))
+        : guns.filter((e) => !flying(e.kind) && gap(u, e) < min + 0.39);
+      // Against a single AA gun in the open it can be worth finishing
+      // the gun. Do not hover over a defended valley with no viable shot.
+      if (
+        air &&
+        threatened.length === 1 &&
+        targets.some((e) => e === threatened[0] && e.hp <= expectedHit(u, e) && u.cd <= 4)
+      )
+        continue;
+      if (!opensFire && !threatened.length) continue;
+      const threat = nearest(u, threatened) || nearest(u, targets);
+      const away = bearing(threat, u);
+      const initial = exposure(u);
+      let best,
+        score = -Infinity;
+      for (const turn of angles) {
+        for (const stepLength of air ? [3.6, 5.2] : [1.69, 2.62]) {
+          const q = step(u, away + turn, stepLength);
+          if (field.lane(u, q)?.length !== 0) continue;
+          const risk = exposure(q, u);
+          if (risk > initial) continue;
+          const distance = gap(q, threat);
+          if (distance < gap(u, threat) + 0.4) continue;
+          const canReply = !opensFire && field.inRange(u, threat, q);
+          const value =
+            (initial - risk) * 0.21 +
+            Math.min(distance, air ? 9 : min + 1.38) +
+            (canReply ? 1.42 : 0) +
+            (dist(u, home) - dist(q, home)) * 0.18 -
+            stepLength * 0.29;
+          if (value > score) {
+            score = value;
+            best = q;
+          }
+        }
+      }
+      // Moving a mortar ceases fire. A full order cycle gives the screen
+      // room to clear its blast radius. Re-evaluate next observation.
+      if (best) move(u, best, air ? 'evade' : opensFire ? 'hold-fire' : 'fall-back');
+    }
+  }
   function artillery() {
     // Use a screened tank for indirect fire when its normal weapon cannot
     // reach. Release it when the spotter loses sight or enemies rush inside.
     const emplaced = friendly.filter((v) => v.siege || v.deploy);
     for (const u of force.filter((u) => u.kind === 'tank' && u.faction !== 'array' && !u.deploy)) {
       const m = mem(u),
-        targets = enemies.filter((e) => !e.down && e.kind !== 'drone' && gap(u, e) <= 9.5);
+        targets = enemies.filter((e) => !e.down && !flying(e.kind) && gap(u, e) <= 9.5);
       const close = guns.some((e) => dist(u, e) < 4.6 && field.inRange(e, u, e, 1));
       const unsafe = targets.some(
-        (e) =>
-          gap(u, e) >= 2.5 && own.some((v) => v.id !== u.id && v.kind !== 'drone' && dist(v, e) < 1.85),
+        (e) => gap(u, e) >= 2.5 && own.some((v) => v.id !== u.id && !flying(v.kind) && dist(v, e) < 1.85),
       );
       if (u.siege) {
         if (targets.length) m.spotted = tick;
@@ -260,7 +335,7 @@ export function tactics(view, field, states, force, home, order) {
           gap(u, e) >= 3.5 &&
           (large(e) ||
             (e.kind !== 'truck' &&
-              e.kind !== 'drone' &&
+              !flying(e.kind) &&
               friendly.some(
                 (v) =>
                   v !== u &&
@@ -357,7 +432,7 @@ export function tactics(view, field, states, force, home, order) {
         const value =
           (e.down || e.vacant
             ? -12
-            : u.kind === 'flak' && e.kind === 'drone'
+            : (u.stats?.antiAir || u.kind === 'flak') && flying(e.kind)
               ? 16
               : (priority[e.kind] ?? 1)) +
           (remaining <= 0 ? -30 : remaining <= expectedHit(u, e) ? 8 : 5 * (1 - remaining / e.max)) -
@@ -370,10 +445,17 @@ export function tactics(view, field, states, force, home, order) {
                 ? 3.2
                 : 0
             : 0) +
-          (u.stats?.vsBuilding && !radius(e) && e.kind !== 'drone' ? 6 : 0) +
-          (u.stats?.bonusTargets?.includes(e.kind) ? 7 : 0) +
+          (u.stats?.vsBuilding > 0 && !radius(e) && !flying(e.kind)
+            ? u.stats.restoreOnBuilding
+              ? 12
+              : 6
+            : 0) +
+          (u.stats?.bonusTargets?.includes(e.kind) ? 7 : 0) -
+          (u.stats?.secondary?.friendlyFire
+            ? own.filter((v) => !flying(v.kind) && dist(e, v) < u.stats.secondary.range).length * 12
+            : 0) +
           (u.stats?.secondary &&
-          enemies.some((v) => v !== e && v.kind !== 'drone' && dist(e, v) < u.stats.secondary.range)
+          enemies.some((v) => v !== e && !flying(v.kind) && dist(e, v) < u.stats.secondary.range)
             ? 3
             : 0);
         if (value > score) {
@@ -393,6 +475,7 @@ export function tactics(view, field, states, force, home, order) {
   // Each phase reserves the units it has ordered. Route decisions cannot
   // cancel a retreat or a safe shot made earlier in the same decision.
   withdraw();
+  standoff();
   kite();
   artillery();
   clearTraffic();

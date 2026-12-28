@@ -1,3 +1,4 @@
+import { flying } from '../roster.js';
 import { carry } from './works.js';
 import { construct } from './construction.js';
 import { flightHeight } from './footprint.js';
@@ -30,6 +31,16 @@ function suspension(body, p, motion, height) {
     roll + p.run * p.yawSpeed * 0.14 - p.roll * 0.083 + rock * Math.sin(aim - hull) - down * side * 0.126,
     'YXZ',
   );
+  if (motion.u.kind === 'tank') {
+    // Uneven ridges can load one track and one end simultaneously.
+    // The suspension levels the trunnion rather than adding two full
+    // terrain gradients to its traverse.
+    const tilt = Math.hypot(body.rotation.x, body.rotation.z);
+    if (tilt > 0.416) {
+      body.rotation.x *= 0.416 / tilt;
+      body.rotation.z *= 0.416 / tilt;
+    }
+  }
   body.position.y = -0.066 * down - 0.015 * Math.abs(shock) - 0.009 * kick;
 }
 
@@ -44,7 +55,7 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
     p = { ...p, time: u.build || u.constructing ? 0 : Math.max(0, p.time - motion.online) };
   const { x, z, time, hull, aim, run, down, shock } = p;
   const ground = height(x, z);
-  root.position.set(x, k === 'drone' ? flightHeight(time) : ground, z);
+  root.position.set(x, flying(k) ? flightHeight(time) : ground, z);
   body.scale.y = body.scale.x * (a.stature ?? 1);
   if (a.custom) animate(a, p, height);
   else if (k === 'tank' || k === 'truck') {
@@ -86,7 +97,7 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
     } else rifle.position.z = 0.012 - 0.018 * p.kick;
     if (p.lock && p.weight > 0)
       aimSocket(rifle, aimPoint(p.lock, height), a.high ? bore : distantBore, p.weight);
-  } else if (k === 'drone') {
+  } else if (flying(k)) {
     const bank = clamp(-p.yawSpeed * 0.69, -0.38, 0.38);
     body.rotation.set(
       0.119 * run + 0.037 * Math.sin(2 * time),

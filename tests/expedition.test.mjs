@@ -7,7 +7,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { engine, W, H, INTERVAL, tileSight } from '../engine.js';
-import { formations, factions, specialty, radius } from '../roster.js';
+import { flying, formations, factions, specialty, radius } from '../roster.js';
 import { createPolicy } from '../agents/policy.js';
 import { field } from '../agents/field.js';
 import { playback } from '../web/playback.js';
@@ -124,13 +124,13 @@ function checkPositions(frame, land, poses) {
     const r = radius[u.kind];
     for (let j = 0; j < i; j++) {
       const v = moving[j];
-      if ((u.kind === 'drone') !== (v.kind === 'drone')) continue;
+      if (flying(u.kind) !== flying(v.kind)) continue;
       assert(
         Math.hypot(u.x - v.x, u.y - v.y) >= r + radius[v.kind] - 0.00012,
         'overlap ' + u.id + ' and ' + v.id + ' at ' + frame.tick,
       );
     }
-    if (u.kind === 'drone') continue;
+    if (flying(u.kind)) continue;
     for (let x = Math.round(u.x - r + edge); x <= Math.round(u.x + r - edge); x++)
       for (let y = Math.round(u.y - r + edge); y <= Math.round(u.y + r - edge); y++) {
         const t = land[x + W * y];

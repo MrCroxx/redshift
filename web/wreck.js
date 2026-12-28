@@ -1,3 +1,4 @@
+import { flying } from '../roster.js';
 import * as T from 'three';
 import { clamp, ease, mix } from './kinematics.js';
 import { toss } from './fragment.js';
@@ -126,7 +127,7 @@ export function wreck(actor, now, height, burst, land) {
   const { body, root, pivot, motion, rig } = actor;
   const { kind } = motion.u;
   const tank = kind === 'tank',
-    drone = kind === 'drone',
+    airborne = flying(kind),
     infantry = kind === 'guard';
   const building = ['hq', 'factory'].includes(kind);
   const incoming = motion.hit?.angle ?? body.rotation.y;
@@ -144,7 +145,7 @@ export function wreck(actor, now, height, burst, land) {
   const shadow = actor.contactShadow ?? root.children[1];
   const shadowScale = shadow?.scale.x;
   const parts = [];
-  if (actor.custom && !drone) {
+  if (actor.custom && !airborne) {
     // Throw only real subassemblies. Shells open at the mantle, articulated
     // legs separate at a joint, and large structures shed a radial bay.
     const b = actor.custom.parts;
@@ -222,7 +223,7 @@ export function wreck(actor, now, height, burst, land) {
       [0.73, 1.12, 0.73, -0.37, 0.84],
       [1.16, 0.17, roof * 0.38, 0.44, 1.6],
     );
-  } else if (!drone) {
+  } else if (!airborne) {
     bursts.push([0, 0, infantry ? 0.24 : 0.41, 0, infantry ? 0.23 : tank ? 1.02 : 0.72]);
     if (tank) bursts.push([0.31, Math.sin(incoming) * 0.35, 0.32, Math.cos(incoming) * 0.35, 0.52]);
   }
@@ -242,7 +243,7 @@ export function wreck(actor, now, height, burst, land) {
         body.position.y = start.y - 3.68 * collapse ** 2;
         body.rotation.z = rest.z + side * (0.17 * collapse ** 1.4 + 0.017 * Math.sin(16 * age) * settle);
         body.rotation.x = rest.x + 0.21 * collapse ** 2;
-      } else if (drone) {
+      } else if (airborne) {
         const t = Math.min(age, 0.69);
         root.position.x = base.x + 0.84 * t * Math.sin(rest.y);
         root.position.z = base.z + 0.84 * t * Math.cos(rest.y);

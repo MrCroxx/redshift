@@ -129,7 +129,7 @@ impl Entity {
                     let crowded = snapshot.iter().any(|v| {
                         v.id != self.id
                             && mobile(v.kind)
-                            && v.kind != DRONE
+                            && !flying(v.kind)
                             && (dist(q, v.p) < radius(TRUCK) + radius(v.kind) + 0.05
                                 || (self.order == LINK
                                     && v.order == LINK
@@ -297,7 +297,7 @@ impl Game {
             }
             let half = size(k) as f32 + 0.5;
             if self.units.iter().any(|v| {
-                v.kind != DRONE
+                !flying(v.kind)
                     && (at.0 - v.p.0).abs().max((at.1 - v.p.1).abs())
                         < if mobile(v.kind) {
                             half + radius(v.kind)

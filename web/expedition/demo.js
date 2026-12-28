@@ -1,6 +1,6 @@
 import { lineStudy } from './line-study.js';
 import { HZ } from '../../engine.js';
-import { fighter, mobile } from '../../roster.js';
+import { fighter, mobile, industry } from '../../roster.js';
 import { advanceMotion, ease, recoil, sampleMotion } from '../kinematics.js';
 import { poseActor } from '../pose.js';
 
@@ -41,7 +41,13 @@ export function specimen(a, u, remove, models) {
       ...u,
       build: stage ? (1 - completion) * duration : 0,
       duration,
-      project: k === 'lab' && work ? 'weapons' : null,
+      project: work
+        ? k === 'lab'
+          ? 'weapons'
+          : k === industry[u.faction].site
+            ? 'mastery'
+            : null
+        : null,
       queue: work && k === 'factory' ? ['guard', 'tank'] : work && k === 'hq' ? ['truck'] : [],
       ...(work && { progress: (time % 4.5) / 4.5 }),
       ...(work &&
@@ -89,7 +95,7 @@ export function specimen(a, u, remove, models) {
         p.distance = p.stride = time * 1.46;
         p.yawSpeed = 0.17 * Math.sin(time * 1.2);
       }
-      if (k === 'guard' && u.faction === 'array') {
+      if ((k === 'guard' || k === 'kite') && u.faction === 'array') {
         // Walk, settle, open for a bearing, then fold for departure.
         const fold = ease((phase - 2.74) / 0.43);
         p.aperture = ease((phase - 1.1) / 0.6) * (1 - fold);
