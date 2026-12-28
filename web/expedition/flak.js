@@ -181,6 +181,16 @@ export function flak(c, high) {
   const mount = group(turret, 'recoil', [0, 0.195, 0], [-0.13, 0, 0]);
   for (const s of sides) {
     const x = s * 0.274;
+    // Armour follows the elevation joint, leaving both rotary clusters
+    // exposed. The ridges return into the breech behind each magazine.
+    c.keel(mount, armour, [
+      [s * 0.426, 0.022, 0.183, 0.056, 0.065],
+      [s * 0.441, 0.123, -0.031, 0.079, 0.127],
+      [s * 0.376, 0.198, -0.211, 0.071, 0.111],
+      [s * 0.237, 0.214, -0.467, 0.051, 0.052],
+    ]);
+    beam(mount, paint, [s * 0.449, 0.173, -0.06], [s * 0.321, 0.253, -0.306], 0.041, 0.023);
+    beam(mount, edge, [s * 0.312, 0.249, -0.302], [s * 0.251, 0.235, -0.463], 0.028);
     axle(turret, black, s, 0.086, 0.195, 0, 0.271, 0.116);
     axle(mount, iron, s, 0.342, 0, 0, 0.108, 0.168, 0.121);
     axle(mount, bronze, s, 0.448, 0, 0, 0.026, 0.092, 0.072);

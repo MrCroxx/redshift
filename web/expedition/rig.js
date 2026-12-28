@@ -290,6 +290,11 @@ export function animate(a, p, height) {
     b.payload.visible = p.fill > 0.015;
     b.payload.scale.y = Math.max(0.001, p.fill);
   }
+  if (b.basket1)
+    for (const s of [-1, 1]) {
+      const tray = b['basket' + s];
+      tray.rotation.z = tray.userData.rest.r.z - s * (0.397 * p.fill + 0.116 * p.work);
+    }
   if (b.cutters) {
     const rest = b.cutters.userData.rest;
     b.cutters.rotation.x = p.work * (0.178 + 0.111 * Math.sin(beat * 6));
@@ -301,14 +306,20 @@ export function animate(a, p, height) {
       time * (k === 'flak' ? 2.17 : k === 'hq' ? 0.191 : 0.493) +
       scan * 0.672;
   if (b.crest && k === 'hq' && u.faction === 'array')
-    b.crest.rotation.x = 0.762 + 0.209 * Math.sin(0.52 * time);
+    b.crest.rotation.x = 0.115 + 0.127 * Math.sin(0.52 * time) - 0.096 * scan;
+  if (b.pupil) b.pupil.rotation.z = -time * 0.14 + 0.38 * scan;
+  if (b.shieldFin1)
+    for (const s of [-1, 1]) {
+      const fin = b['shieldFin' + s];
+      fin.rotation.z = -s * (0.064 + 0.285 * p.charge - 0.104 * kick);
+    }
   if (b.hoist) b.hoist.rotation.y = time * 0.429;
   if (b.cradle) {
     const work = u.queue?.length ? 1 : 0.18;
     b.cradle.position.y = b.cradle.userData.rest.p.y + (b.hoist ? 0.143 : 0.064) * Math.sin(beat) * work;
     if (!b.hoist) b.cradle.rotation.y = time * 0.44;
   }
-  if (k === 'well') b.crest.rotation.x = 0.338 + 0.121 * Math.cos(beat * 0.43);
+  if (k === 'well') b.crest.rotation.x = 0.098 + 0.082 * Math.cos(beat * 0.43);
   for (const [i, egg] of eggs.entries()) {
     egg.position.z = egg.userData.rest.p.z + 0.068 * Math.sin(beat + i);
     egg.scale.setScalar(u.queue?.length > i ? 0.92 + 0.092 * Math.sin(beat + i) : 0.72);

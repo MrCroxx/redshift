@@ -1,3 +1,5 @@
+import { displayUnit } from './specimen.js';
+export { displayUnit };
 import * as T from 'three';
 import { names, factions, mobile } from '../../roster.js';
 import { acoustics, channel } from '../../acoustics.js';
@@ -201,31 +203,6 @@ export function madeBy(k) {
 export function sourceLabel(faction, k) {
   return catalogText[faction][madeBy(k)][0] + (k === 'warden' ? '改装' : !mobile(k) ? '施工' : '生产');
 }
-export function displayUnit(team, faction, k, hp = 100) {
-  return {
-    team,
-    faction,
-    kind: k,
-    x: 0,
-    y: 0,
-    aim: Math.PI / 2,
-    face: Math.PI / 2,
-    order: 'idle',
-    id: 1,
-    hp,
-    max: hp,
-    cargo: 0,
-    fill: k === 'truck' ? 0.69 : 0,
-    work: 0,
-    silent: false,
-    still: 10,
-    pulse: 0,
-    station: k === 'fan',
-    deploy: 0,
-    queue: [],
-  };
-}
-
 export function guide(game, renderer, onOpen, onClose, subject) {
   const panel = document.getElementById('guide');
   const el = (id) => document.getElementById(id);

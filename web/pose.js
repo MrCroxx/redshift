@@ -108,6 +108,12 @@ export function poseActor(a, ratio, height, p = sampleMotion(a.motion, ratio)) {
         aimSocket(gun, aimPoint(p.lock, height), centred, p.weight);
       }
     }
+    // A loaded saddle travels along the two pitched beams. Wait in the
+    // rear notch while the line is empty, including during installation.
+    if (a.carriage) {
+      const travel = u.queue?.length && !u.build ? 0.5 - 0.5 * Math.cos(time * 1.69) : 0;
+      a.carriage.position.set(0, 2.381 - travel * 0.434, -0.648 + 1.267 * travel);
+    }
     const power = a.high ? machinery(rig, time) : 1;
     a.power = power;
     if (a.high && k === 'hq' && a.spill) a.spill.intensity = 0.38 + 1.52 * power;

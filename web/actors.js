@@ -1,11 +1,33 @@
 import * as T from 'three';
+import castAO from '../art/models/expedition.ao';
 import { fieldScale } from './footprint.js';
+import { foundry } from './expedition/foundry.js';
 import { defenceCupola } from './expedition/human.js';
 import { special, buildBody, joints } from './expedition/rig.js';
 import { emitter } from './pulse.js';
 import { mechanism } from './motion.js';
 import { detailed, infantry } from './pbr.js';
 import { model } from './models.js';
+
+// Read the per-vertex visibility for each production mesh once, before
+// instancing. Team paint, emissive pixels and the vertex order survive.
+const end = castAO.indexOf(10);
+const exposure = JSON.parse(new TextDecoder().decode(castAO.subarray(0, end)));
+function shade(body, u, high) {
+  const [start, n] = exposure[(u.faction ?? 'human') + '/' + u.kind + '/' + Number(high)];
+  let i = 0;
+  body.traverse((m) => {
+    if (!m.isMesh) return;
+    const { color, finish } = m.geometry.attributes;
+    for (let j = 0; j < color.count; j++, i++) {
+      if (finish.getZ(j) > 0) continue;
+      const v = ((castAO[end + 1 + start + (i >> 1)] >> ((i % 2) * 4)) & 15) / 15;
+      const shade = 0.135 + 0.865 * v ** 1.33;
+      color.setXYZ(j, color.getX(j) * shade, color.getY(j) * shade, color.getZ(j) * shade);
+    }
+  });
+  if (i !== n) throw Error('Refresh expedition.ao for ' + u.faction + '/' + u.kind);
+}
 
 // One immutable geometry template per faction, team, unit and detail
 // level. Articulated objects, skeletons and weapon effects stay per actor.
@@ -17,6 +39,21 @@ export function models(mat) {
     if (!cache.has(key)) {
       const custom = special(u);
       const template = custom ? buildBody(u, high) : high ? detailed(k, u.team) : model(k, u.team, mat);
+      if (custom) shade(template, u, high);
+      else {
+        const extra = foundry(u, high);
+        shade(extra, u, high);
+        if (k === 'guard' && high) {
+          for (const [name, bone] of [
+            ['visor', 'helmet'],
+            ['collar', 'spine'],
+          ]) {
+            const plate = extra.getObjectByName(name);
+            template.getObjectByName(bone).add(plate);
+            plate.position.set(0, 0, 0);
+          }
+        } else template.add(extra);
+      }
       if (!custom && k === 'hq') template.add(defenceCupola(u.team, high));
       cache.set(key, template);
     }
@@ -60,6 +97,7 @@ export function models(mat) {
       source,
       body,
       exhibit,
+      carriage: !custom && k === 'factory' ? body.getObjectByName('saddle') : null,
       scale,
       defence:
         !custom && k === 'hq'

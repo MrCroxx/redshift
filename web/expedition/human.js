@@ -1,6 +1,6 @@
 import { flak } from './flak.js';
-// Field equipment built around a short four-bogie chassis. The acoustic
-// pods use open, shallow cups so their purpose reads from the camera above.
+// The listening vehicle carries a low, folded pair of acoustic horns.
+// Its stationary counterpart can elevate a longer, vertical baseline.
 import {
   craft,
   PI,
@@ -23,7 +23,7 @@ const inset = [0x1d191d, 0.27, 0.77],
 
 export function human(kind, team, high) {
   const c = craft(team, high);
-  const { body, paint, light, group, box, ball, rod, beam, disc, ring, tube, sheet } = c;
+  const { body, paint, light, group, box, ball, rod, beam, disc, ring, tube, sheet, keel } = c;
   function block(g, m, p, size, rot = null) {
     box(g, m, p, size, rot, 0.019);
   }
@@ -59,25 +59,71 @@ export function human(kind, team, high) {
         [0.24, 0, 0],
       );
   }
-  function pod(g, p, r, a, incline) {
-    const mount = group(g, 'cup' + g.children.length, p, [incline, a, 0, 'YXZ']);
-    const form = (u, v) => point(r * v, tau * u, r * (0.486 * v * v));
-    sheet(mount, tile, high ? 26 : 12, 8, (u, v) => [...form(u, v), 0.51 + 0.47 * v], [1.2, 0.677]);
-    sheet(mount, black, high ? 26 : 12, 8, (u, v) => add(form(u, v), [0, -r * 0.1, 0]), [1.3, 1], true);
-    for (const [m, d, w] of [
-      [iron, 0.95, 0.092],
-      [trim, 1, 0.039],
-      [inset, 0.622, 0.032],
-    ])
-      ring(mount, m, [0, 0.478 * r * d * d, 0], r * d, w * r);
-    for (let j = 0; j < 6; j++) {
-      const a = (j * tau) / 6;
-      rod(mount, black, point(0.83 * r, a, r * 0.29), [0, 0.241 * r, 0], r * 0.034, r * 0.014);
-      if (high)
-        rod(mount, edge, point(0.995 * r, a, r * 0.36), point(0.47 * r, a, 0.04 * r), 0.005, 0.005);
+  function horn(g, s, moving) {
+    const r = moving ? 0.161 : 0.187,
+      h = moving ? 0.254 : 0.392;
+    const cup = group(
+      g,
+      'horn' + s,
+      [s * (moving ? 0.209 : 0.227), moving ? 0.268 : 0.493, moving ? 0.023 : -0.064],
+      [moving ? 0.012 : -0.289, 0.307 * s, -s * (moving ? 1.107 : 0.202), 'YXZ'],
+    );
+    // The inside and outside share the same throat and an oblique,
+    // flared rim. A ceramic tongue sits deep behind the grille.
+    function shape(u, v, b = 1) {
+      const a = tau * u,
+        k = (0.234 + 0.766 * v ** 1.58) * b;
+      return [r * Math.cos(a) * k, h * Math.sin(a) * k, -0.191 + v * (0.364 + 0.108 * Math.sin(a))];
     }
-    disc(mount, inset, [0, r * 0.166, 0], r * 0.27, r * 0.244, r * 0.151);
-    ball(mount, gold, [0, 0.301 * r, 0], r * 0.111);
+    const n = high ? 24 : 16;
+    sheet(cup, hull, n, 9, (u, v) => shape(u, v, 1.057), [0.66, 1.33]);
+    sheet(cup, inset, n, 9, (u, v) => [...shape(u, v), 0.32 + 0.51 * v], [0.56, 1], true);
+    for (const t of [1, 0.87, 0.48]) {
+      const pts = Array.from({ length: n + 1 }, (_, i) => shape(i / n, t, t === 1 ? 1.017 : 1));
+      tube(cup, t === 1 ? trim : iron, pts, t === 1 ? 0.014 : 0.008, t === 1 ? 0.012 : 0.008, 5, n);
+    }
+    for (const q of sides) {
+      const p = shape(0.5 + 0.25 * q, 1);
+      const mid = shape(0.5 + 0.25 * q, 0.51);
+      keel(cup, q === 1 ? iron : paint, [
+        [0, 0, -0.27, 0.11, 0.081],
+        [...mid, 0.094, 0.057],
+        [...p, 0.041, 0.024],
+      ]);
+      if (high)
+        for (let i = -1; i <= 1; i++) {
+          const a = 0.25 + 0.25 * q + 0.047 * i;
+          tube(
+            cup,
+            i ? black : edge,
+            [shape(a, 0), shape(a, 0.41), shape(a, 0.79), shape(a, 1)],
+            0.009,
+            0.005,
+            4,
+            8,
+          );
+        }
+    }
+    rod(cup, black, [0, 0, -0.233], [0, 0, -0.044], 0.076, 0.062, 8);
+    box(cup, gold, [0, 0, -0.036], [0.017, h * 0.381, 0.019]);
+    for (let i = -2; i <= 2; i++) {
+      const y = i * h * 0.223;
+      const v = 0.097 + i * 0.017;
+      beam(cup, iron, [-r * 0.827, y, v], [r * 0.827, y, v], 0.012, 0.019);
+    }
+    beam(g, iron, [0, 0.073, 0], [s * 0.214, moving ? 0.297 : 0.48, -0.178], 0.154, 0.128, 0.013);
+    tube(
+      g,
+      black,
+      [
+        [0, 0.127, -0.059],
+        [s * 0.128, moving ? 0.179 : 0.319, -0.287],
+        [s * 0.222, moving ? 0.208 : 0.434, -0.249],
+        [s * 0.213, moving ? 0.253 : 0.496, -0.125],
+      ],
+      0.027,
+      0.031,
+    );
   }
   function chassis() {
     block(body, inset, [0, 0.186, 0], [0.773, 0.219, 1.034]);
@@ -162,40 +208,78 @@ export function human(kind, team, high) {
     else foundation();
     const base = moving ? 0.423 : 0.396;
     const mount = group(body, 'turntable', [0, base, 0]);
-    const height = moving ? 0.324 : 0.546,
-      n = moving ? 3 : 5;
-    band(mount, 0.037, 0.224);
-    disc(mount, hull, [0, height / 2, 0], 0.133, height, 0.097, 8);
-    for (let i = 0; i < n; i++) {
-      const a = (tau * i) / n,
-        p = point(0.316, a, height);
-      beam(mount, iron, [0, 0.147, 0], p, 0.054, 0.08);
-      pod(mount, p, moving ? 0.219 : 0.21, a, 1.041);
-      tube(
-        mount,
-        black,
-        [[0, 0.059, 0], point(0.183, a + 0.22, height * 0.31), point(0.263, a, height * 0.784), p],
-        0.018,
-        0.013,
-      );
+    const H = moving ? 0.387 : 1.017;
+    keel(mount, iron, [
+      [0, 0, 0, 0.374, 0.358],
+      [0, H * 0.474, -0.134, 0.282, 0.282],
+      [0, H * 0.884, -0.158, 0.109, 0.197],
+      [0, H, -0.069, 0.055, 0.074],
+    ]);
+    for (const s of sides) {
+      horn(mount, s, moving);
+      beam(mount, paint, [s * 0.11, 0.081, 0.071], [s * 0.021, H * 0.893, -0.056], 0.061, 0.052);
+      if (!moving) {
+        keel(mount, black, [
+          [s * 0.146, 0.081, -0.019, 0.063, 0.125],
+          [s * 0.116, 0.573, -0.229, 0.068, 0.145],
+          [s * 0.034, 0.946, -0.171, 0.041, 0.059],
+        ]);
+        rod(mount, trim, [s * 0.11, 0.615, -0.218], [s * 0.036, 0.927, -0.182], 0.011);
+      }
     }
-    pod(mount, [0, height + 0.071, 0], moving ? 0.21 : 0.307, -0.21, 0.311);
-    for (let i = 0; i < 4; i++)
-      disc(mount, i === 2 ? light : copper, [0, height * (0.2 + i * 0.185), 0], 0.124, 0.027, 0.124, 8);
+    band(mount, 0.041, 0.241);
+    box(mount, gold, [0, H * 0.694, -0.012], [0.024, 0.136, 0.037]);
   }
   function foundation() {
-    disc(body, black, [0, 0.116, 0], 0.571, 0.212, 0.494, 8);
-    band(body, 0.258, 0.425);
-    for (let i = 0; i < 4; i++) {
-      const a = (i * PI) / 2 + PI / 4,
-        g = group(body, 'strut' + i, point(0.359, a, 0), [0, a, 0]);
-      block(g, iron, [0, 0.174, 0], [0.252, 0.374, 0.278], [0.208, 0, 0]);
-      block(g, hull, [0, 0.065, 0.171], [0.236, 0.127, 0.233]);
-      beam(g, paint, [0, 0.053, 0.231], [0, 0.357, 0.099], 0.142, 0.074, 0.01);
-      box(g, gold, [0, 0.277, 0.192], [0.081, 0.027, 0.029]);
-      for (const s of sides)
-        beam(g, edge, [0.09 * s, 0.048, 0.22], [0.09 * s, 0.38, 0.084], 0.018, 0.026);
-    }
+    const gun = kind === 'turret',
+      tall = kind === 'jammer';
+    // A ventilated centre carries the bearing. Raking supports take
+    // lateral loads and brace the mast on the approach side.
+    disc(body, black, [0, 0.119, 0], 0.383, 0.224, 0.275, 8);
+    band(body, 0.255, 0.345);
+    for (const s of sides)
+      for (const d of sides) {
+        const g = group(body, 'strut' + s + '_' + d);
+        const foot = [s * (gun ? 0.412 : 0.327), 0.051, d * (gun ? 0.423 : 0.357)];
+        const bend = [s * (gun ? 0.322 : 0.28), 0.187, d * (gun ? 0.329 : 0.288)];
+        const top = [s * 0.154, gun ? 0.398 : tall ? 0.569 : 0.394, d * 0.145];
+        const across = [d, 0, -s];
+        keel(
+          g,
+          black,
+          [
+            [...foot, 0.251, 0.138],
+            [...bend, 0.254, 0.259],
+            [...top, 0.211, 0.171],
+          ],
+          across,
+        );
+        keel(
+          g,
+          iron,
+          [
+            [...foot, 0.233, 0.098],
+            [s * (gun ? 0.391 : 0.32), 0.264, d * (gun ? 0.358 : 0.309), 0.201, 0.144],
+            [s * 0.217, top[1], d * 0.187, 0.13, 0.087],
+          ],
+          across,
+        );
+        const e = add(foot, [s * 0.015, 0.137, d * 0.013]);
+        beam(g, paint, e, add(top, [s * 0.034, 0.012, d * 0.059]), 0.091, 0.054, 0.008);
+        box(g, hull, foot, [0.208, 0.102, 0.229], [0, -s * d * 0.197, 0], 0.014);
+        if (high) {
+          rod(
+            g,
+            copper,
+            add(bend, [s * 0.084, 0, -d * 0.039]),
+            add(top, [s * 0.112, 0, -d * 0.064]),
+            0.019,
+            0.011,
+          );
+          disc(g, trim, add(foot, [0.044 * s, 0.053, d * 0.073]), 0.02, 0.031);
+          box(g, gold, e, [0.041, 0.024, 0.046]);
+        }
+      }
   }
   // A low split-arm accelerator, on a four-point recoil cradle. The ring
   // and elevation trunnions stay stationary when the rails travel back.
@@ -204,6 +288,15 @@ export function human(kind, team, high) {
     const t = group(body, 'Turret', [0, 0.407, 0]);
     band(t, 0, 0.36);
     disc(t, iron, [0, 0.071, 0], 0.334, 0.114, 0.247, 10);
+    for (const s of sides) {
+      keel(t, iron, [
+        [s * 0.201, 0.044, 0.226, 0.135, 0.087],
+        [s * 0.282, 0.226, 0.121, 0.143, 0.176],
+        [s * 0.268, 0.399, -0.128, 0.092, 0.13],
+        [s * 0.186, 0.461, -0.26, 0.034, 0.059],
+      ]);
+      beam(t, edge, [s * 0.341, 0.261, 0.094], [s * 0.303, 0.447, -0.172], 0.026);
+    }
     const g = group(t, 'recoil', [0, 0.273, 0.014]);
     block(g, black, [0, 0, -0.094], [0.381, 0.272, 0.528]);
     block(g, hull, [0, 0.129, -0.157], [0.347, 0.115, 0.428], [-0.168, 0, 0]);
@@ -266,7 +359,21 @@ export function human(kind, team, high) {
     for (let j = 0; j < 4; j++) {
       const a = (tau * j) / 4;
       const g = group(tower, 'vane' + j, point(0.2, a, 0.062), [0, a, 0]);
-      block(g, iron, [0, 0.325, 0], [0.266, 0.685, 0.152], [-0.176, 0, 0]);
+      keel(g, iron, [
+        [0, 0, 0.032, 0.241, 0.167],
+        [0, 0.48, 0, 0.29, 0.157],
+        [0, 0.767, -0.078, 0.222, 0.138],
+        [0, 1.196, -0.021, 0.028, 0.057],
+      ]);
+      for (const s of sides) {
+        keel(g, black, [
+          [s * 0.112, 0.067, 0.161, 0.065, 0.058],
+          [s * 0.141, 0.522, 0.12, 0.038, 0.043],
+          [s * 0.095, 0.772, 0.008, 0.049, 0.04],
+          [s * 0.014, 1.179, -0.008, 0.024, 0.023],
+        ]);
+        beam(g, paint, [s * 0.094, 0.778, 0.033], [s * 0.011, 1.179, 0.029], 0.034, 0.02);
+      }
       for (let i = 0; i < 10; i++)
         box(
           g,
@@ -310,7 +417,7 @@ export function defenceCupola(team, high) {
   const { body, group, disc, box, rod, light, paint, finish } = craft(team, high);
   // A raised trunnion clears the octagonal roof and its antennas even
   // when the short-range gun is depressed against a melee target.
-  disc(body, iron, [0, -0.245, 0], 0.435, 0.452, 0.328, 12);
+  disc(body, iron, [0, -0.245, 0], 0.435, high ? 0.452 : 0.748, 0.328, 12);
   disc(body, black, [0, -0.089, 0], 0.377, 0.129, 0.354, 12);
   const az = group(body, 'Azimuth');
   az.userData.lift = { slope: 0.525, stroke: 0.485 };
@@ -326,6 +433,6 @@ export function defenceCupola(team, high) {
   box(gun, light, [0, 0.121, 0.052], [0.081, 0.027, 0.12]);
   group(gun, 'Port', [0, 0, 0.741]);
   finish();
-  body.position.y = high ? 3.61 : 3.29;
+  body.position.y = high ? 3.61 : 3.475;
   return body;
 }

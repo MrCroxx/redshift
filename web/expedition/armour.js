@@ -24,7 +24,7 @@ const ceramic = [0x6d625b, 0.44, 0.62],
 // The broad roof and bevels read separately even at the director's distance.
 export function armour(kind, team, high) {
   const c = craft(team, high);
-  const { body, paint, light, box, beam, group, sheet, disc, ring, rod, ball, tube } = c;
+  const { body, paint, light, box, beam, keel, group, sheet, disc, ring, rod, ball, tube } = c;
   const plate = (g, m, p, sz, rot = null) => box(g, m, p, sz, rot, 0.013);
   function casing(g, m, base, rear, front) {
     const end = ([z, y, r, h]) =>
@@ -128,7 +128,32 @@ export function armour(kind, team, high) {
   function scout() {
     casing(body, black, [0, 0.21, 0], [-0.46, 0, 0.228, 0.133], [0.58, -0.02, 0.147, 0.083]);
     casing(body, coat, [0, 0.293, 0], [-0.48, 0, 0.256, 0.105], [0.557, -0.049, 0.19, 0.066]);
-    plate(body, paint, [0, 0.316, 0.442], [0.146, 0.026, 0.237], [0.12, 0, 0]);
+    // Split intake, with the wheel wells swept up into the tail.
+    keel(body, iron, [
+      [0, 0.305, 0.121, 0.455, 0.198],
+      [0, 0.313, 0.456, 0.364, 0.096],
+      [0, 0.197, 0.686, 0.162, 0.068],
+    ]);
+    for (const s of sides) {
+      const nose = [s * 0.101, 0.21, 0.663];
+      keel(body, coat, [
+        [s * 0.428, 0.374, -0.384, 0.061, 0.052],
+        [s * 0.356, 0.454, -0.195, 0.164, 0.099],
+        [s * 0.346, 0.376, 0.261, 0.184, 0.101],
+        [s * 0.238, 0.317, 0.482, 0.146, 0.104],
+        [...nose, 0.037, 0.041],
+      ]);
+      beam(body, paint, [s * 0.253, 0.373, 0.34], nose, 0.074, 0.028);
+      beam(body, edge, [s * 0.343, 0.414, 0.214], [s * 0.18, 0.284, 0.595], 0.021);
+      for (let i = 0; i < 4; i++)
+        box(
+          body,
+          i === 0 ? brass : black,
+          [s * (0.086 - i * 0.014), 0.365 - i * 0.03, 0.452 + i * 0.039],
+          [0.098 - i * 0.009, 0.036, 0.025],
+          [0.545, 0, 0],
+        );
+    }
     for (const s of sides) {
       for (const [j, z] of [-0.35, 0.005, 0.372].entries()) {
         const bogie = group(body, 'axle' + s + '_' + j, [0.343 * s, 0.157, z]);
@@ -165,7 +190,20 @@ export function armour(kind, team, high) {
           );
         rod(body, iron, [s * 0.222, 0.146, 0.408], [0.079 * s, 0.352, 0.468], 0.019, 0.015);
       }
-      beam(body, paint, [s * 0.382, 0.414, -0.43], [s * 0.38, 0.367, 0.35], 0.04, 0.022, 0.007);
+      keel(body, paint, [
+        [s * 0.341, 0.435, -0.432, 0.077, 0.055],
+        [s * 0.367, 0.496, -0.208, 0.091, 0.049],
+        [s * 0.371, 0.436, 0.167, 0.031, 0.024],
+      ]);
+      for (let i = 0; i < 3; i++) {
+        const z = i * 0.358 - 0.348;
+        keel(body, iron, [
+          [s * 0.408, 0.291, z - 0.159, 0.05, 0.03],
+          [s * 0.41, 0.398, z - 0.069, 0.093, 0.078],
+          [s * 0.425, 0.395, z + 0.043, 0.087, 0.067],
+          [s * 0.391, 0.267, z + 0.156, 0.062, 0.062],
+        ]);
+      }
       vent(body, s * 0.275, 0.399, -0.285, 0.121, 4);
       // The paired trailing vanes leave a V between the sensor and engine.
       beam(body, coat, [0.234 * s, 0.39, -0.33], [0.359 * s, 0.475, -0.547], 0.071, 0.139, 0.014);
@@ -289,12 +327,48 @@ export function armour(kind, team, high) {
       }
       // Split glacis and sacrificial ceramic wear teeth, pitched down.
       const prow = group(body, 'plough' + s, [0.284 * s, 0.291, 0.613], [0.32, -0.32 * s, 0, 'YXZ']);
-      plate(prow, black, [0, 0, 0], [0.564, 0.315, 0.114]);
-      for (let i = 0; i < 4; i++) {
-        const w = (i - 1.5) * 0.134;
-        plate(prow, i === 2 ? paint : ceramic, [w, 0, 0.059], [0.126, 0.312, 0.086]);
-        box(prow, iron, [w, -0.155, 0.078], [0.13, 0.071, 0.124]);
-        if (high) ball(prow, brass, [w, 0.084, 0.103], 0.013, null, 6);
+      keel(prow, black, [
+        [0, -0.173, 0.073, 0.531, 0.093],
+        [0, 0.087, 0, 0.571, 0.159],
+        [0, 0.157, 0.014, 0.533, 0.073],
+      ]);
+      for (let i = 0; i < 5; i++) {
+        const x = s * (i - 2) * 0.111;
+        const tip = [x - s * 0.007, -0.163 + 0.018 * i, 0.193 - i * 0.009];
+        keel(prow, i === 3 ? paint : coat, [
+          [x, 0.151, 0.046, 0.103, 0.092],
+          [x, 0.052, 0.117, 0.119, 0.083],
+          [x, -0.096, 0.127, 0.114, 0.061],
+          [...tip, 0.095, 0.021],
+        ]);
+        beam(prow, ceramic, [x, -0.082, 0.142], tip, 0.113, 0.027);
+        if (high) ball(prow, brass, [x, 0.095, 0.133], 0.014, null, 6);
+      }
+      for (let i = 0; i < 3; i++) {
+        const z = i * 0.404 - 0.616;
+        keel(body, i === 2 ? iron : coat, [
+          [s * 0.549, 0.357, z - 0.042, 0.324, 0.049],
+          [s * 0.546, 0.538, z + 0.156, 0.302, 0.127],
+          [s * 0.541, 0.47, z + 0.379, 0.324, 0.078],
+          [s * 0.527, 0.392, z + 0.481, 0.284, 0.047],
+        ]);
+        beam(
+          body,
+          i === 1 ? paint : ceramic,
+          [s * 0.64, 0.589, z + 0.112],
+          [s * 0.64, 0.474, z + 0.411],
+          0.066,
+          0.037,
+        );
+        if (high)
+          for (let j = 0; j < 3; j++)
+            box(
+              body,
+              black,
+              [s * 0.51, 0.593 - 0.016 * j, z + 0.188 + j * 0.045],
+              [0.14, 0.023, 0.031],
+              [0.49, 0, 0],
+            );
       }
       vent(body, s * 0.218, 0.577, -0.435, 0.181);
       beam(body, iron, [s * 0.161, 0.465, 0.528], [s * 0.149, 0.566, 0.183], 0.067, 0.058);
@@ -331,6 +405,16 @@ export function armour(kind, team, high) {
         [0.158, -0.017, 0.088, 0.079],
       );
       vent(tower, s * 0.278, 0.192, -0.238, 0.155, 6);
+      for (let i = 0; i < 3; i++) {
+        const x = s * (0.248 + 0.068 * i);
+        const tip = [x, 0.39 - 0.054 * i, -0.552 + 0.026 * i];
+        keel(tower, i === 1 ? iron : coat, [
+          [x, 0.092, 0.092, 0.067, 0.071],
+          [x, 0.224 - i * 0.031, -0.139, 0.087, 0.148],
+          [...tip, 0.064, 0.078],
+        ]);
+        beam(tower, i === 0 ? paint : brass, [x, 0.284 - i * 0.036, -0.134], tip, 0.031, 0.031);
+      }
       tube(
         tower,
         copper,
@@ -377,52 +461,47 @@ export function armour(kind, team, high) {
     group(ram, 'muzzle', [0, 0, 0.607]);
   }
   function battery() {
-    disc(body, black, [0, 0.105, 0], 0.704, 0.224, 0.663, 8);
-    disc(body, ceramic, [0, 0.312, 0], 0.636, 0.223, 0.434, 8);
+    disc(body, black, [0, 0.092, 0], 0.448, 0.184, 0.359, 8);
+    disc(body, iron, [0, 0.287, 0], 0.434, 0.274, 0.41, 8);
     hub(body, 0.47, 0.435);
     for (let i = 0; i < 4; i++) {
       const g = group(body, 'abutment' + i, [0, 0, 0], [0, PI * 0.5 * i + PI * 0.25, 0]);
-      casing(g, coat, [0, 0, 0], [0.25, 0.31, 0.184, 0.187], [0.745, 0.174, 0.106, 0.133]);
-      beam(g, edge, [0, 0.49, 0.308], [0, 0.206, 0.713], 0.107, 0.066, 0.012);
-      plate(g, paint, [0, 0.156, 0.676], [0.277, 0.231, 0.14]);
-      rod(g, black, [0, 0.11, 0.698], [0, 0.443, 0.698], 0.059, 0.054);
-      disc(g, brass, [0, 0.437, 0.698], 0.066, 0.041);
-      if (high)
-        for (const s of sides)
-          rod(g, copper, [s * 0.103, 0.389, 0.394], [s * 0.097, 0.252, 0.648], 0.016);
-    }
-    for (let i = 0; i < 8; i++) {
-      const a = (i * PI) / 4;
-      const w = i % 2 ? 0.175 : 0.207;
-      const s = point(0.659, a, 0.115),
-        e = point(0.469, a, 0.408);
-      if (i % 2 === 0) {
-        beam(body, iron, s, e, w, 0.079, 0.011);
-        for (let j = 0; j < 4; j++) {
-          const p = lerp(s, e, 0.19 + j * 0.157);
-          box(
-            body,
-            j === 1 ? brass : black,
-            add(p, point(0.037, a, 0.049)),
-            [0.158, 0.026, 0.034],
-            [0, a, 0],
-          );
-        }
-      }
-      if (high) {
-        const pts = [
-          point(0.643, a - 0.23, 0.129),
-          point(0.697, a, 0.097),
-          point(0.643, a + 0.23, 0.129),
-        ];
-        tube(body, iron, pts, 0.031);
-        if (i % 2 === 0)
-          tube(
-            body,
-            copper,
-            pts.map((p) => add(p, [0, 0.057, 0])),
-            0.009,
-          );
+      keel(g, iron, [
+        [0, 0.095, 0.103, 0.435, 0.166],
+        [0, 0.276, 0.274, 0.359, 0.297],
+        [0, 0.265, 0.474, 0.277, 0.238],
+        [0, 0.079, 0.83, 0.291, 0.172],
+      ]);
+      keel(g, coat, [
+        [0, 0.411, 0.224, 0.301, 0.15],
+        [0, 0.483, 0.349, 0.272, 0.127],
+        [0, 0.329, 0.539, 0.184, 0.091],
+        [0, 0.147, 0.81, 0.113, 0.047],
+      ]);
+      beam(g, paint, [0, 0.529, 0.303], [0, 0.361, 0.551], 0.103, 0.056);
+      plate(g, black, [0, 0.079, 0.776], [0.364, 0.147, 0.224]);
+      for (const s of sides) {
+        const a = [s * 0.124, 0.44, 0.259],
+          q = [s * 0.136, 0.131, 0.771];
+        rod(g, iron, a, lerp(a, q, 0.528), 0.068, 0.051, 8);
+        rod(g, brass, lerp(a, q, 0.497), q, 0.032, 0.031);
+        disc(g, ceramic, q, 0.048, 0.094, 0.036, 8);
+        tube(
+          g,
+          black,
+          [[s * 0.118, 0.347, 0.027], [s * 0.247, 0.237, 0.359], [s * 0.198, 0.093, 0.591], q],
+          0.031,
+          0.019,
+        );
+        if (high)
+          for (let j = 0; j < 4; j++)
+            box(
+              g,
+              j === 2 ? paint : iron,
+              [s * 0.102, 0.277 - 0.027 * j, 0.609 + 0.043 * j],
+              [0.094, 0.051, 0.032],
+              [0.413, 0, 0],
+            );
       }
     }
     const turret = group(body, 'Turret', [0, 0.594, 0]);

@@ -6,9 +6,9 @@ export function shieldShell(c, t) {
   const { group, high, paint, light, ball, sheet, ring, tube } = c;
   const dark = [0x18212b, 0.42, 0.35],
     pearl = [0xe9d8bc, 0.24, 0.36, 0, 0.45],
-    lining = [0x33645f, 0.62, 0.31],
-    opal = [0x71f4d4, 0.26, 0.28, 1.3],
-    seam = [0xebae67, 0.56, 0.37, 0.14];
+    lining = [0x5a362e, 0.31, 0.39],
+    opal = [0xf3b575, 0.26, 0.28, 0.66],
+    seam = [0xb17a4c, 0.44, 0.48, 0.06];
   ball(t, muscle, [0, -0.023, -0.078], [0.501, 0.243, 0.517]);
   ball(t, dark, [0, 0.109, 0.057], [0.416, 0.249, 0.512]);
   // A tapered calcite hinge joins the heavy shields to the soft foot.

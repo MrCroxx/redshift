@@ -69,10 +69,10 @@ function coating() {
     metalness: 1,
     roughness: 1,
     bumpMap: tile,
-    bumpScale: 0.0014,
+    bumpScale: 0.0028,
   });
   m.name = 'Expedition surfaces';
-  m.customProgramCacheKey = () => 'expedition/strata/2';
+  m.customProgramCacheKey = () => 'expedition/strata/3';
   m.onBeforeCompile = (s) => {
     s.uniforms.strata = { value: tile };
     s.vertexShader =
@@ -90,15 +90,23 @@ function coating() {
         float grain=texture2D(strata,q*vec2(.12,1.95)).r;
         float ceramicChip=texture2D(strata,q*3.17).b;
         float clay=max(0.,skinParams.w);
-        float vein=(1.-pat.g)*clay;
+        vec3 closeup=texture2D(strata,q*.263+.541).rgb;
+        float vein=clay*max(1.-pat.g,(1.-closeup.g)*.88);
         float bevel=max(0.,-skinParams.w);
         float abrasion=bevel*smoothstep(.35,.62,pat.b*.57+grain*.43);
         float dust=.24*(pat.b-.45)+.42*(grain-.59)+.28*(ceramicChip-.43);
         float fleck=smoothstep(.71,.88,ceramicChip)*smoothstep(.49,.73,pat.b);
-        diffuseColor.rgb*=mix(vec3(.96+dust),vec3(.33,.205,.13),vein);
-        diffuseColor.rgb+=vec3(.22,.16,.09)*fleck*(1.-clay);
+        float oxide=smoothstep(.24,.69,closeup.b*.62+pat.r*.38);
+        float worn=smoothstep(.35,.78,grain*.37+pat.b*.63);
+        vec3 finishTint=mix(vec3(.91,.975,1.04),vec3(1.11,.966,.834),oxide);
+        vec3 raw=diffuseColor.rgb;
+        diffuseColor.rgb*=mix((.79+dust*1.26+(.37*oxide))*finishTint,vec3(.215,.124,.081),vein);
+        diffuseColor.rgb*=1.-clay*.19*(1.-worn);
+        diffuseColor.rgb*=mix(vec3(.73,.69,.68),vec3(1.),smoothstep(.12,.55,pat.b*.67+closeup.r*.33));
+        diffuseColor.rgb+=vec3(.088,.058,.032)*fleck*(1.-clay);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.235,.193,.153),.64*abrasion);
-        diffuseColor.rgb*=1.-.26*bevel*(1.-abrasion); `,
+        diffuseColor.rgb*=1.-.26*bevel*(1.-abrasion);
+        if(skinParams.z>0.) diffuseColor.rgb=raw; `,
         )
         .replace(
           '#include <metalnessmap_fragment>',
@@ -116,26 +124,32 @@ function coating() {
   return (shared = m);
 }
 // Albedo, metallic, roughness, radiance, ceramic crazing.
-export const black = [0x21202a, 0.62, 0.55],
-  iron = [0x44434c, 0.69, 0.52],
-  edge = [0x938e8a, 0.78, 0.38],
+export const black = [0x19191d, 0.62, 0.55],
+  iron = [0x3f4144, 0.69, 0.52],
+  edge = [0x847f77, 0.78, 0.38],
   voids = [0x0e0d13, 0.15, 0.8],
-  copper = [0xb27745, 0.78, 0.45],
+  copper = [0x875533, 0.78, 0.45],
   bone = [0xc9bca9, 0.06, 0.64, 0, 1],
   ash = [0xab937c, 0.1, 0.76, 0, 1],
   ivory = [0xd4c2af, 0.11, 0.53, 0, 0.81],
-  lip = [0x795745, 0.23, 0.6],
-  flesh = [0x451f26, 0.09, 0.38],
-  muscle = [0x301922, 0.05, 0.43],
-  scar = [0x753531, 0.11, 0.43],
+  lip = [0x563d32, 0.23, 0.6],
+  flesh = [0x361c22, 0.09, 0.38],
+  muscle = [0x291622, 0.05, 0.43],
+  scar = [0x562a27, 0.11, 0.43],
   garnet = [0xed2a16, 0.26, 0.23, 2.8],
   gold = [0xffab43, 0.12, 0.32, 2.3],
   frost = [0x94fff0, 0.14, 0.23, 1.85];
 const up = V(0, 1, 0);
+export function claywork(team, high) {
+  const c = craft(team, high);
+  c.paint = [[0x733727, 0x345455, 0x58444f][team], 0.13, 0.725, 0, 1];
+  c.light = [0xf2a153, 0.12, 0.46, 0.68];
+  return c;
+}
 export function craft(team, high = true) {
   const body = new T.Group();
-  const paint = [[0x92311e, 0x195c80, 0x653d91][team], 0.54, 0.55];
-  const light = [[0xff682d, 0x46caff, 0xc792ff][team], 0.17, 0.32, 1.96];
+  const paint = [[0x812619, 0x23516a, 0x554064][team], 0.54, 0.55];
+  const light = [[0xff793d, 0x76bbc5, 0xb999ce][team], 0.17, 0.32, 1.08];
   const batches = new Map();
   function group(parent, name, p = [0, 0, 0], rotation) {
     const g = new T.Group();
@@ -212,6 +226,66 @@ export function craft(team, high = true) {
       parent.add(m);
     }
     return body;
+  }
+  // Faceted, tapered solids follow a centreline. The last two columns
+  // give full width along the specified rib and full depth normal to
+  // the path. Closed ends and small chamfers catch a raking light.
+  function keel(g, m, stations, across = [1, 0, 0]) {
+    const p = [],
+      idx = [],
+      n = [],
+      tones = [];
+    const outline = [
+      [-0.73, 1],
+      [0.73, 1],
+      [1, 0.59],
+      [1, -0.59],
+      [0.73, -1],
+      [-0.73, -1],
+      [-1, -0.59],
+      [-1, 0.59],
+    ];
+    const path = stations.map(([x, y, z, w, d], i) => {
+      const t = V(...stations[Math.min(i + 1, stations.length - 1)])
+        .sub(V(...stations[Math.max(0, i - 1)]))
+        .normalize();
+      const normal = t
+        .clone()
+        .cross(V(...across))
+        .normalize();
+      const base = normal.clone().cross(t);
+      return outline.map(([u, v]) =>
+        V(x, y, z)
+          .addScaledVector(base, (u * w) / 2)
+          .addScaledVector(normal, (v * d) / 2),
+      );
+    });
+    function face(a, b, c, d, brightness = 1) {
+      const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+      const i = p.length / 3;
+      for (const v of [a, b, c, d]) {
+        p.push(...v.toArray());
+        n.push(...normal.toArray());
+        tones.push(brightness, brightness, brightness);
+      }
+      idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    }
+    for (let i = 1; i < path.length; i++)
+      for (let j = 0; j < 8; j++) {
+        const k = (j + 1) % 8;
+        face(path[i - 1][j], path[i][j], path[i][k], path[i - 1][k], j % 2 ? 1.34 : 1);
+      }
+    for (const ring of [path[0], path.at(-1).slice().reverse()])
+      for (let j = 1; j < 7; j += 2) face(ring[0], ring[j], ring[j + 1], ring[j + 2], 0.82);
+    const geo = new T.BufferGeometry();
+    for (const [key, b] of [
+      ['position', p],
+      ['normal', n],
+      ['color', tones],
+    ])
+      geo.setAttribute(key, new T.Float32BufferAttribute(b, 3));
+    geo.setIndex(idx);
+    mesh(g, geo, m);
   }
   function box(g, m, p, size, rot, r = 0) {
     mesh(
@@ -315,6 +389,7 @@ export function craft(team, high = true) {
     box,
     ball,
     mesh,
+    keel,
     rod,
     beam,
     disc,

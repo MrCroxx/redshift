@@ -22,6 +22,8 @@ function section(u, name, box) {
   const { faction, kind } = u;
   if (faction === 'human') {
     if (kind === 'factory') {
+      if (name.startsWith('bow')) return name;
+      if (name.startsWith('gantry') || name === 'saddle') return 'bridge';
       if (name === 'port' || name === 'starboard') return 'tool' + side;
       if (name.startsWith('gallery') || (Math.abs(x) > 0.9 && y > 0.21)) {
         return (min.y > 0.73 ? 'cover' : 'sill') + side;
@@ -31,6 +33,8 @@ function section(u, name, box) {
       return 'press';
     }
     if (kind === 'hq') {
+      if (name.startsWith('arch')) return 'gate';
+      if (name.startsWith('stay') || name.startsWith('abutment')) return 'skirt';
       if (name.startsWith('strut') || Math.abs(x) > 1.82 || z < -1.79) {
         return 'jack' + (z < -1.7 ? '0' : side);
       }
@@ -63,7 +67,7 @@ function section(u, name, box) {
     return 'truss';
   }
   if (name.startsWith('buttress')) return 'shoe';
-  if (name.startsWith('mast') || name.startsWith('anvil')) return name;
+  if (name.startsWith('anvil')) return name;
   if (name === 'body' || !name) return max.y < (large(u) ? 0.38 : 0.24) ? 'pad' : 'column';
   if (name === 'crest' || name === 'dial' || name.startsWith('blade')) return 'fan';
   return 'optic';
@@ -156,7 +160,15 @@ function industry(g, p, u) {
   const plant = u.kind === 'factory',
     hub = u.kind === 'hq';
   if (k === 'pad') return;
-  if (k === 'bulkhead') {
+  if (k.startsWith('bow') || k === 'bridge') {
+    const rail = k === 'bridge',
+      side = k.includes('-1') ? -1 : 1;
+    const q = p - (rail ? 0.16 : 0.04 * Number(k.at(-1)));
+    const rise = lift(q, 0.417, 0.754);
+    g.scale.y = 0.028 + 0.972 * rise;
+    g.position.y = rail ? 0.033 * (1 - rise) : 0;
+    if (!rail) g.position.x = side * 0.171 * (1 - rise);
+  } else if (k === 'bulkhead') {
     // The closed back wall travels flat on the roller bed.
     const folded = 1 - lift(p, 0.275, 0.488);
     g.rotation.x = 1.43 * folded;
@@ -216,10 +228,11 @@ function colony(g, p, u) {
     // The centre chamber takes root first. Each later valve opens on
     // its own buried lip, with no change to the footprint of the bed.
     const valve = k.startsWith('hatch');
-    const delay = (hatchery ? [0.14, 0, 0.24][i] : i * 0.029) + (valve ? 0.17 : 0);
+    const slot = valve ? 2 * i : i;
+    const delay = (hatchery ? [0.108, 0, 0.184][slot] : i * 0.029) + (valve ? 0.17 : 0);
     const a = lift(p, 0.14 + delay, 0.56 + delay);
     const b = lift(p, 0.24 + delay, Math.min(0.94, 0.66 + delay));
-    const x = hatchery ? (i - 1) * 1.042 : 0;
+    const x = hatchery ? (slot - 1) * 0.687 : 0;
     g.scale.set(0.66 + 0.34 * a, 0.075 + 0.925 * b, 0.73 + 0.27 * a);
     g.rotation.x = hatchery ? (valve ? -0.14 : 0.12) * (1 - b) * a : 0;
     pivot(g, x, 0.02, 0, -0.42 * x * (1 - a));
@@ -240,21 +253,18 @@ function colony(g, p, u) {
 function lattice(g, p, u) {
   const k = g.name;
   if (k === 'pad') return;
-  if (k.startsWith('pier') || k.startsWith('anvil') || k.startsWith('mast')) {
-    const pier = k.startsWith('pier'),
-      mast = k.startsWith('mast');
+  if (k.startsWith('pier') || k.startsWith('anvil')) {
+    const pier = k.startsWith('pier');
     const i = Number(k.at(-1)),
-      start = 0.208 + (mast ? 0 : i * 0.072);
-    const angle = mast
-      ? ((k.endsWith('-1') ? -1 : 1) * Math.PI) / 2
-      : (2 * Math.PI * i) / 3 + (pier ? Math.PI : 0);
+      start = 0.208 + i * 0.072;
+    const angle = (2 * Math.PI * i) / 3 + (pier ? Math.PI : 0);
     const folded = 1 - lift(p, start, start + 0.34);
     const x = Math.sin(angle),
       z = Math.cos(angle);
-    g.quaternion.setFromAxisAngle(axis.set(-z, 0, x), (pier ? 1.33 : mast ? 1.28 : 0.34) * folded);
-    const r = mast ? 0.816 : pier ? 1.431 : 0.45;
-    if (!pier && !mast) g.scale.y = 1 - 0.79 * folded;
-    pivot(g, r * x, pier ? 0.18 : 0, r * z, 0, (pier ? 0.085 : mast ? 0.19 : 0) * folded);
+    g.quaternion.setFromAxisAngle(axis.set(-z, 0, x), (pier ? 1.33 : 0.34) * folded);
+    const r = pier ? 1.431 : 0.45;
+    if (!pier) g.scale.y = 1 - 0.79 * folded;
+    pivot(g, r * x, pier ? 0.18 : 0, r * z, 0, (pier ? 0.085 : 0) * folded);
   } else if (k === 'truss' || k === 'grip') {
     const folded = 1 - lift(p, 0.34, 0.72);
     g.position.y = -0.93 * folded;

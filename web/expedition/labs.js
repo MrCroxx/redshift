@@ -6,6 +6,7 @@ import {
   bone,
   copper,
   craft,
+  claywork,
   edge,
   flesh,
   frost,
@@ -25,7 +26,7 @@ import {
 } from './craft.js';
 
 export function laboratory(u, high) {
-  const c = craft(u.team, high);
+  const c = u.faction === 'shell' ? claywork(u.team, high) : craft(u.team, high);
   if (u.faction === 'human') furnace(c);
   else if (u.faction === 'shell') incubator(c);
   else interferometer(c);
@@ -34,7 +35,7 @@ export function laboratory(u, high) {
 
 // A shielded induction crucible, surrounded by two opposed straining
 // frames. Faceted buttresses double as housings for the hydraulic rams.
-function furnace({ body, high, group, paint, light, box, ball, disc, rod, beam, ring, tube }) {
+function furnace({ body, high, group, paint, light, box, ball, disc, rod, beam, ring, tube, keel }) {
   const heat = [0xff6516, 0.19, 0.27, 2.1];
   const scale = [0x79553d, 0.79, 0.51];
   const bronze = [0xb89976, 0.78, 0.38];
@@ -64,10 +65,57 @@ function furnace({ body, high, group, paint, light, box, ball, disc, rod, beam, 
   // A specimen inside the winding is lifted along the furnace axis.
   const stage = group(body, 'sample', [0, 0.57, 0]);
   disc(stage, black, [0, -0.13, 0], 0.231, 0.28, 0.19, 12);
-  disc(stage, heat, [0, 0.052, 0], 0.176, 0.44, 0.168, 14);
-  for (let i = 0; i < 7; i++)
-    disc(stage, i === 6 ? bronze : black, [0, 0.245 - i * 0.059, 0], 0.203, 0.026, 0.203, 14);
-  disc(stage, gold, [0, 0.262, 0], 0.164, 0.011, 0.164, 14);
+  disc(stage, black, [0, 0.044, 0], 0.195, 0.337, 0.175, 12);
+  for (let i = 0; i < 6; i++) {
+    ring(stage, i === 5 ? bronze : iron, [0, 0.249 - i * 0.062, 0], 0.197, 0.025);
+    ring(stage, i % 2 ? copper : heat, [0, 0.218 - i * 0.062, 0], 0.193, 0.008);
+  }
+  disc(stage, voids, [0, 0.229, 0], 0.196, 0.013, 0.196, 16);
+  ring(stage, heat, [0, 0.247, 0], 0.126, 0.014);
+  ring(stage, scale, [0, 0.264, 0], 0.165, 0.021);
+  for (const s of sides) {
+    for (const d of sides) {
+      const foot = [0.494 * s, 0.1, d * 0.472],
+        cap = [0.028 * s, 1.528, d * 0.13];
+      const A = [s * 0.552, 1.101, d * 0.24],
+        B = [s * 0.326, 1.378, d * 0.186];
+      keel(
+        body,
+        iron,
+        [
+          [...foot, 0.183, 0.199],
+          [...A, 0.146, 0.151],
+          [...B, 0.119, 0.127],
+          [...cap, 0.092, 0.059],
+        ],
+        [0, 0, 1],
+      );
+      beam(body, paint, [s * 0.571, 1.119, 0.307 * d], [s * 0.323, 1.399, d * 0.247], 0.073, 0.043);
+      beam(body, bronze, [s * 0.323, 1.399, d * 0.246], [s * 0.022, 1.551, 0.174 * d], 0.021, 0.029);
+      if (high)
+        for (let i = 0; i < 4; i++) {
+          const x = s * (0.096 + 0.064 * i);
+          beam(
+            body,
+            scale,
+            [x, 1.508 - 0.034 * i, d * 0.162],
+            [x, 1.487 - 0.038 * i, -d * 0.082],
+            0.023,
+            0.014,
+          );
+        }
+    }
+    keel(
+      body,
+      black,
+      [
+        [s * 0.359, 1.182, -0.195, 0.094, 0.075],
+        [s * 0.151, 1.48, -0.325, 0.088, 0.099],
+        [s * 0.036, 1.653, -0.236, 0.048, 0.037],
+      ],
+      [0, 0, 1],
+    );
+  }
   for (const s of sides) {
     const a = s * 0.405;
     beam(body, iron, [a, 0.21, -0.05], [s * 0.47, 1.08, 0.01], 0.205, 0.41, 0.029);
@@ -274,7 +322,10 @@ function interferometer({ body, high, group, light, paint, disc, ball, ring, bea
   const sample = group(body, 'sample', [0, 0.77, 0]);
   for (const s of sides) rod(sample, basalt, [0, 0, 0], [0, 0.265 * s, 0], 0.137, 0.002, 5);
   ring(sample, garnet, [0, 0, 0], 0.132, 0.015);
-  ball(body, light, [0, 0.249, 0], 0.069);
+  disc(body, black, [0, 0.047, 0], 0.134, 0.094, 0.095, 6);
+  rod(body, iron, [0, 0.063, 0], [0, 0.242, 0], 0.053, 0.021, 5);
+  disc(body, garnet, [0, 0.23, 0], 0.043, 0.029, 0.026, 6);
+  for (const s of sides) rod(body, black, [0.271 * s, 0.017, 0.069], [0, 0.194, 0], 0.015, 0.005, 6);
 }
 
 export function studyPose(parts, u, t) {

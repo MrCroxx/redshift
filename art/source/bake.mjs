@@ -7,7 +7,7 @@ import { workshop } from './workshop.js';
 import { Document, NodeIO } from '@gltf-transform/core';
 import validator from 'gltf-validator';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { Vector3 } from 'three';
+import { ambientLight } from './occlusion.js';
 import { finishes } from './tooling.js';
 import { geometry } from './mesh.js';
 import { lander } from './lander.js';
@@ -25,65 +25,7 @@ function occlusion(parts) {
   const pos = join('position'),
     normal = join('normal'),
     count = pos.length / 3;
-  const res = 640,
-    samples = 64;
-  const X = new Float32Array(count),
-    Y = X.slice(),
-    Z = X.slice(),
-    light = X.slice(),
-    total = X.slice();
-  let radius = 0;
-  for (let i = 0; i < pos.length; i += 3)
-    radius = Math.max(radius, Math.hypot(pos[i], pos[i + 1], pos[i + 2]));
-  const scale = (res / 2 - 3) / radius,
-    depth = new Float32Array(res * res);
-  for (let j = 0; j < samples; j++) {
-    const dir = new Vector3().setFromSphericalCoords(
-      1,
-      Math.acos(1 - ((j + 0.5) * 2) / samples),
-      j * 2.39996323,
-    );
-    const right = new Vector3(dir.z, 0, -dir.x).normalize(),
-      up = new Vector3().crossVectors(dir, right);
-    depth.fill(-Infinity);
-    const v = new Vector3();
-    for (let i = 0; i < count; i++) {
-      v.fromArray(pos, 3 * i).multiplyScalar(scale);
-      X[i] = v.dot(right) + res / 2;
-      Y[i] = v.dot(up) + res / 2;
-      Z[i] = v.dot(dir);
-    }
-    for (let i = 0; i < count; i += 3) {
-      const x = X[i],
-        y = Y[i],
-        z = Z[i],
-        ax = X[i + 1] - x,
-        ay = Y[i + 1] - y,
-        bx = X[i + 2] - x,
-        by = Y[i + 2] - y;
-      const area = ax * by - ay * bx;
-      if (Math.abs(area) < 1e-7) continue;
-      const left = Math.ceil(Math.min(x, X[i + 1], X[i + 2])),
-        right = Math.max(x, X[i + 1], X[i + 2]);
-      const bottom = Math.ceil(Math.min(y, Y[i + 1], Y[i + 2])),
-        top = Math.max(y, Y[i + 1], Y[i + 2]);
-      for (let b = bottom; b <= top; b++)
-        for (let a = left; a <= right; a++) {
-          const u = ((a - x) * by - (b - y) * bx) / area,
-            w = ((b - y) * ax - (a - x) * ay) / area;
-          if (u < 0 || w < 0 || u + w > 1) continue;
-          const k = b * res + a;
-          depth[k] = Math.max(depth[k], z + u * (Z[i + 1] - z) + w * (Z[i + 2] - z));
-        }
-    }
-    for (let i = 0; i < count; i++) {
-      const weight = v.fromArray(normal, i * 3).dot(dir);
-      if (weight <= 0) continue;
-      total[i] += weight;
-      const k = Math.round(Y[i]) * res + Math.round(X[i]);
-      if (depth[k] < Z[i] + 0.94 / weight) light[i] += weight;
-    }
-  }
+  const { light, total, scale } = ambientLight(pos, normal);
   const values = new Uint8Array(count);
   let offset = 0;
   for (const p of parts)
