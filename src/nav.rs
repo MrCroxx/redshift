@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
-pub const W: usize = 60;
-pub const H: usize = 38;
+pub const W: usize = 96;
+pub const H: usize = 70;
 pub const N: usize = W * H;
 pub type P = (f32, f32);
 pub fn dist(a: P, b: P) -> f32 {
@@ -18,9 +18,9 @@ pub const fn flip(p: P) -> P {
 }
 pub const HOME: P = (7., 21.);
 const DUEL_HOMES: [P; 2] = [HOME, flip(HOME)];
-// Independent ore faces in three irregular belts. Their bedrock remains
+// Independent ore faces in staggered belts. Their bedrock remains
 // impassable after exhaustion. Keep the other half of the map rotationally fair.
-const BELTS: [P; 16] = [
+const BELTS: [P; 24] = [
     (3., 14.),
     (7., 14.),
     (11., 14.),
@@ -37,6 +37,16 @@ const BELTS: [P; 16] = [
     (19., 1.),
     (22., 2.),
     (25., 1.),
+    // Crossroads on the two approaches. The nearest deposits remain
+    // unchanged. Earlier expansions no longer empty the entire flank.
+    (33., 9.),
+    (37., 8.),
+    (36., 12.),
+    (10., 51.),
+    (12., 55.),
+    (8., 56.),
+    (39., 38.),
+    (42., 41.),
 ];
 pub const SEAMS: [P; BELTS.len() * 2] = {
     let mut a = [(0., 0.); BELTS.len() * 2];
@@ -48,48 +58,68 @@ pub const SEAMS: [P; BELTS.len() * 2] = {
     }
     a
 };
-// The three HQs form an almost equilateral triangle (28, 27.78, 27.78).
-// Each rear apron is the same local layout, rotated with its approach.
-const CALDERA_HOMES: [P; 3] = [(16., 32.), (44., 32.), (30., 8.)];
-pub const CALDERA_SEAMS: [P; 36] = [
-    (9., 29.),
-    (9., 32.),
-    (9., 35.),
-    (51., 35.),
-    (51., 32.),
-    (51., 29.),
-    (33., 1.),
-    (30., 1.),
-    (27., 1.),
-    // Second workings on the sheltered outer slopes.
-    (5., 30.),
-    (5., 34.),
-    (12., 24.),
-    (55., 34.),
-    (55., 30.),
+// The three starting aprons form a 64 / 62.8 / 62.8 tile triangle.
+// Each has six ordinary ore faces behind the defensive line, a sheltered
+// second cut, and a longer approach to the shared central deposits.
+const CALDERA_HOMES: [P; 3] = [(16., 62.), (80., 62.), (48., 8.)];
+pub const CALDERA_SEAMS: [P; 54] = [
+    (9., 59.),
+    (9., 62.),
+    (9., 65.),
+    (87., 65.),
+    (87., 62.),
+    (87., 59.),
+    (51., 1.),
+    (48., 1.),
+    (45., 1.),
+    (5., 60.),
+    (5., 64.),
+    (12., 54.),
+    (91., 64.),
+    (91., 60.),
+    (84., 54.),
+    (40., 4.),
+    (56., 4.),
+    (42., 2.),
+    // Outer ledges and the three inner supply routes.
+    (7., 41.),
+    (11., 43.),
+    (14., 40.),
+    (89., 41.),
+    (85., 43.),
+    (82., 40.),
+    (33., 15.),
+    (36., 13.),
+    (34., 10.),
+    (33., 49.),
+    (35., 46.),
+    (31., 45.),
+    (63., 49.),
+    (61., 46.),
+    (65., 45.),
+    (46., 27.),
+    (50., 27.),
     (48., 24.),
-    (22., 4.),
-    (38., 4.),
-    (24., 2.),
-    // Exposed expansion sites between the armies.
-    (14., 13.),
-    (18., 12.),
-    (46., 13.),
-    (42., 12.),
-    (28., 35.),
-    (32., 35.),
-    (6., 17.),
-    (9., 19.),
-    (54., 17.),
-    (51., 19.),
-    (27., 27.),
-    (33., 27.),
-    (12., 16.),
-    (16., 16.),
-    (48., 16.),
-    (44., 16.),
-    (26., 32.),
-    (34., 32.),
+    // Six rich belts. The first three are an economical first expansion,
+    // the others require holding a pass shared with another player.
+    (28., 66.),
+    (32., 63.),
+    (33., 67.),
+    (68., 66.),
+    (64., 63.),
+    (63., 67.),
+    (61., 11.),
+    (63., 7.),
+    (65., 10.),
+    (24., 30.),
+    (27., 33.),
+    (29., 29.),
+    (72., 30.),
+    (69., 33.),
+    (67., 29.),
+    (46., 58.),
+    (50., 58.),
+    (48., 61.),
 ];
 pub struct Map {
     pub homes: &'static [P],
@@ -164,9 +194,46 @@ impl Map {
             // Keep both shoulders of a two-wide stationary screen passable,
             // including the half-cell lattice points used by armour.
             let pass = x >= 21. && !(10.0..=27.0).contains(&y);
-            let h = if edge || (rock && !pass) {
+            // Beyond the home ridge, the two maps open into distinct
+            // connected corridors. Keep hard cover away from the ore mouths.
+            let outer = oval(4., 45., 5., 3.2)
+                || oval(19., 59., 4.5, 7.4)
+                || oval(2., 67., 7., 6.)
+                || oval(42., 3., 4.3, 4.);
+            let (outcrop, crest) = if rift {
+                (
+                    oval(37., 23.8, 3.6, 3.4)
+                        || oval(34., 40., 2.2, 4.9)
+                        || oval(26., 47., 5.8, 2.4)
+                        || oval(37., 55., 6.3, 3.)
+                        || oval(46., 26., 2.1, 4.2)
+                        || oval(12., 42., 2.8, 3.3),
+                    oval(35., 30., 6.2, 2.7)
+                        || oval(24., 42., 4.6, 2.5)
+                        || oval(44., 15., 3., 6.3)
+                        || oval(12., 48., 3.6, 2.7)
+                        || oval(41., 47., 5.3, 2.2)
+                        || oval(28., 59., 2.7, 3.4),
+                )
+            } else {
+                (
+                    oval(37., 17., 4.3, 2.5)
+                        || oval(44., 21., 3.3, 3.7)
+                        || oval(33.5, 36.4, 3.7, 2.5)
+                        || oval(21., 43., 3.2, 4.)
+                        || oval(40., 53., 3.3, 5.)
+                        || oval(28., 60., 2.6, 3.8),
+                    oval(37., 24., 5.1, 3.1)
+                        || oval(34., 44., 3.1, 4.6)
+                        || oval(26., 37., 3., 4.)
+                        || oval(14., 46., 4.1, 3.5)
+                        || oval(33., 54., 3., 3.5)
+                        || oval(46., 57., 3.8, 2.4),
+                )
+            };
+            let h = if edge || outer || outcrop || (rock && !pass) {
                 1
-            } else if ridge {
+            } else if ridge || crest {
                 2
             } else {
                 0
@@ -191,24 +258,35 @@ impl Map {
         // has a shoulder with long sight lines and a route around its back.
         for i in 0..N {
             let (x, y) = pos(i);
-            let dx = (x - 30.).abs();
+            let dx = (x - 48.).abs();
             let oval = |a: f32, b: f32, w: f32, h: f32| {
                 ((dx - a) / w).powi(2) + ((y - b) / h).powi(2) < 1.
             };
-            let rock = oval(29., 1., 9., 8.)
-                || oval(22., 11., 3.7, 3.3)
-                || oval(11., 2., 1.4, 3.)
-                || oval(27., 23., 5.3, 2.8)
-                || oval(11.7, 19.6, 2.4, 2.4)
-                || oval(7.2, 21., 1.7, 2.1)
-                || oval(0., 30., 2.5, 1.95)
-                || oval(8., 37., 2.1, 1.4);
-            let ridge = oval(16., 16., 3.1, 1.9)
-                || oval(5.6, 17.7, 3.3, 1.6)
-                || oval(9.2, 25., 2.7, 2.2)
-                || oval(4.7, 30.2, 2.6, 2.1)
-                || oval(0., 23.3, 2.5, 2.)
-                || oval(22., 20., 2.6, 2.3);
+            // Three inner spurs break sight at the junctions. The long
+            // routes behind them give a small raiding party room to pass.
+            let rock = oval(45., 1., 15., 11.)
+                || oval(28., 8., 4.6, 7.)
+                || oval(36., 21., 5.2, 3.8)
+                || oval(44., 32., 5.3, 4.)
+                || oval(29., 35., 2.7, 3.6)
+                || oval(40., 50., 5.1, 2.4)
+                || oval(25., 47., 4., 3.4)
+                || oval(11., 55., 3., 2.3)
+                || oval(13., 22., 3.7, 3.2)
+                || oval(9., 36., 3.7, 2.4)
+                || oval(0., 50., 3.1, 2.4)
+                || oval(0., 69., 6.1, 3.2);
+            let ridge = oval(24., 19., 4., 2.8)
+                || oval(7., 18., 3.8, 2.7)
+                || oval(12., 29., 3., 2.2)
+                || oval(0., 33., 4.5, 2.9)
+                || oval(28., 41., 4., 2.6)
+                || oval(15., 39., 3.6, 2.7)
+                || oval(9., 47., 3.1, 3.1)
+                || oval(0., 42., 3.4, 2.6)
+                || oval(21., 54., 4.5, 2.3)
+                || oval(6., 62., 2.8, 3.1)
+                || oval(38., 27., 2., 3.);
             m.ground[i] = if rock {
                 1
             } else if ridge {
@@ -223,9 +301,9 @@ impl Map {
     }
     pub fn rich(&self, i: usize) -> bool {
         if self.homes.len() == 3 {
-            (18..24).contains(&i) || i >= 30
+            i >= 36
         } else {
-            i % BELTS.len() >= 10
+            matches!(i % BELTS.len(), 10..=15 | 22..=23)
         }
     }
     pub fn local(&self, team: usize, (x, y): P) -> P {
@@ -478,5 +556,53 @@ impl Map {
         }
         out.reverse();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn opening_routes_and_distant_ore_are_real_and_reachable() {
+        for map in [
+            Map::battlefield(false),
+            Map::battlefield(true),
+            Map::caldera(),
+        ] {
+            for (i, &p) in map.homes.iter().enumerate() {
+                for &q in map.homes.iter().skip(i + 1) {
+                    let d = dist(p, q);
+                    assert!(d >= if map.homes.len() == 3 { 62. } else { 84. });
+                    for r in [0.35, 0.6] {
+                        let mut path = map.route(p, q, r);
+                        // The movement loop pops waypoints from the end.
+                        path.reverse();
+                        assert_eq!(path.last(), Some(&q));
+                        let steps: f32 = path
+                            .iter()
+                            .scan(p, |a, &b| {
+                                let l = dist(*a, b);
+                                *a = b;
+                                Some(l)
+                            })
+                            .sum();
+                        assert!(steps < d * 1.3);
+                    }
+                }
+                let nearest = map
+                    .seams
+                    .iter()
+                    .enumerate()
+                    .filter(|(k, _)| map.rich(*k))
+                    .map(|(_, &ore)| dist(p, ore))
+                    .min_by(f32::total_cmp)
+                    .unwrap();
+                assert!((10.0..=17.0).contains(&nearest));
+            }
+            for (i, &p) in map.seams.iter().enumerate() {
+                assert!(!map.seams[i + 1..].contains(&p));
+                assert_eq!(map.ground[cell(p)], 3);
+            }
+        }
     }
 }

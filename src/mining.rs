@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) const CAPACITY: i32 = 240;
 pub(super) const PAYLOAD: i32 = 20;
+pub(super) const RICH_PAYLOAD: i32 = PAYLOAD * 3 / 2;
 pub(super) const CUT: u32 = 30;
 pub(super) const DISCHARGE: u32 = 6;
 const TURN: f32 = 0.32; // radians per tick, independent wheel motors
@@ -60,7 +61,7 @@ impl Ore {
         } else if !loaded && u.work >= CUT {
             let seam = (u.target - 1) as usize;
             u.cargo = (if self.capacity[seam] > CAPACITY {
-                PAYLOAD * 3 / 2
+                RICH_PAYLOAD
             } else {
                 PAYLOAD
             })
@@ -365,6 +366,35 @@ impl Entity {
 mod tests {
     use super::*;
 
+    #[test]
+    fn rich_concentrate_must_be_mined_then_delivered_once() {
+        let mut g = Game::configured([HUMAN; 2], true, false);
+        let id = g.units[1].id;
+        let p = g.map.seams[10];
+        for i in [2, 3, 5, 6, 7] {
+            g.units[i].command(IDLE, HOME, 0);
+        }
+        assert_eq!(g.order(0, id, HARVEST, p, 1), 0);
+        let mut loaded = false;
+        for _ in 0..450 {
+            g.step();
+            let u = &g.units[1];
+            if u.concentrate {
+                assert_eq!(u.cargo, RICH_PAYLOAD);
+                assert_eq!(g.fine[0], g.fine[1]);
+                loaded = true;
+            } else if loaded {
+                assert_eq!(u.cargo, 0);
+                break;
+            }
+        }
+        assert!(loaded);
+        assert_eq!(g.fine[0], g.fine[1] + 1);
+        for _ in 0..6 {
+            g.step();
+        }
+        assert_eq!(g.fine[0], g.fine[1] + 1);
+    }
     #[test]
     fn every_face_is_reachable_from_either_apron_on_all_battlefields() {
         for (name, g) in [

@@ -1,7 +1,7 @@
 // This is a hypothetical tile chosen by the spectator. Never snap the pin
 // to an unseen actor. For a side view only that team's observation is used.
 import { W, tileSight } from '../../engine.js';
-import { unitName } from './lexicon.js';
+import { unitName } from '../../lexicon.js';
 import { channel, reception, signature, acoustics } from '../../acoustics.js';
 import { radarRadius, scanRadius, baseline } from '../../sensors.js';
 
@@ -29,7 +29,10 @@ export function instrument(u, sample) {
   }
   if (u.kind === 'jammer') return { mode: 'noise', budget: acoustics.jamming };
   if (u.pulse) return { mode: 'radar', budget: scanRadius(u), pulse: true };
-  if (u.station || ['fan', 'beacon', 'prism'].includes(u.kind))
+  if (
+    !u.silent &&
+    (u.station || ['fan', 'beacon', 'prism', 'needle', 'lens', 'outrider'].includes(u.kind))
+  )
     return { mode: 'radar', budget: radarRadius(u) * signature[sample].ground };
   return null;
 }

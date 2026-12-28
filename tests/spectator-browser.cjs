@@ -112,8 +112,8 @@ async function test(dir) {
       await $('.job').count(),
       tape.stats().teams.reduce((n, t) => n + t.jobs.length, 0),
     );
-    assert.equal(await $('.job[data-unit="9"] .eta').textContent(), '10.9s');
-    assert.equal(await $('.job[data-unit="9"] .meter i').evaluate((el) => el.style.width), '9%');
+    assert.equal(await $('.job[data-unit="9"] .eta').textContent(), '11.8s');
+    assert.equal(await $('.job[data-unit="9"] .meter i').evaluate((el) => el.style.width), '2%');
     assert.match(
       await $('.job .portrait')
         .first()
@@ -134,12 +134,12 @@ async function test(dir) {
     assert(await $('#choice').isHidden());
     await key('Escape');
     assert(await $('#auto.on').isVisible());
-    // Click the same ore bed (40,4) from the fixed overview in both
+    // Click the same ore bed (83,14) from the fixed overview in both
     // perspectives. Only the real-time observer has its remaining amount.
     await click('#wide');
     for (const pov of [-1, 0]) {
       if (pov === 0) await key('z');
-      await page.mouse.click(845, 163);
+      await page.mouse.click(1029, 212);
       await draw();
       assert.match(await text('#choice'), /天然矿脉/);
       assert.equal(await text('#choice .numbers'), pov === -1 ? '240 / 240' : '? / 240');
@@ -186,7 +186,7 @@ async function test(dir) {
     await click('#auto');
     await key('2');
     assert.match(await text('#rail0'), /编制占用/);
-    await seek(670);
+    await seek(815);
     await click('#rail0 [data-cycle="guard"]');
     assert.equal((await text('#choice b')).trim(), '警戒兵');
     const first = await text('#choice .traits .row:first-child small');
@@ -212,7 +212,7 @@ async function test(dir) {
     await page.mouse.dblclick(640, 400);
     await page.waitForSelector('#follow.on');
     await click('#pause');
-    await page.waitForFunction(() => +document.querySelector('#progress').value > 675);
+    await page.waitForFunction(() => +document.querySelector('#progress').value > 820);
     await pause();
     assert.match(await text('#choice'), /直射车/);
     console.log(
@@ -253,7 +253,7 @@ async function test(dir) {
     await $('#event-tabs button').filter({ hasText: '采集' }).click();
     assert.equal(
       await $('#chronicle button').count(),
-      tape.history().events.filter((e) => e.type === 'delivery').length,
+      tape.history().events.filter((e) => e.type === 'delivery' || e.type === 'salvaged').length,
     );
     await key('Escape');
     await key('b');

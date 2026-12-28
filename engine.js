@@ -1,13 +1,14 @@
+import { describeRoster, forceReport } from './field-guide.js';
 import { signals, passive, sweep } from './sensors.js';
 import { acoustics, propagation } from './acoustics.js';
 import { config, kinds, readCatalog, factions, technology } from './roster.js';
 export { kinds };
 // Both spectators and the headless arena use this ABI. Only observe() crosses
 // the boundary to an agent. Positions are measured in tiles, time in ticks.
-export const W = 60,
-  H = 38,
+export const W = 96,
+  H = 70,
   HZ = 10,
-  LIMIT = 6000,
+  LIMIT = 12 * 60 * HZ,
   INTERVAL = 10;
 
 export const base = [7, 21];
@@ -61,6 +62,7 @@ const errors = [
   'already-researched',
   'lab-busy',
   'construction-busy',
+  'lab-required',
 ];
 // Evaluate one terrain cell using the same tile centre and f32 distance
 // as Game::see. Used for the spectator probe and shot attribution only.
@@ -85,8 +87,9 @@ export function tileSight(game, u, p) {
   return { seen, clear, reach, d, bonus: reach - base };
 }
 
-export function engine(bytes, options) {
+export function engine(bytes, options, { compactFog = false } = {}) {
   const w = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+  if (w.board_width() !== W || w.board_height() !== H) throw new Error('Mismatched simulation grid');
   const setup = config(options),
     sides = setup?.factions ?? ['human', 'human'];
   const teams = sides.map((_, t) => t);
@@ -100,8 +103,13 @@ export function engine(bytes, options) {
   init();
   const grid = (ptr) => new Uint8Array(w.memory.buffer, ptr, W * H).slice();
   const land = grid(w.ground());
-  const mining = { cut: w.cut_ticks(), unload: w.unload_ticks(), payload: w.payload() };
-  const catalog = readCatalog(w);
+  const mining = {
+    cut: w.cut_ticks(),
+    unload: w.unload_ticks(),
+    payload: w.payload(),
+    ...(setup && { richPayload: 30, precisionPerRichLoad: 1 }),
+  };
+  const catalog = describeRoster(readCatalog(w));
   const projectPtr = w.projects();
   const projectStats = new Float32Array(w.memory.buffer, projectPtr, technology.length * 3);
   const projects = Object.fromEntries(
@@ -110,6 +118,28 @@ export function engine(bytes, options) {
       return [name, { price, rare, time }];
     }),
   );
+  const guideRules = {
+    version: 2,
+    capacity: w.capacity(),
+    units: { time: 'tick', distance: 'tile', speed: 'tile/s' },
+    reference: {
+      groundArmour: 2,
+      airArmour: 0,
+      scope: 'ready direct fire only, mutually exclusive targets',
+    },
+    vision: { highGround: 2.5, uphill: -1.75 },
+    crossfire: { spacing: 3, angle: 30, uplink: 7, relay: 11 },
+    research: {
+      weapons: { directDamage: 1 },
+      armour: { mobileArmour: 1 },
+      mobility: { groundCombatSpeed: 1.08 },
+      specialty: {
+        human: { guardPen: 1, flakPen: 1 },
+        shell: { shield: 6, resin: 30 },
+        array: { fix: 3.6 },
+      },
+    },
+  };
   const costs = sides.map((f) =>
     Object.fromEntries(
       Object.entries(catalog[f])
@@ -121,14 +151,15 @@ export function engine(bytes, options) {
   const terrain = setup ? { ...propagation(land, W), clear } : null;
   // The output region belongs to the next WASM call. Copy it only when a
   // spectator keeps a compressed frame beyond this turn of the simulation.
-  const stride = 51,
+  const shotStride = 12,
+    stride = 52,
     flags = freeForAll ? 14 : 11,
     header = flags + 1 + teams.length * 2;
   function packet() {
     const ptr = w.view(),
       mem = w.memory.buffer;
     const head = new Float32Array(mem, ptr, 11);
-    return new Float32Array(mem, ptr, header + stride * head[6] + 9 * head[7] + 4 * head[10]);
+    return new Float32Array(mem, ptr, header + stride * head[6] + shotStride * head[7] + 4 * head[10]);
   }
   function state(a = packet()) {
     const [tick, result, m0, p0, m1, p1, n, s, k0, k1, count] = a;
@@ -189,6 +220,7 @@ export function engine(bytes, options) {
         blueprint,
         construction,
         growing,
+        concentrate,
       ] = a.subarray(i, i + stride);
       units.push({
         id,
@@ -211,6 +243,7 @@ export function engine(bytes, options) {
         order: ops[order],
         ...(kinds[k] === 'truck' && {
           kit: !!kit,
+          ...(setup && { concentrate: !!concentrate }),
           fill:
             cargo > 0
               ? Math.min(1, cargo / mining.payload) *
@@ -247,9 +280,21 @@ export function engine(bytes, options) {
         queue: [q1, q2, q3, q4, q5].filter(Boolean).map((v) => kinds[v]),
       });
     }
-    for (let j = 0; j < s; j++, i += 9) {
-      const [x, y, bx, by, k, team, source, target, salvo] = a.subarray(i, i + 9);
-      shots.push({ x, y, bx, by, k, team, source, target, salvo, faction: sides[team] });
+    for (let j = 0; j < s; j++, i += shotStride) {
+      const [x, y, bx, by, k, team, source, target, salvo, chain, cx, cy] = a.subarray(i, i + shotStride);
+      shots.push({
+        x,
+        y,
+        bx,
+        by,
+        k,
+        team,
+        source,
+        target,
+        salvo,
+        faction: sides[team],
+        ...(chain && { bounce: { target: chain, x: cx, y: cy } }),
+      });
     }
     for (let j = 0; j < count; j++, i += 4) {
       const [x, y, remaining, capacity] = a.subarray(i, i + 4);
@@ -362,8 +407,9 @@ export function engine(bytes, options) {
     // allocate a permanent identifier in a later decision snapshot.
     let preview = firstTrack + books[team].size;
     const enemies = sightings(team, units, fog).map(
-      ({ id, kind, faction, x, y, hp, max, down, siege, station, vacant, team: owner }) => ({
+      ({ id, kind, faction, x, y, hp, max, down, siege, station, vacant, build, team: owner }) => ({
         ...(freeForAll && { team: owner }),
+        ...(setup && build && { constructing: true }),
         id: setup ? (books[team].get(id) ?? preview++) : id,
         kind,
         faction,
@@ -381,7 +427,11 @@ export function engine(bytes, options) {
       team,
       faction: sides[team],
       ...(freeForAll && { active: [...frame.active] }),
-      ...(setup && { rescue: frame.rescue[team], tech: [...frame.tech[team]] }),
+      ...(setup && {
+        rescue: frame.rescue[team],
+        tech: [...frame.tech[team]],
+        strength: forceReport(catalog, team, frame.tech[team], own, enemies),
+      }),
       tick,
       deposits: frame.deposits.map(({ x, y, remaining, capacity }) => ({
         x,
@@ -394,11 +444,14 @@ export function engine(bytes, options) {
       own,
       enemies,
       contacts: intel[team].map((c) => ({ ...c })),
-      fog: Array.from(fog),
+      // grid() owns a copy, independent of later WASM steps. The browser
+      // can keep it in one byte per tile for the entire replay. JSONL
+      // clients keep the ordinary indexed array used by the wire protocol.
+      fog: compactFog ? fog : Array.from(fog),
       feedback,
       ...(tick === 0
         ? {
-            ...(setup && { setup, roster: catalog, projects }),
+            ...(setup && { setup, roster: catalog, projects, rules: guideRules }),
             map: {
               width: W,
               height: H,

@@ -14,7 +14,7 @@ import { playback } from '../web/playback.js';
 import { advanceMotion, sampleFormation } from '../web/kinematics.js';
 import { perspective } from '../web/intel.js';
 import { inspectTile } from '../web/expedition/probe.js';
-import { catalogText } from '../web/expedition/lexicon.js';
+import { catalogText } from '../lexicon.js';
 const bytes = Buffer.from(readFileSync('index.html', 'utf8').match(/id="core">([^<]+)/)[1], 'base64');
 const initial = (f, map = 'basin') => engine(bytes, { factions: [f, f], map });
 
@@ -83,14 +83,14 @@ test('validated setups, per-side costs, catalogue, order permissions and resets 
   }
 });
 
-test('all 18 openers are rotationally symmetric and both maps expose 32 workable ore faces', () => {
+test('all 18 openers are rotationally symmetric and both maps expose 48 workable ore faces', () => {
   for (const map of ['basin', 'rift'])
     for (const left of factions)
       for (const right of factions) {
         const g = engine(bytes, { factions: [left, right], map });
         const f = g.state();
         assert.deepEqual(g.land, g.land.slice().reverse());
-        assert.equal(f.deposits.length, 32);
+        assert.equal(f.deposits.length, 48);
         const a = f.units.filter((u) => u.team === 0),
           b = f.units.filter((u) => u.team === 1);
         for (const side of [a, b])
@@ -194,9 +194,12 @@ test('a paid spotter on the ridge enables an indirect shot through rock, then lo
   }
   move(gun, 19, 18);
   move(eye, 16, 17);
-  move(truck, 15, 10);
+  // Approach from the far side of the rock, clear of the gun's own sight.
+  move(truck, 27, 7);
   advance(g, 70);
   assert.equal(g.apply(0, { op: 'deploy', id: gun.id }), 'ok');
+  advance(g, 370);
+  move(truck, 15, 10);
   const highlights = terrainReplay(g);
   let seen;
   for (let i = 0; i < 170; i++) {

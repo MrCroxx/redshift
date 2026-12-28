@@ -13,9 +13,9 @@ test('the public map has mirrored finite rocks and no mine building or construct
   assert.deepEqual(view.mining, { cut: 30, unload: 6, payload: 20 });
   assert(!('mine' in view.costs));
   assert(!('null' in view.costs));
-  assert.equal(view.deposits.length, 32);
+  assert.equal(view.deposits.length, 48);
   assert.equal(view.map.terrain.filter((t) => t === 3).length, view.deposits.length);
-  assert.equal(view.deposits.filter((d) => d.capacity === 480).length, 12);
+  assert.equal(view.deposits.filter((d) => d.capacity === 480).length, 16);
   assert(!view.map.terrain.includes(4));
   for (const { x, y, capacity } of view.deposits) {
     assert([240, 480].includes(capacity));
@@ -90,7 +90,7 @@ test('ore moves from deposits to cargo to HQ exactly once including automatic re
   assert(mineral(frame, reassigned.gx, reassigned.gy).remaining < 240);
 });
 
-test('each side can reach all thirty-two deposits, turn around and deliver with a parked teammate', () => {
+test('each side can reach all forty-eight deposits, turn around and deliver with a parked teammate', () => {
   const game = engine(bytes);
   for (const team of [0, 1]) {
     for (const { x, y, capacity } of game.state().deposits) {
@@ -98,7 +98,15 @@ test('each side can reach all thirty-two deposits, turn around and deliver with 
       const [hauler, ...parked] = game.observe(team, game.state()).own.filter((u) => u.kind === 'truck');
       const { id } = hauler;
       for (const truck of parked) assert.equal(game.apply(team, { op: 'stop', id: truck.id }), 'ok');
-      assert.equal(game.apply(team, { op: 'mine', id, x, y }), 'ok');
+      // The back corner of the enemy mineral line is protected by the HQ.
+      // Approach its flank before cutting, just as a scouting agent can.
+      const flank = (team ? x === 3 && y === 14 : x === W - 4 && y === H - 15)
+        ? team
+          ? { x: 13, y: 11 }
+          : { x: W - 14, y: H - 12 }
+        : null;
+      const drill = { op: 'mine', id, x, y };
+      assert.equal(game.apply(team, flank ? { op: 'move', id, ...flank } : drill), 'ok');
       let full = false,
         paid = false,
         last = hauler;
@@ -106,6 +114,9 @@ test('each side can reach all thirty-two deposits, turn around and deliver with 
         game.step();
         const frame = game.state();
         const u = frame.units.find((v) => v.id === id);
+        assert(u, 'lost hauler approaching ' + [team, x, y]);
+        if (flank && u.order === 'move' && Math.hypot(u.x - flank.x, u.y - flank.y) < 0.6)
+          assert.equal(game.apply(team, drill), 'ok');
         const dx = u.x - last.x,
           dy = u.y - last.y;
         assert(dx * Math.cos(u.face) + dy * Math.sin(u.face) >= -1e-5);

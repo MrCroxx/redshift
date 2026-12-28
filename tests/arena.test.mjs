@@ -35,8 +35,11 @@ test('observations mask enemy positions, orders and economy', () => {
     assert.equal(g.apply(team, { id: guard.id, op: 'focus', target: enemy.id }), 'invalid');
   }
   const drone = army.find((u) => u.kind === 'drone');
-  assert.equal(g.apply(0, { id: drone.id, op: 'move', x: 46, y: 13 }), 'ok');
-  advance(g, 100);
+  assert.equal(
+    g.apply(0, { id: drone.id, op: 'move', x: g.homes[1][0] - 6, y: g.homes[1][1] - 3 }),
+    'ok',
+  );
+  advance(g, 160);
   const seen = g.observe(0, g.state()).enemies;
   assert(seen.length > 0);
   assert(seen.every((u) => !('queue' in u || 'order' in u || 'gx' in u)));
@@ -81,7 +84,8 @@ function checkFootprints({ units, tick }, land) {
     for (const v of units) {
       if (radius[v.kind]) continue;
       assert(
-        Math.max(Math.abs(u.x - v.x), Math.abs(u.y - v.y)) >= r + (v.kind === 'turret' ? 0.5 : 1.5) - 0.0001,
+        Math.max(Math.abs(u.x - v.x), Math.abs(u.y - v.y)) >=
+          r + (v.kind === 'turret' ? 0.5 : 1.5) - 0.0001,
         'building ' + v.id + ' under ' + u.id + ' at ' + tick,
       );
     }
@@ -162,7 +166,8 @@ test('external two-process match replays identically at every simulation tick', 
           const u = at(frame, mark);
           assert(!u.down);
           assert(
-            Math.hypot(mark.gx - u.x, mark.gy - u.y) < Math.hypot(mark.gx - mark.x, mark.gy - mark.y) - 0.65,
+            Math.hypot(mark.gx - u.x, mark.gy - u.y) <
+              Math.hypot(mark.gx - mark.x, mark.gy - mark.y) - 0.65,
           );
         }
       }
@@ -182,7 +187,8 @@ test('external two-process match replays identically at every simulation tick', 
         assert.equal(u.x, replay.damage.x);
         assert.equal(u.y, replay.damage.y);
       }
-      if (frame.tick === replay.damage.end) assert.ok(!frame.units.some((u) => u.id === replay.damage.id));
+      if (frame.tick === replay.damage.end)
+        assert.ok(!frame.units.some((u) => u.id === replay.damage.id));
       if (frame.tick === replay.combat.tick) {
         assert(frame.shots.filter((s) => s.k === 6 || s.k === 8).length >= 2);
         assert(

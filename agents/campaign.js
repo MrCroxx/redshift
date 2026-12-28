@@ -1,5 +1,8 @@
-import { mobile, specialty, upgraded } from '../roster.js';
-import { bearing, combat, dist, field, large, radius, range, step } from './field.js';
+import { mobile, specialty, doctrine } from '../roster.js';
+import { createAssessment } from './assessment.js';
+import { expedition } from './expedition.js';
+import { manoeuvre, recruit, reconnaissanceOrders } from './manoeuvre.js';
+import { bearing, combat, dist, large, radius, step } from './field.js';
 import { tactics } from './tactics.js';
 import { crews } from './crews.js';
 import {
@@ -12,30 +15,26 @@ import {
   safeApproach,
 } from './foundations.js';
 
-// A campaign begins at turn one in the caldera, or once a duel leaves
-// its opening. This file only sees the ordinary controller protocol.
-export function campaign(start, style, micro, remember) {
+// One policy per faction and per match. Only the JSONL observation and
+// remembered public sightings feed these decisions, including in duels.
+export function campaign(start, style, micro, remember, onDecision) {
   const { team, faction, map, roster, projects, limit } = start;
-  const full = map.bases.length === 3,
-    heavy = style === 'foundry';
   const human = faction === 'human',
     shell = faction === 'shell',
     array = faction === 'array';
   const native = specialty[faction],
+    d = doctrine[faction],
     rules = roster[faction];
   const bases = map.bases.map(point),
     origin = bases[team];
-  const mid = full ? { x: 30, y: 23.3 } : { x: 29.5, y: 18.5 };
-  const factory = full
-    ? point(
-        [
-          [20, 30],
-          [40, 30],
-          [30, 13],
-        ][team],
-      )
-    : step(origin, bearing(origin, mid), 5);
+  const mid = {
+    x: bases.reduce((v, p) => v + p.x, 0) / bases.length,
+    y: bases.reduce((v, p) => v + p.y, 0) / bases.length,
+  };
+  const factory = step(origin, bearing(origin, mid), 4.75);
   const anchorages = expansionSites(map, team, start.deposits);
+  const assess = createAssessment(start);
+  const theatre = expedition(start, style, origin, mid, anchorages);
   const targetBelts = bases.flatMap((_, i) => (i === team ? [] : expansionSites(map, i, start.deposits)));
   const key = (p) => Math.round(p.x) + Math.round(p.y) * map.width;
   const heritage = human
@@ -50,16 +49,14 @@ export function campaign(start, style, micro, remember) {
   const blockedUntil = new Map();
   for (const [i, p] of bases.entries())
     if (i !== team) hostiles.set(key(p), { ...p, team: i, kind: 'hq', known: false });
-  let engaged = full,
-    states = new Map(),
+  let states = new Map(),
     objective,
     committed = 0,
     pioneer,
     salvager,
-    relay;
-  let seeded = 0,
-    lastExpansion = -300,
-    nextScout = 0;
+    relay,
+    published;
+  let lastExpansion = -300;
   function track(view) {
     for (const d of view.deposits) if (d.remaining != null) supply.set(key(d), d.remaining);
     for (const [i, p] of hostiles) {
@@ -70,50 +67,18 @@ export function campaign(start, style, micro, remember) {
       if (combat(e)) for (const p of anchorages) if (dist(e, p) < 8) unsafe.set(key(p), view.tick + 260);
     }
     for (const p of targetBelts) if (view.fog[key(p)] === 2) meetings.set(key(p), view.tick);
-    engaged ||=
-      !view.own.some((u) => u.kind === 'hq' && dist(u, origin) < 0.1) ||
-      !hostiles.has(key(bases[1 - team])) ||
-      (view.tick >= 670 &&
-        view.own.filter(combat).length >= 3 &&
-        view.own.filter((u) => u.kind === 'truck').length >= 2) ||
-      (view.tick >= 1050 && view.own.some((u) => u.kind === 'factory')) ||
-      view.own.some(
-        (u) => u.build && !u.growing && !view.own.some((v) => v.order === 'build' && v.site === u.id),
-      );
-    return engaged;
   }
-  function decide(observation) {
+  return function decide(observation) {
     if (observation.active?.[team] === false) return [];
-    const annotate = (u) => ({
-      ...u,
-      stats: upgraded(
-        roster[u.faction][u.kind],
-        u.kind,
-        u.faction,
-        u.team === team ? observation.tech : [],
-      ),
-    });
-    const view = {
-      ...observation,
-      map,
-      own: observation.own.map(annotate),
-      enemies: observation.enemies.map(annotate),
-    };
+    track(observation);
+    const situation = assess(observation);
+    const { view, board, home } = situation;
     const { tick, own, enemies, tech, contacts } = view;
-    const of = (k) => own.filter((u) => u.kind === k),
-      board = field(map, view);
+    const of = (k) => own.filter((u) => u.kind === k);
     const bases = of('hq'),
       factories = of('factory'),
       trucks = of('truck');
-    const home =
-      bases.find((u) => !u.build) || bases[0] || factories[0] || near(origin, trucks) || origin;
     const armed = enemies.filter(combat);
-    const sites = [...bases, ...factories];
-    const threats = armed.filter(
-      (e) =>
-        sites.some((h) => dist(e, h) < 9.4) || trucks.some((u) => u.order === 'mine' && dist(e, u) < 5),
-    );
-    const emergency = armed.some((e) => dist(e, home) < 8.3);
     const commands = [];
     const used = new Set();
     const send = (u, op, args = {}) => {
@@ -123,14 +88,17 @@ export function campaign(start, style, micro, remember) {
     };
     if (shell) crews(view, board, home, new Set(), send);
     const force = own.filter(combat);
+    const plan = theatre.decide(situation, force);
+    const { threats, urgent: emergency } = plan;
     const queued = own.flatMap((u) => u.queue);
-    const has = (k) => of(k).length + queued.filter((q) => q === k).length;
+    const has = (k) =>
+      of(k).filter((u) => !u.down && !u.vacant).length + queued.filter((q) => q === k).length;
     const count = (k) => of(k).length + trucks.filter((u) => !u.site && u.blueprint === k).length;
     const { site, clear, rescueApproach } = foundationPlanner(map, view, board);
     let budget = view.materials,
       fine = view.precision,
       slots =
-        55 -
+        start.rules.capacity -
         queued.length -
         own.filter((u) => mobile(u.kind)).length -
         own.filter((u) => u.order === 'leave' || u.service).length;
@@ -141,7 +109,8 @@ export function campaign(start, style, micro, remember) {
     };
     function train(f, k) {
       if (!f || f.build || f.queue.length >= 5 || !can(rules[k]) || slots <= 0) return false;
-      send(f, 'train', { kind: k });
+      send(f, 'train', { kind: k, ...(k === plan.request.priority && { intent: 'counter' }) });
+      queued.push(k);
       pay(rules[k]);
       slots--;
       return true;
@@ -159,13 +128,13 @@ export function campaign(start, style, micro, remember) {
           u.id !== relay?.id,
       );
     let built = false;
-    function build(kind, goal, worker, reach = 5) {
+    function build(kind, goal, worker, reach = 5, intent) {
       if (built || !can(rules[kind])) return false;
       const p = site(kind, goal, reach);
       if (!p) return false;
       const u = worker || near(p, available());
       if (!u) return false;
-      send(u, 'build', { kind, ...p });
+      send(u, 'build', { kind, ...p, ...(intent && { intent }) });
       pay(rules[kind]);
       built = true;
       return true;
@@ -237,9 +206,22 @@ export function campaign(start, style, micro, remember) {
       train(baseFree.at(-1), 'truck');
     // Save resources for a first combatant, or for a lost mineral line.
     const reserve = !paying.length && !has('truck') && canMine && !emergency ? 50 : 0;
-    const comfortable = force.length >= 3 && !emergency && workers.length >= 3;
+    const comfortable =
+      (force.length >= 4 ||
+        (force.length >= 3 && tick > 900 && paying.length >= 4 && !plan.alerts.length)) &&
+      !emergency &&
+      workers.length >= 3;
     const lab = of('lab').find((u) => !u.build);
-    const next = heritage.find((k) => !tech.includes(k));
+    const priority = plan.request.standoff
+      ? 'mobility'
+      : plan.request.armour
+        ? 'weapons'
+        : plan.request.crowded
+          ? 'armour'
+          : plan.request.forts
+            ? 'mobility'
+            : heritage[0];
+    const next = [priority, ...heritage].find((k) => !tech.includes(k));
     const pursue = next && tick + projects[next].time + 95 < limit && !of('lab').some((u) => u.project);
     if (
       lab &&
@@ -255,7 +237,7 @@ export function campaign(start, style, micro, remember) {
       !count('lab') &&
       tick >= 370 &&
       !emergency &&
-      (comfortable || budget >= 170) &&
+      (comfortable || budget >= 170 || (plan.request.hard && force.length >= 3)) &&
       pursue &&
       can(rules.lab)
     )
@@ -308,7 +290,13 @@ export function campaign(start, style, micro, remember) {
       options.length > 0 &&
       (count('lab') || tick >= 950);
     if (expand && budget >= (shell ? 85 : 120)) {
-      const goal = options[0],
+      const score = (p) =>
+        dist(p, home) * 0.44 +
+        plan.riskAt(p) * 4 -
+        mines
+          .filter((d) => dist(p, d) < 9)
+          .reduce((n, d) => n + Math.min(d.capacity, supply.get(key(d)) ?? d.capacity) / 240, 0);
+      const goal = options.slice().sort((a, b) => score(a) - score(b))[0],
         u = near(goal, available());
       if (u) {
         pioneer = { id: u.id, goal, start: tick };
@@ -385,11 +373,32 @@ export function campaign(start, style, micro, remember) {
         }
       }
     }
-    if (!count(native.post) && force.length >= 2 && can(rules[native.post]) && !emergency)
-      build(native.post, step(home, direction - (array ? 0.5 : 0.23), 7.2));
+    if (
+      !built &&
+      can(rules[native.post]) &&
+      !emergency &&
+      ((!count(native.post) && force.length >= 2) ||
+        (bases.length > 1 &&
+          count(native.post) < 2 &&
+          paying.length >= 4 &&
+          budget > 180 &&
+          !bases.at(-1).build))
+    ) {
+      const anchor = count(native.post) ? bases.at(-1) : home;
+      const goal = theatre.post(anchor, native.post, board, view, clear, plan);
+      if (goal) build(native.post, goal, undefined, 1, 'listen');
+    }
+    if (
+      !built &&
+      plan.fort &&
+      count(d.fort) < Math.min(3, Math.max(1, bases.length)) &&
+      (threats.length || (count('lab') && budget >= rules[d.fort].price + 45)) &&
+      !pioneer
+    )
+      build(d.fort, plan.fortGoal, undefined, 4, 'fortify');
     if (
       !count(native.support) &&
-      force.length >= 3 &&
+      force.length >= 4 &&
       (count('lab') || shell) &&
       !emergency &&
       can(rules[native.support])
@@ -431,37 +440,22 @@ export function campaign(start, style, micro, remember) {
     // basic escorts if the line would otherwise consume the whole reserve.
     const earmark =
       lab && pursue && !emergency && !used.has(lab.id) && force.length >= 2 ? projects[next].rare : 0;
-    const line = [
-      'guard',
-      native.fighter,
-      'tank',
-      'guard',
-      native.observer,
-      'tank',
-      'drone',
-      'guard',
-      native.fighter,
-      'tank',
-    ];
     for (const f of barracks) {
       if (f.queue.length >= (shell ? 2 : 1) || slots <= 0) continue;
-      const target =
-        force.length >= 3 && !has(native.observer)
-          ? native.observer
-          : (force.length >= 4 || (array && force.length >= 2 && has('lance'))) && !has('drone')
-            ? 'drone'
-            : !has('guard')
-              ? 'guard'
-              : !has(native.fighter)
-                ? native.fighter
-                : !has('tank')
-                  ? 'tank'
-                  : line[seeded % line.length];
-      const k =
-        fine - earmark < rules[target].rare || (emergency && budget < rules[target].price)
-          ? 'guard'
-          : target;
-      if (can(rules[k], hold) && train(f, k)) seeded++;
+      const target = recruit(view, plan, has, lab, style);
+      // Save the next delivery for a heavier gun, but never waste a clear
+      // production line while there is surplus ore and no precision stock.
+      let k = target;
+      if (fine - earmark < rules[target].rare || (emergency && budget < rules[target].price)) {
+        k = 'guard';
+        if (budget >= hold + 120 && has('guard') >= 3) {
+          k =
+            [native.fighter, d.scout].find(
+              (k) => rules[k].rare <= fine - earmark && has(k) < has('guard') / 2,
+            ) || k;
+        }
+      }
+      if (can(rules[k], hold)) train(f, k);
     }
     // Use actual apron distances, remembered depletion and dangerous
     // approaches to switch a hauler to a free, higher-throughput ore face.
@@ -470,7 +464,8 @@ export function campaign(start, style, micro, remember) {
       const depot = near(d, depots);
       if (!depot || armed.some((e) => board.inRange(e, d, e, 1.6))) return 0;
       return (
-        (d.capacity > 240 ? 30 : 20) / (3.6 + (2 * Math.max(1, dist(d, depot) - 3)) / rules.truck.speed)
+        (d.capacity > 240 ? 30 + (fine < 10 ? 14 : 4) : 20) /
+        (3.6 + (2 * Math.max(1, dist(d, depot) - 3)) / rules.truck.speed)
       );
     };
     for (const u of workers) {
@@ -507,18 +502,30 @@ export function campaign(start, style, micro, remember) {
     }
     // Enemy starting sites are public. All later targeting uses remembered
     // optical contacts, or a sweep of the ore belts when those go stale.
-    const army = near(mid, force) || home;
+    const army = plan.column;
     const active = [...hostiles.values()];
     const still = objective && hostiles.get(key(objective));
-    if (!still || tick >= committed) {
-      const score = (e) =>
-        dist(army, e) +
-        (e.kind === 'factory' ? -3 : 0) +
-        (e.known ? -3 : 0) +
-        (e.team === (team + 1) % map.bases.length ? -1.2 : 0) +
-        (e.hp ? (e.hp / e.max) * 3 : 0);
+    if (!still || tick >= committed || plan.launched) {
+      // Break a blind tie by circling the basin. A known weak industry,
+      // a local threat or a guarded approach can all change that choice.
+      const score = (e) => {
+        const distance = dist(army, e) * 0.77 + dist(home, e) * 0.23;
+        const pressure = plan.riskAt(e);
+        const vulnerable = e.known && e.hp < e.max * 0.64;
+        const attacking = plan.threats.some((u) => u.team === e.team);
+        return (
+          distance +
+          Math.min(12, pressure * 1.8) -
+          (e.kind === 'factory' ? 4 : 0) -
+          (vulnerable ? 8 : 0) -
+          (e.known ? 6 : 0) -
+          (attacking ? 6 : 0) -
+          (e.team === (team + 1) % map.bases.length ? 5 : 0) -
+          (still === e ? 2.5 : 0)
+        );
+      };
       objective = active.sort((a, b) => score(a) - score(b))[0];
-      committed = tick + 210;
+      committed = tick + 18 * start.hz;
     } else objective = still;
     const patrol = targetBelts
       .slice()
@@ -528,83 +535,43 @@ export function campaign(start, style, micro, remember) {
       )[0];
     const search = contacts.find((c) => c.at === tick && c.channel !== 'emission' && c.band !== 'air');
     const target = objective || search || patrol || mid;
-    const opening = full && tick < (heavy ? 610 : 560);
-    const push = opening ? mid : target;
-    const observer = of(native.observer);
-    for (const u of [...observer, ...of('drone')]) {
-      if (u.deploy) continue;
-      const air = u.kind === 'drone';
-      const center = air && (!objective || (tick > 1480 && objective.known)) ? patrol : push;
-      const screen = near(center, force) || home;
-      const gun =
-        array &&
-        air &&
-        near(
-          screen,
-          force.filter((v) => ['tank', 'lance'].includes(v.kind)),
-        );
-      const p =
-        gun && armed.length
-          ? step(gun, bearing(gun, home), 1.65)
-          : air
-            ? step(center, bearing(center, home), 3.7)
-            : step(screen, bearing(screen, home) + (team % 2 ? 0.48 : -0.48), 2.6);
-      const goal = {
-        x: Math.max(0.6, Math.min(map.width - 1.6, p.x)),
-        y: Math.max(0.6, Math.min(map.height - 1.6, p.y)),
-      };
-      if (u.station) {
-        if (dist(u, screen) > 9 || armed.some((e) => dist(e, u) < 4.25))
-          send(u, 'deploy', { intent: 'fold' });
-        else if (!u.recovery && tick >= nextScout) {
-          send(u, 'scan');
-          nextScout = tick + 40;
-        }
-      } else if (u.kind === 'fan' && dist(u, goal) < 2.1 && dist(u, push) < 15)
-        send(u, 'deploy', { intent: 'anchor' });
-      else {
-        if (air && !u.recovery && contacts.some((c) => dist(c, u) < 12)) send(u, 'scan');
-        if (dist(u, goal) > 1.6 && (u.order !== 'move' || dist(goal, at(u)) > 2.4)) send(u, 'move', goal);
-      }
+    const destination = plan.seize ? theatre.crossing(home, target, board, plan) : target;
+    const note = { ...plan.note };
+    if (plan.launch && !plan.alerts.length && !plan.seenAdvantage) {
+      const p = plan.seize ? destination : target;
+      note.goal = { x: Math.round(p.x), y: Math.round(p.y) };
     }
-    for (const p of of('prism')) if (!p.build && !p.recovery && contacts.length) send(p, 'scan');
+    reconnaissanceOrders(view, plan, board, force, home, destination, patrol, send);
     states = remember(force, states);
     const free = micro
       ? tactics(view, board, states, force, home, send)
       : force.filter((u) => !u.deploy && !u.siege);
-    const defenders = new Set(
-      threats.length
-        ? [...free]
-            .sort((a, b) => dist(a, near(a, threats)) - dist(b, near(b, threats)))
-            .slice(0, emergency ? threats.length + 2 : threats.length)
-        : [],
-    );
-    for (const u of free) {
-      const m = states.get(u.id);
-      if (
-        m.coverUntil > tick ||
-        (u.order === 'move' && m.moving === 'bypass' && m.moved > 0.8 && m.yieldUntil >= tick + 20)
-      )
-        continue;
-      const defend = defenders.has(u);
-      const t = defend ? near(u, threats) : push;
-      const offset = ((Math.floor(u.id / map.bases.length) % 5) - 2) * 0.3;
-      const distance = defend
-        ? 0.1
-        : opening
-          ? range(u) > 5
-            ? 3.25
-            : 1.1
-          : large(t)
-            ? Math.max(1.65, range(u) - 0.9)
-            : 0.4;
-      let p = step(t, bearing(t, home) + offset, distance);
-      if (!board.clear(p, p, radius(u)) || m.stuck >= 3) p = { x: t.x, y: t.y };
-      if ((u.order === 'push' && dist(p, at(u)) < 1.3) || (u.order === 'idle' && dist(p, u) < 0.49))
-        continue;
-      send(u, 'push', { x: p.x, y: p.y, intent: defend ? 'intercept' : opening ? 'ridge' : 'advance' });
+    manoeuvre(view, plan, board, free, force, states, home, destination, send);
+    // A displayed patrol waypoint must be a real destination. A scout
+    // receiving a local retreat or firing order can depart the patrol.
+    delete note.scout;
+    const scout = plan.firstScout;
+    if (scout) {
+      const order = commands.findLast((a) => a.id === scout.id && a.op !== 'scan');
+      const op = order?.op ?? scout.order;
+      if (['push', 'move'].includes(op)) {
+        const p = order ?? at(scout);
+        note.scout = { x: Math.round(p.x), y: Math.round(p.y) };
+      }
+    }
+    onDecision?.({ ...note, tick, team });
+    // Notes ride an accepted order, never an extra no-op or a hidden info
+    // request. The controller can remain completely silent for an interval.
+    if (
+      commands.length &&
+      (!published ||
+        note.mode !== published.mode ||
+        note.reason !== published.reason ||
+        tick - published.tick >= 10 * start.hz)
+    ) {
+      commands[0].decision = note;
+      published = { mode: note.mode, reason: note.reason, tick };
     }
     return commands.slice(0, 64);
-  }
-  return { track, decide };
+  };
 }

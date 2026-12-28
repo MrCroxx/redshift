@@ -368,3 +368,19 @@ main:has(#choice.unit-info:not([hidden])) #brief{bottom:calc(var(--lower) + 170p
   #camera-mode button{padding:4px 5px}
   #help{padding:10px;max-width:calc(100% - 22px)}
 }
+
+/* The timestamp belongs to the order. Observed strength below it can
+   change while the commander holds a course. */
+.assessment{padding:10px 11px 9px;font-size:11px;color:var(--silver);font-variant-numeric:tabular-nums}
+.posture,.estimate,.directives,.directives button{display:flex;align-items:center}
+.posture{gap:8px;letter-spacing:.04em}
+.posture span,.posture time,.directives b{font:11px var(--mono);letter-spacing:.02em}
+.posture span{color:var(--team)}
+.posture strong{font-size:13px;font-weight:500;color:var(--paper)}
+.posture time{margin-left:auto;color:var(--silver)}
+.assessment p{margin:5px 0 8px;line-height:1.5;color:#b0b5b4}
+.estimate{justify-content:space-between;line-height:1.79;gap:4px}
+.estimate b{color:var(--paper);font-weight:480;white-space:nowrap}
+.directives{gap:10px;margin:5px 0 7px;padding:2px 0 5px;border-bottom:1px solid var(--edge)}
+.directives button{gap:5px;font-size:11px;padding:5px 0;letter-spacing:0;color:var(--silver)}
+.directives b{color:var(--team)}

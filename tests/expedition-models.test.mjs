@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { barragePath, contact } from '../web/damage.js';
-import { catalogText } from '../web/expedition/lexicon.js';
+import { catalogText } from '../lexicon.js';
 import { special, buildBody, joints } from '../web/expedition/rig.js';
 import { advanceMotion } from '../web/kinematics.js';
 import { poseActor, muzzle } from '../web/pose.js';
@@ -88,7 +88,7 @@ test('both levels of every expedition rig have indexed PBR geometry, finite pose
         poseActor(actor, 0, height);
         finite(actor);
         const before = muzzle(actor);
-        if (fighter(kind) || kind === 'turret')
+        if (fighter(kind) || ['turret', 'lens', 'bastion', 'snare'].includes(kind))
           assert.ok(before?.toArray().every(Number.isFinite), faction + ' ' + kind + ' barrel');
         for (let tick = 1; tick <= 18; tick++) {
           const v = {
@@ -119,7 +119,7 @@ test('both levels of every expedition rig have indexed PBR geometry, finite pose
         n++;
       }
     }
-  assert.equal(n, 64);
+  assert.equal(n, 82);
 });
 
 test('deployed array receivers physically open and return to travel pose', () => {
@@ -233,6 +233,15 @@ test('identical wire kinds use the weapon of the firing faction', () => {
     ['array', 5, 'pulse'],
     ['array', 6, 'pulse'],
     ['array', 13, 'pulse'],
+    ['human', 23, 'tracer'],
+    ['human', 24, 'sabot'],
+    ['human', 29, 'sabot'],
+    ['shell', 25, 'shear'],
+    ['shell', 26, 'resin'],
+    ['shell', 30, 'resin'],
+    ['array', 27, 'pulse'],
+    ['array', 28, 'pulse'],
+    ['array', 31, 'pulse'],
   ])
     assert.equal(munition({ faction, k }), style);
 });

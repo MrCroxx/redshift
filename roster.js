@@ -23,6 +23,15 @@ export const kinds = [
   'prism',
   'pilot',
   'lab',
+  'outrider',
+  'breaker',
+  'skitter',
+  'spitter',
+  'needle',
+  'arc',
+  'bastion',
+  'snare',
+  'lens',
 ];
 export const technology = ['weapons', 'armour', 'mobility', 'specialty'];
 export const factions = ['human', 'shell', 'array'];
@@ -37,7 +46,18 @@ export const specialty = {
   shell: { observer: 'augur', fighter: 'bulwark', post: 'well', support: 'reef' },
   array: { observer: 'fan', fighter: 'lance', post: 'beacon', support: 'prism' },
 };
+export const doctrine = {
+  human: { scout: 'outrider', heavy: 'breaker', fort: 'bastion' },
+  shell: { scout: 'skitter', heavy: 'spitter', fort: 'snare' },
+  array: { scout: 'needle', heavy: 'arc', fort: 'lens' },
+};
 export const radius = {
+  outrider: 0.43,
+  breaker: 0.59,
+  skitter: 0.35,
+  spitter: 0.53,
+  needle: 0.39,
+  arc: 0.52,
   truck: 0.51,
   guard: 0.33,
   tank: 0.55,
@@ -52,9 +72,24 @@ export const radius = {
   pilot: 0.23,
 };
 export const mobile = (k) => Object.hasOwn(radius, k);
-export const fighter = (k) => ['guard', 'tank', 'flak', 'bulwark', 'lance', 'warden'].includes(k);
+export const fighter = (k) =>
+  [
+    'guard',
+    'tank',
+    'flak',
+    'bulwark',
+    'lance',
+    'warden',
+    'outrider',
+    'breaker',
+    'skitter',
+    'spitter',
+    'needle',
+    'arc',
+  ].includes(k);
 export const observer = (k) => ['listener', 'augur', 'fan'].includes(k);
-export const supportsAir = (k) => ['hq', 'turret', 'guard', 'flak'].includes(k);
+export const supportsAir = (k) =>
+  ['hq', 'turret', 'guard', 'flak', 'outrider', 'needle', 'lens'].includes(k);
 export const large = (u) => u.kind === 'hq' || u.kind === 'factory';
 // Distance to the nearest occupied tile centre, matching src/lib.rs::distance.
 export function firingDistance(p, e) {
@@ -85,10 +120,11 @@ export function config(setup) {
   return { factions: [...sides], map };
 }
 export function readCatalog(w) {
+  const stride = 23;
   return Object.fromEntries(
     factions.map((faction, index) => {
       const start = w.catalog(index);
-      const a = new Float32Array(w.memory.buffer, start, 14 * kinds.length);
+      const a = new Float32Array(w.memory.buffer, start, stride * kinds.length);
       const roster = {};
       kinds.forEach((k, i) => {
         const [
@@ -106,7 +142,16 @@ export function readCatalog(w) {
           price,
           rare,
           time,
-        ] = a.subarray(14 * i, 14 * i + 14);
+          minimum,
+          lab,
+          drive,
+          scan,
+          structure,
+          worker,
+          secondary,
+          splash,
+          slow,
+        ] = a.subarray(stride * i, stride * (i + 1));
         if (available)
           roster[k] = {
             hp,
@@ -122,6 +167,20 @@ export function readCatalog(w) {
             price,
             rare,
             time,
+            ...(minimum && { minRange: minimum }),
+            ...(lab && { requires: 'lab' }),
+            ...(drive && { mobileFire: true }),
+            ...(scan && { scanCooldown: scan }),
+            ...(structure && { vsBuilding: structure }),
+            ...(worker && { vsSupport: worker }),
+            ...(secondary && {
+              secondary: {
+                range: +secondary.toFixed(2),
+                damage: splash,
+                mode: k === 'arc' ? 'chain' : 'burst',
+              },
+            }),
+            ...(slow && { resin: slow }),
           };
       });
       return [faction, roster];
@@ -132,18 +191,27 @@ export function readCatalog(w) {
 // Estimates for planning and inspection. Enemy estimates deliberately get
 // no private technology. The simulation is authoritative for actual hits.
 export function upgraded(stats, kind, faction, tech = []) {
-  if (!mobile(kind) || !tech?.length) return stats;
+  if (!tech?.length || (!mobile(kind) && kind !== 'lens')) return stats;
   const special = tech.includes('specialty');
+  const attack = Number(tech.includes('weapons') && fighter(kind));
+  const pierce = Number(special && faction === 'human' && ['flak', 'guard'].includes(kind));
   return {
     ...stats,
-    damage: stats.damage + Number(tech.includes('weapons') && fighter(kind)),
-    armour: stats.armour + Number(tech.includes('armour')),
+    damage: stats.damage + attack,
+    ...(stats.antiAir && {
+      antiAir: {
+        ...stats.antiAir,
+        damage: stats.antiAir.damage + attack,
+        pen: stats.antiAir.pen + pierce,
+      },
+    }),
+    armour: stats.armour + Number(tech.includes('armour') && mobile(kind)),
     speed: +(
       stats.speed * (tech.includes('mobility') && !['truck', 'drone', 'pilot'].includes(kind) ? 1.08 : 1)
     ).toFixed(3),
-    pen: stats.pen + Number(special && faction === 'human' && ['flak', 'guard'].includes(kind)),
+    pen: stats.pen + pierce,
     ...(kind === 'bulwark' && { shield: special ? 6 : 4 }),
     ...(faction === 'shell' && kind === 'tank' && { resin: special ? 30 : 25 }),
-    ...(faction === 'array' && ['tank', 'lance'].includes(kind) && { fix: special ? 3.6 : 3 }),
+    ...(faction === 'array' && ['tank', 'lance', 'lens'].includes(kind) && { fix: special ? 3.6 : 3 }),
   };
 }

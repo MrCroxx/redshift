@@ -40,7 +40,7 @@ export function specimen(a, u, remove) {
       const age = phase - 1.83;
       // Keep the trajectory continuous through the loop boundary.
       const sway = Math.sin(time * 1.17);
-      if (fighter(k) || k === 'turret' || k === 'hq') {
+      if (fighter(k) || ['turret', 'bastion', 'lens', 'snare', 'hq'].includes(k)) {
         const flak = k === 'flak';
         const shot = flak ? (time % 0.33) - 0.17 : age;
         p.aim = p.hull + sway * (k === 'bulwark' ? 0.09 : 0.42);

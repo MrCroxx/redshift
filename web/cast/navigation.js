@@ -67,6 +67,11 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
   function enter() {
     if (manual) return;
     manual = { ...pose(), ...scene.orientation() };
+    // A bookmarked decision can enter before the first WebGL draw,
+    // while the default camera still looks horizontally. Projecting a
+    // screen offset needs a nonzero pitch, even for a horizontal pan.
+    if (!manual.pitch) manual.pitch = Math.PI / 3;
+    limit(manual);
     begin();
     ui();
   }
@@ -120,14 +125,26 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
     centre(target.x, target.y, span * clamp(aspect / 1.75, 0.76, 1.5), instant);
     ui();
   }
-  function survey(u, reach) {
+  function survey(u, reach, approach) {
+    enter();
+    if (approach?.length) {
+      const points = [u, ...approach];
+      const x = points.map((p) => p.x),
+        y = points.map((p) => p.y);
+      const mid = { x: (Math.min(...x) + Math.max(...x)) / 2, y: (Math.min(...y) + Math.max(...y)) / 2 };
+      reach = Math.max(reach, ...points.map((p) => distance(p, mid) + 1.2));
+      u = mid;
+    }
     const width = clamp(
       (reach + 1) *
         Math.max(2.9, (2.95 * Math.sin(manual.pitch) * field.clientWidth) / field.clientHeight),
       9.5,
       54,
     );
-    centre(u.x, u.y, width);
+    // The offset is in the camera's frame. A target has no pitch or yaw.
+    const inset = approach && field.clientWidth > 700 ? -115 : 0;
+    const shift = offset(manual, inset, 0, width / field.clientWidth);
+    centre(u.x + shift.x, u.y + shift.y, width);
   }
   function follow() {
     const u = get(chosen);

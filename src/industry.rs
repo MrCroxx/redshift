@@ -191,7 +191,7 @@ mod tests {
         let mut g = triple();
         g.mats[0] = 800;
         g.see();
-        g.spawn(0, HQ, (20., 30.), false);
+        g.spawn(0, HQ, (20., 60.), false);
         g.units[0].hp = 0;
         g.step();
         assert_eq!(g.active, 7);
@@ -257,11 +257,11 @@ mod tests {
     #[test]
     fn stranded_cargo_can_only_build_industry_and_is_paid_on_actual_delivery() {
         let mut g = triple();
-        let at = (20., 30.);
-        g.spawn(0, TRUCK, (17.5, 30.), false);
+        let at = (20., 60.);
+        g.spawn(0, TRUCK, (17.5, 60.), false);
         let worker = g.units[3].id;
         g.units[3].cargo = 30;
-        g.units[3].command(IDLE, (17.5, 30.), 0);
+        g.units[3].command(IDLE, (17.5, 60.), 0);
         g.see();
         assert_eq!(g.order(0, worker, BUILD, at, HQ as u32), 15);
 
@@ -355,13 +355,13 @@ mod tests {
     #[test]
     fn relay_chains_break_and_reconnect_when_a_worker_packs() {
         let mut g = triple();
-        for x in [36., 43.] {
+        for x in [54., 61.] {
             g.spawn(2, TRUCK, (x, 8.), false);
             let u = g.units.last_mut().unwrap();
             u.command(IDLE, u.p, 0);
             u.station = true;
         }
-        g.spawn(2, BEACON, (49., 8.), false);
+        g.spawn(2, BEACON, (67., 8.), false);
         g.relay_depots();
         assert!(g.units[5].depot());
         assert_eq!(g.units[5].sources[0], g.units[4].id);
@@ -377,10 +377,10 @@ mod tests {
     fn a_wreck_is_one_physical_load_not_instant_income() {
         let mut g = triple();
         for x in [14., 16.] {
-            g.spawn(0, TRUCK, (x, 28.), false);
+            g.spawn(0, TRUCK, (x, g.map.homes[0].1 - 4.), false);
             assert_eq!(g.order(0, g.units.last().unwrap().id, SALVAGE, HOME, 0), 0);
         }
-        g.spawn(1, TANK, (14., 27.), false);
+        g.spawn(1, TANK, (14., g.map.homes[0].1 - 5.), false);
         g.units.last_mut().unwrap().hp = 1;
         g.see();
         let money = g.mats[0];
@@ -396,5 +396,6 @@ mod tests {
             g.step();
         }
         assert_eq!(g.mats[0] - g.mats[1], 30);
+        assert_eq!(g.fine[0], g.fine[1], "salvage is not a rich cut");
     }
 }

@@ -24,22 +24,72 @@ pub const BEACON: usize = 19;
 pub const PRISM: usize = 20;
 pub const PILOT: usize = 21;
 pub const LAB: usize = 22;
-pub const COUNT: usize = 23;
+// New wire ids are appended so a stored command never changes meaning.
+pub const OUTRIDER: usize = 23;
+pub const BREAKER: usize = 24;
+pub const SKITTER: usize = 25;
+pub const SPITTER: usize = 26;
+pub const NEEDLE: usize = 27;
+pub const ARC: usize = 28;
+pub const BASTION: usize = 29;
+pub const SNARE: usize = 30;
+pub const LENS: usize = 31;
+pub const COUNT: usize = 32;
+
+pub fn advanced(k: usize) -> bool {
+    matches!(k, BREAKER | SPITTER | ARC)
+}
+pub fn min_range(kind: usize) -> f32 {
+    if kind == BASTION {
+        2.75
+    } else {
+        0.
+    }
+}
+pub fn moves_firing(f: usize, k: usize) -> bool {
+    (k == GUARD && f != SHELL) || matches!(k, FLAK | OUTRIDER)
+}
+pub fn scans(k: usize) -> u32 {
+    match k {
+        PRISM => 90,
+        FAN => 110,
+        OUTRIDER => 150,
+        DRONE => 120,
+        _ => 0,
+    }
+}
+pub fn impact_bonus(weapon: usize, target: usize) -> i32 {
+    match weapon {
+        BREAKER if !mobile(target) => 24,
+        SKITTER if matches!(target, TRUCK | LISTENER | AUGUR | FAN) => 5,
+        _ => 0,
+    }
+}
+pub const ARC_RADIUS: f32 = 2.8;
+pub const ARC_DAMAGE: i32 = 10;
+pub const BURST_RADIUS: f32 = 1.85;
+pub const BURST_DAMAGE: i32 = 10;
+pub const SNARE_TICKS: u32 = 35;
 
 pub fn allowed(faction: usize, k: usize) -> bool {
     match k {
         HQ | FACTORY | LAB | GUN..=DRONE => true,
-        LISTENER | FLAK | MICROPHONE | JAMMER => faction == HUMAN,
-        AUGUR | BULWARK | WARDEN | WELL | REEF | PILOT => faction == SHELL,
-        FAN | LANCE | BEACON | PRISM => faction == ARRAY,
+        LISTENER | FLAK | MICROPHONE | JAMMER | OUTRIDER | BREAKER | BASTION => faction == HUMAN,
+        AUGUR | BULWARK | WARDEN | WELL | REEF | PILOT | SKITTER | SPITTER | SNARE => {
+            faction == SHELL
+        }
+        FAN | LANCE | BEACON | PRISM | NEEDLE | ARC | LENS => faction == ARRAY,
         _ => false,
     }
 }
 pub fn mobile(k: usize) -> bool {
-    (TRUCK..=WARDEN).contains(&k) || k == PILOT
+    (TRUCK..=WARDEN).contains(&k) || k == PILOT || (OUTRIDER..=ARC).contains(&k)
 }
 pub fn constructible(k: usize) -> bool {
-    matches!(k, HQ | FACTORY | GUN | LAB | MICROPHONE..=PRISM)
+    matches!(
+        k,
+        HQ | FACTORY | GUN | LAB | MICROPHONE..=PRISM | BASTION | SNARE | LENS
+    )
 }
 pub fn radius(kind: usize) -> f32 {
     match kind {
@@ -50,18 +100,26 @@ pub fn radius(kind: usize) -> f32 {
         FLAK | FAN | LANCE => 0.505,
         BULWARK => 0.60,
         PILOT => 0.23,
+        OUTRIDER => 0.43,
+        BREAKER => 0.59,
+        SKITTER => 0.35,
+        SPITTER => 0.53,
+        NEEDLE => 0.39,
+        ARC => 0.52,
         _ => 0.,
     }
 }
 // All queues use simulation ticks. Warden is the same worker while armed.
 pub const PRICE: [i32; COUNT] = [
     165, 120, 0, 85, 50, 45, 90, 50, 45, 72, 40, 84, 50, 85, 18, 44, 67, 45, 70, 45, 70, 18, 95,
+    55, 110, 40, 88, 52, 92, 98, 76, 91,
 ];
 pub const RARE: [i32; COUNT] = [
-    0, 10, 0, 5, 0, 0, 5, 5, 3, 4, 2, 4, 3, 5, 0, 2, 5, 2, 5, 2, 5, 0, 4,
+    0, 10, 0, 5, 0, 0, 5, 5, 3, 4, 2, 4, 3, 5, 0, 2, 5, 2, 5, 2, 5, 0, 4, 1, 6, 0, 5, 1, 5, 5, 3, 4,
 ];
 pub const TIME: [u32; COUNT] = [
     150, 120, 0, 70, 55, 45, 90, 55, 45, 65, 42, 80, 48, 76, 60, 45, 65, 45, 65, 45, 45, 65, 130,
+    53, 110, 43, 85, 49, 88, 90, 68, 84,
 ];
 
 #[derive(Clone, Copy)]
@@ -101,6 +159,15 @@ pub fn profile(f: usize, k: usize) -> Profile {
         (_, BULWARK) => (245, 3, 2.85, 5.),
         (_, FAN) => (82, 1, 2.62, 5.),
         (_, PILOT) => (32, 0, 1.76, 4.5),
+        (_, OUTRIDER) => (78, 0, 3.95, 8.5),
+        (_, BREAKER) => (225, 3, 1.78, 5.25),
+        (_, SKITTER) => (74, 1, 4.2, 7.75),
+        (_, SPITTER) => (142, 1, 2.26, 6.),
+        (_, NEEDLE) => (66, 0, 3.92, 8.75),
+        (_, ARC) => (158, 2, 2.53, 5.5),
+        (_, BASTION) => (255, 3, 0., 5.25),
+        (_, SNARE) => (224, 1, 0., 6.5),
+        (_, LENS) => (188, 1, 0., 9.),
         (_, LANCE) => (126, 1, 2.12, 6.),
         (_, MICROPHONE | WELL | BEACON) => (155, 1, 0., if k == BEACON { 8.5 } else { 6. }),
         (_, JAMMER | REEF | PRISM) => (220, 2, 0., 5.),
@@ -119,6 +186,15 @@ pub fn profile(f: usize, k: usize) -> Profile {
         (_, BULWARK) => (1.48, 32, 3, 9, false),
         (_, LANCE) => (6.6, 37, 3, 19, false),
         (_, WARDEN) => (3.75, 13, 1, 8, false),
+        (_, OUTRIDER) => (4.5, 8, 0, 7, true),
+        (_, BREAKER) => (6.35, 30, 4, 20, false),
+        (_, SKITTER) => (1.34, 13, 1, 7, false),
+        (_, SPITTER) => (5.25, 19, 1, 15, false),
+        (_, NEEDLE) => (4.05, 7, 0, 7, true),
+        (_, ARC) => (4.65, 17, 1, 10, false),
+        (_, BASTION) => (8.9, 39, 4, 20, false),
+        (_, SNARE) => (5.65, 11, 1, 10, false),
+        (_, LENS) => (4.8, 13, 1, 11, true),
         _ => (0., 0, 0, 0, false),
     };
     Profile {

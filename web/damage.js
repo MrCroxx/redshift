@@ -1,3 +1,4 @@
+import { heavyShot } from './weapon.js';
 import { flightHeight } from './footprint.js';
 import { nearestHit } from './picking.js';
 import * as T from 'three';
@@ -9,6 +10,16 @@ import { rng } from './geometry.js';
 // factory or an airborne scout should not end beneath it at ground level.
 const profiles = {
   tank: [0.282, 0.25],
+  outrider: [0.191, 0.21],
+  breaker: [0.287, 0.291],
+  skitter: [0.155, 0.157],
+  spitter: [0.241, 0.34],
+  needle: [0.089, 0.332],
+  arc: [0.137, 0.363],
+  bastion: [0.236, 0.375],
+  snare: [0.21, 0.368],
+  lens: [0.122, 0.605],
+  lab: [0.221, 0.51],
   truck: [0.278, 0.23],
   guard: [0.1, 0.313],
   turret: [0.19, 0.45],
@@ -31,12 +42,12 @@ const profiles = {
 };
 // Use the same world-space parabola for the 3D afterglow, the incoming
 // direction of the armour strike and the spectator's terrain diagram.
-export const arcs = (s) => s.k === 8 || (s.faction === 'shell' && s.k !== 11);
+export const arcs = (s) => s.k === 8 || (s.faction === 'shell' && s.k !== 11 && s.k !== 25);
 const rise = (s) => {
   const distance = Math.hypot(s.bx - s.x, s.by - s.y);
   return s.k === 8
     ? Math.max(2.025, 0.42 * (distance - 0.68))
-    : Math.min(1.04, distance * (s.k === 6 ? 0.175 : 0.074));
+    : Math.min(1.04, distance * (s.k === 26 ? 0.209 : s.k === 6 ? 0.175 : 0.074));
 };
 export function barragePath(shot, a, b) {
   const control = a.clone().lerp(b, 0.5);
@@ -57,10 +68,12 @@ export function contact(shot, height) {
   const inset =
     shot.k === 8
       ? 0
-      : shot.k === 11 && (kind === 'hq' || kind === 'factory')
+      : (shot.k === 11 || shot.k === 25) && (kind === 'hq' || kind === 'factory')
         ? 1.21 / Math.max(1.21, Math.abs(x - bx), Math.abs(y - by))
-        : Math.min(radius, Math.max(0, distance - (shot.k === 11 ? 0.6 : shot.k >= 6 ? 1.12 : 0.44))) /
-          (distance || 1);
+        : Math.min(
+            radius,
+            Math.max(0, distance - (shot.k === 11 || shot.k === 25 ? 0.6 : shot.k >= 6 ? 1.12 : 0.44)),
+          ) / (distance || 1);
   const h = kind === 'drone' ? flightHeight(tick / HZ) : height(bx, by) + elevation;
   // Different emitters address different plates on the same vehicle.
   // The offset is part of the aim solution as well as the visible strike.
@@ -85,13 +98,29 @@ export function impact(before, u, shots, tick) {
     const x = before.x - (direct ? shot.x : shot.bx);
     const z = before.y - (direct ? shot.y : shot.by);
     const range = Math.hypot(x, z);
-    if (!direct && (shot.k !== 8 || before.kind === 'drone' || range >= 1.8)) continue;
+    const splash = shot.k === 8 ? 1.8 : shot.k === 26 && shot.team !== before.team ? 1.85 : 0;
+    if (!direct && shot.bounce?.target !== before.id && (before.kind === 'drone' || range >= splash))
+      continue;
     const weight =
-      (!direct ? 25 : shot.k === 8 ? 56 : shot.k === 6 ? 34 : shot.k === 3 ? 16 : 8) / (range || 1);
+      (!direct
+        ? shot.k === 8
+          ? 25
+          : 10
+        : shot.k === 8
+          ? 56
+          : heavyShot(shot.k)
+            ? 34
+            : shot.k === 3
+              ? 16
+              : 8) / (range || 1);
     dx += x * weight;
     dz += z * weight;
   }
-  return { tick, force, angle: Math.hypot(dx, dz) > 0.001 ? Math.atan2(dx, dz) : Math.PI / 2 - before.face };
+  return {
+    tick,
+    force,
+    angle: Math.hypot(dx, dz) > 0.001 ? Math.atan2(dx, dz) : Math.PI / 2 - before.face,
+  };
 }
 
 // Only intersect the intended target, never blockers or friendly units.
@@ -132,7 +161,7 @@ export function strike(actor, shot, from, to) {
   marks.unshift({
     mount: part === body ? '' : part.name,
     local: part.worldToLocal(to.clone()),
-    radius: shot.k === 8 ? 0.39 : [6, 11, 13].includes(shot.k) ? 0.31 : 0.15,
+    radius: shot.k === 8 ? 0.39 : heavyShot(shot.k) || shot.k === 11 ? 0.31 : 0.15,
     tick: shot.tick,
   });
   if (marks.length > 3) marks.pop();

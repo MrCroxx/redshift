@@ -1,5 +1,6 @@
+import { assessment } from './assessment.js';
 import { fighter, mobile } from '../../roster.js';
-import { unitName, projectName } from '../expedition/lexicon.js';
+import { unitName, projectName } from '../../lexicon.js';
 import {
   byId,
   clock,
@@ -26,7 +27,7 @@ const metrics = [
   ['materials', '材料', 'economy', '当前可用材料'],
   ['precision', '精材', 'economy', '当前可用精材'],
   ['workers', '采集', 'economy', '正在采矿的单位 / 当前采集单位'],
-  ['army', '兵力', 'army', '可作战机动单位，不含侦察、失能、空壳与改装中单位'],
+  ['army', '兵力', 'army', '查看 AI 决策与编成。含武装侦察兵，不含失能、空壳与改装中单位'],
   ['lost', '战损', 'lost', '已摧毁的单位和建筑，不含失能、离壳或改装'],
 ];
 const metric = (
@@ -171,6 +172,7 @@ function formation(s) {
   if (s.hidden) return heading('sight', '已目视', s.units.length) + groups(s.units).map(stack).join('');
   const buildings = s.units.filter((u) => !mobile(u.kind));
   return (
+    assessment(s) +
     heading('army', '机动单位', s.population) +
     pair(['可战 / 辅助', s.army + ' / ' + s.support], ['可战造价', s.value]) +
     `<div class="supply" title="现存机动单位加已排队单位和离壳预留名额"><span>编制占用</span><b>${s.population}${s.queued ? ' + ' + s.queued : ''} / ${s.capacity}</b>${fill((s.population + s.queued) / s.capacity)}</div>` +
@@ -243,7 +245,7 @@ function renderRail(el, side, tab, rule) {
   } else put(el, tab === 'army' ? formation(side) : loss(side, rule));
 }
 
-export function board({ game, names, tape, locate, revisit, selection }) {
+export function board({ game, names, tape, locate, revisit, selection, inspectArea }) {
   const tabsEl = byId('boards');
   const rails = game.teams.map((t) => byId('rail' + t)),
     headers = game.teams.map((t) => byId(['left', 'right', 'third'][t]));
@@ -328,6 +330,14 @@ export function board({ game, names, tape, locate, revisit, selection }) {
       const b = event.target.closest('button');
       if (!b) return;
       const s = visible.teams[team];
+      if (b.dataset.plan) {
+        const p = s.plan;
+        if (!p) return;
+        const point = b.dataset.plan === 'scout' ? p.scout : (p.goal ?? p);
+        if (point) inspectArea(point, point === p ? team : undefined);
+        if (phone.matches) open('');
+        return;
+      }
       if (b.dataset.loss) {
         const e = s.byKind?.[b.dataset.loss]?.last;
         if (e) revisit(e);

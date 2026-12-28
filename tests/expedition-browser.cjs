@@ -94,7 +94,7 @@ async function check(dir) {
         total++;
       }
     }
-    assert.equal(total, 38);
+    assert.equal(total, 47);
     assert.equal(await locator('#progress').inputValue(), stamp);
     await page.mouse.move(340, 275);
     await page.mouse.down();
@@ -105,7 +105,7 @@ async function check(dir) {
     await page.waitForFunction((t) => document.querySelector('#progress').value !== t, stamp);
     await paused();
     assert.deepEqual(errors, []);
-    console.log('38 high detail specimens, rotation, playback suspension and resume passed');
+    console.log('47 high detail specimens, rotation, playback suspension and resume passed');
 
     for (const [i, log] of matches.entries()) {
       if (i) {
@@ -165,7 +165,7 @@ async function check(dir) {
           {
             sound: /空气声/,
             tremor: /地振/,
-            cross: /交叉观测.*(直射架|长轨架)/,
+            cross: /交叉观测.*(直射架|长轨架|截光塔)/,
             transfer: /已离壳/,
             ridge: /高地目视|友军提供目视/,
           }[k],
@@ -197,7 +197,10 @@ async function check(dir) {
       }
       await seek(log.tick);
       await page.waitForSelector('#result:not([hidden])');
-      assert.ok((await locator('#result span').textContent()).includes(log.names[log.result]));
+      assert.equal(
+        await locator('#result span').textContent(),
+        log.result === log.names.length ? '平局' : log.names[log.result] + ' 获胜',
+      );
       await page.click('#pause');
       await page.waitForSelector('#result[hidden]', { state: 'attached' });
       assert.ok(Number(await locator('#progress').inputValue()) < log.tick);

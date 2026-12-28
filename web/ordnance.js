@@ -4,7 +4,7 @@ import * as T from 'three';
 import { clamp, ease } from './kinematics.js';
 
 import { HZ } from '../engine.js';
-import { munition } from './weapon.js';
+import { munition, heavyShot } from './weapon.js';
 
 const V = T.Vector3,
   up = new V(0, 1, 0);
@@ -70,12 +70,14 @@ export function ordnance(scene) {
     r = new V(),
     s = new V(),
     d = new V();
-  function emit(shot, a, b, path, time) {
+  function emit(shot, a, b, path, time, jump) {
     const type = munition(shot);
     const flight = (shot.hitTick - shot.tick) / HZ;
     const duration =
       flight +
-      ({ pulse: 0.163, snap: 0.314, resin: 0.19, spine: 0.095 }[type] ?? (shot.k === 8 ? 0.16 : 0.054));
+      ({ pulse: 0.163, snap: 0.314, shear: 0.196, resin: shot.k === 26 ? 0.367 : 0.19, spine: 0.095 }[
+        type
+      ] ?? (shot.k === 8 ? 0.16 : 0.054));
     const delta = b.clone().sub(a);
     const side = new V(-delta.z, 0, delta.x).normalize();
     shots.push({
@@ -86,17 +88,19 @@ export function ordnance(scene) {
       path,
       time,
       duration,
+      jump,
+      burst: shot.k === 26,
+      sticky: shot.k === 30,
       mount: type === 'pulse' ? shot : null,
       trail: Math.min(
         0.25,
-        (shot.k === 6 || shot.k === 8 ? 0.93 : type === 'flak' ? 0.54 : 0.42) /
-          Math.max(0.01, delta.length()),
+        (heavyShot(shot.k) ? 0.93 : type === 'flak' ? 0.54 : 0.42) / Math.max(0.01, delta.length()),
       ),
       arrival: flight / duration,
       span: Math.min(0.55, (type === 'spine' ? 0.35 : 1.37) / Math.max(0.01, delta.length())),
       sideSign: shot.salvo % 2 ? -1 : 1,
       seed: shot.source * 21.39 + shot.tick,
-      heavy: [6, 8, 13].includes(shot.k),
+      heavy: heavyShot(shot.k),
       mortar: shot.k === 8,
       team: shot.team,
     });
@@ -110,7 +114,7 @@ export function ordnance(scene) {
     const fade = 1 - ease((t - 0.48) / 0.52);
     if (type === 'pulse') {
       // A precise, full-length baseline and two collapsing parallel rails.
-      const hue = e.team ? 0xb7eaff : 0xff6450;
+      const hue = [0xff6450, 0xb7eaff, 0xc2a8e9][e.team];
       const size = (heavy ? 0.026 : 0.012) * fade;
       ray.segment(a, b, size, 0xf6faff, 1.34 * fade);
       for (const sign of [-1, 1]) {
@@ -121,6 +125,39 @@ export function ordnance(scene) {
         p.lerpVectors(a, b, t);
         q.copy(p).addScaledVector(side, sign * 0.132 * fade);
         ray.segment(p, q, 0.63 * size, hue);
+      }
+      if (e.jump) {
+        // The second contact is resolved by the simulation at the same
+        // instant. Keep the two endpoints on the struck surfaces.
+        p.copy(b);
+        for (let i = 1; i <= 8; i++) {
+          const f = i / 8;
+          q.lerpVectors(b, e.jump, f);
+          if (i !== 8) {
+            const envelope = 0.103 * fade * Math.sin(f * Math.PI);
+            q.addScaledVector(side, envelope * Math.sin(seed + i * 2.653 + 6 * t));
+            q.y += envelope * (0.62 + Math.cos(seed + i * 3.6 + t * 7));
+          }
+          ray.segment(p, q, 0.017 * fade, 0xe1eaff, 1.55 * fade);
+          ray.segment(p, q, 0.038 * fade, hue, 0.49 * fade);
+          p.copy(q);
+        }
+      }
+      return;
+    }
+    if (type === 'shear') {
+      // Tangential calcite spray at contact. The mandibles remain on
+      // the animal, even at the edge of a large building's footprint.
+      d.subVectors(b, a).normalize();
+      for (let i = -5; i <= 5; i++) {
+        const sideStep = i * 0.056 * (0.25 + t);
+        p.copy(b)
+          .addScaledVector(side, sideStep)
+          .addScaledVector(d, t * (0.253 - 0.014 * i * i));
+        p.y += t * (0.18 + 0.119 * Math.cos(seed + 4 * i)) - 0.23 * t * t;
+        q.copy(p).addScaledVector(side, 0.084 * fade);
+        q.y += 0.053 * fade;
+        shard.segment(p, q, 0.019 * fade, i % 3 ? 0xb6cfc4 : 0xffcc8e);
       }
       return;
     }
@@ -146,7 +183,7 @@ export function ordnance(scene) {
     }
     if (type === 'resin' || type === 'spine') {
       const needle = type === 'spine';
-      const size = needle ? 0.037 : heavy ? 0.089 : 0.063;
+      const size = needle ? 0.037 : e.burst ? 0.117 : heavy ? 0.089 : 0.063;
       const flight = e.arrival;
       const h = flight ? t / flight : 2;
       if (needle) {
@@ -173,15 +210,21 @@ export function ordnance(scene) {
       }
       const landing = (t - flight) / (1 - flight);
       if (landing < 0) return;
-      for (let j = 0; j < (needle ? 5 : 12); j++) {
+      for (let j = 0; j < (needle ? 5 : e.burst ? 26 : 12); j++) {
         const theta = seed + 2.4 * j;
-        const speed = (0.19 + (j % 5) * 0.098) * (heavy ? 1.3 : 0.76);
+        const speed = e.burst ? 0.67 + 0.29 * (j % 5) : (0.19 + (j % 5) * 0.098) * (heavy ? 1.3 : 0.76);
         d.set(Math.cos(theta) * speed, 0.42 + 0.058 * (j % 4), Math.sin(theta) * speed);
         p.copy(b).addScaledVector(d, landing);
         p.y -= 0.61 * landing * landing;
         q.copy(p).addScaledVector(d, 0.097);
         q.y -= landing * 0.083;
-        solid.segment(p, q, size * (1 - landing) * 0.53, j % 4 ? 0xcbde64 : 0x88452a, 1.3);
+        solid.segment(
+          p,
+          q,
+          size * (1 - landing) * 0.53,
+          j % 4 ? (e.sticky ? 0x75b6ab : 0xcbde64) : 0x88452a,
+          1.3,
+        );
       }
       return;
     }

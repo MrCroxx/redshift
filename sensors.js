@@ -14,6 +14,14 @@ export const passive = {
   fan: 8,
   beacon: 14,
   prism: 12,
+  outrider: 12,
+  breaker: 8,
+  skitter: 8,
+  spitter: 7,
+  needle: 15,
+  arc: 9,
+  bastion: 9,
+  lens: 13,
 };
 export const sweep = 14;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -30,6 +38,12 @@ const weight = {
   lance: 3,
   warden: 2,
   pilot: 1,
+  outrider: 2,
+  breaker: 3,
+  skitter: 1,
+  spitter: 3,
+  needle: 2,
+  arc: 2,
 };
 const movement = [null, signature.foot, signature.light, signature.heavy];
 export function baseline(hits) {
@@ -147,7 +161,7 @@ export function signals(team, frame, previous, fog, width, history, terrain = nu
   if (terrain)
     for (const p of impulses) {
       if ((p.receiver != null && p.receiver !== team) || p.team === team || illuminated(p)) continue;
-      const heavy = [6, 8, 13].includes(p.k);
+      const heavy = [6, 8, 13, 24, 26, 29].includes(p.k);
       const source = p.k === 8 ? signature.siege : heavy ? signature.cannon : signature.gun;
       listen(p, 'air', source.air, heavy, p.listeners);
       if (source.seismic) listen(p, 'seismic', source.seismic, true, p.listeners);

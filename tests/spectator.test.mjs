@@ -109,7 +109,11 @@ test('presented scores agree with actual losses, shipments and living units thro
     const first = events.find((e) => e.type === 'lost');
     for (const delta of [-1, 0, 3, -1]) {
       tape.seek(first.tick + delta);
-      assert.equal(tape.stats().teams[first.team].lost, Number(delta >= 0));
+      // An area attack can eliminate several units in the first volley.
+      const lost = events.filter(
+        (e) => e.team === first.team && e.type === 'lost' && e.tick <= first.tick + delta,
+      );
+      assert.equal(tape.stats().teams[first.team].lost, lost.length);
       assert(tape.history().events.every((e) => e.tick <= first.tick + delta));
     }
     tape.seek(121);

@@ -66,6 +66,9 @@ test('Caldera requires three unique sides and broadcasts a real local encounter'
 });
 
 test('the three JSONL teams reconstruct every decision, factory site, tech and elimination from the exported tape', () => {
+  // This seating produces both a three-way exchange and an actual
+  // emergency rebuild. Neither chapter is mandatory in a general match.
+  const featured = { ...caldera, factions: ['array', 'shell', 'human'] };
   const dir = mkdtempSync(join(tmpdir(), 'redshift-ffa-'));
   try {
     const summary = JSON.parse(
@@ -75,7 +78,7 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
         env: {
           ...process.env,
           REPLAY: 'Caldera',
-          FACTIONS: caldera.factions.join(','),
+          FACTIONS: featured.factions.join(','),
           REPLAY_CUE: 'opening',
         },
       }),
@@ -84,12 +87,14 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
     const html = readFileSync(join(dir, summary.output), 'utf8');
     const log = JSON.parse(html.match(/id="record">([^<]+)/)[1]);
     const bytes = Buffer.from(html.match(/id="core">([^<]+)/)[1], 'base64');
-    assert.deepEqual(log.setup, caldera);
+    assert.deepEqual(log.setup, featured);
     assert(log.crossfire.volleys.every((n) => n > 0));
     assert(log.expansion);
+    assert(log.decision?.tick > 0 && log.decision.tick % INTERVAL === 0);
+    let chains = 0;
     assert(log.result >= 0 && log.result < 3);
-    const game = engine(bytes, caldera),
-      tape = playback(engine(bytes, caldera), log);
+    const game = engine(bytes, featured),
+      tape = playback(engine(bytes, featured, { compactFog: true }), log);
     const orders = new Map(log.orders),
       scenes = skirmishes(),
       expanded = new Set(),
@@ -107,9 +112,18 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       assert.equal(f.tick, tick);
       assert.deepEqual(latest.frame.units, f.units);
       assert.deepEqual(latest.frame.tech, f.tech);
+      for (const [i, s] of f.shots.entries())
+        if (s.bounce) {
+          chains++;
+          assert.equal(s.k, 28);
+          assert.notEqual(s.bounce.target, s.target);
+          const { kind, ...actual } = latest.frame.shots[i].bounce;
+          assert(kind);
+          assert.deepEqual(actual, s.bounce);
+        }
       if (!tick) {
-        assert.equal(f.deposits.length, 36);
-        assert.equal(f.deposits.filter((d) => d.capacity === 480).length, 12);
+        assert.equal(f.deposits.length, 54);
+        assert.equal(f.deposits.filter((d) => d.capacity === 480).length, 18);
         for (const t of game.teams)
           assert.deepEqual(
             f.units
@@ -144,6 +158,8 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       if (tick % INTERVAL === 0) {
         const views = game.teams.map((t) => game.observe(t, f, feedback[t]));
         for (const [t, v] of views.entries()) {
+          assert(latest.views[t].fog instanceof Uint8Array);
+          assert.deepEqual(latest.views[t].fog, Uint8Array.from(v.fog));
           const masked = perspective(f, v);
           assert(!('mats' in masked || 'tech' in masked));
           assert.equal(masked.shots.length, 0);
@@ -152,7 +168,15 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
           assert.deepEqual(board.teams[t].tech, v.tech);
           for (const enemy of board.teams.filter((s) => s.team !== t)) {
             assert(enemy.hidden);
-            assert(!('jobs' in enemy || 'tech' in enemy || 'materials' in enemy));
+            assert(
+              !(
+                'jobs' in enemy ||
+                'tech' in enemy ||
+                'materials' in enemy ||
+                'strength' in enemy ||
+                'plan' in enemy
+              ),
+            );
             assert.deepEqual(
               enemy.units.map((u) => u.id),
               v.enemies.filter((u) => u.team === enemy.team).map((u) => u.id),
@@ -175,6 +199,21 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       expansion: log.expansion,
       rebuild: log.rebuild,
     });
+    assert(chains > 0);
+    const { tick: commit, team: commander } = log.decision;
+    // The whole game is prefetched. Never show the note one tick early,
+    // or expose another team's estimates via an observer switch.
+    tape.seek(commit - 1);
+    assert((tape.stats(commander).teams[commander].plan?.tick ?? -1) < commit);
+    const packet = tape.seek(commit).views[commander];
+    const side = tape.stats(commander).teams[commander];
+    assert.deepEqual(side.strength, packet.strength);
+    assert.equal(side.plan.tick, commit);
+    assert.deepEqual(side.plan, {
+      ...orders.get(commit).find(([team, a]) => team === commander && a.decision)[1].decision,
+      tick: commit,
+    });
+    assert(!tape.stats((commander + 1) % 3).teams[commander].plan);
     const { rebuild } = log;
     assert(rebuild);
     assert(tape.seek(rebuild.tick - 1).frame.rescue[rebuild.team] > 0);
@@ -191,7 +230,14 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       tape.stats().teams[log.expansion.team].jobs.find((j) => j.u.id === target.id).type,
       'build',
     );
-    assert.equal(tape.seek(0).frame.units.length, 12);
+    const opening = tape.seek(0);
+    assert.equal(opening.frame.units.length, 12);
+    const fresh = engine(bytes, featured);
+    for (const t of game.teams) {
+      const wire = fresh.observe(t, fresh.state());
+      assert(Array.isArray(wire.fog));
+      assert.deepEqual(Array.from(opening.views[t].fog), wire.fog);
+    }
     assert(tape.stats().teams.every((s) => !s.tech.length && s.active));
     assert.equal(tape.seek(log.tick).frame.result, log.result);
   } finally {
@@ -205,7 +251,7 @@ test('the last loaded hauler surveys open ground and commissions a paid base usi
   const decide = createPolicy(controllers[2]);
   const start = game.observe(2, game.state(), []);
   decide(start);
-  // This mineral pocket offers no legal 3x3 footprint in sight. No
+  // This basalt pocket offers no legal 3x3 footprint in sight. No
   // coordinates from a hidden enemy or an omniscient frame are supplied.
   const unit = start.own.find((u) => u.kind === 'truck');
   function observe(tick, x, y) {
@@ -226,7 +272,7 @@ test('the last loaded hauler surveys open ground and commissions a paid base usi
       deposits: start.deposits.map((d) => ({ ...d, remaining: null })),
     };
   }
-  const move = decide(observe(3200, 7.2, 17)).find((a) => a.id === unit.id);
+  const move = decide(observe(3200, 25, 3)).find((a) => a.id === unit.id);
   assert.equal(move?.op, 'move');
   assert.equal(move.intent, 'rescue');
   const view = observe(3220, move.x, move.y);

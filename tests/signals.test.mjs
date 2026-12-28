@@ -81,7 +81,7 @@ test('spectator and agent agree at the three bookmarked decisions, without hidde
   order(0, 'drone', 'move', 15.5, 18.2);
   order(1, 'guard', 'move', 24.5, 18.2);
   order(1, 'drone', 'move', 24.5, 18.2);
-  for (let i = 0; i < 160 || g.state().tick % 20; i++) g.step();
+  for (let i = 0; i < 350 || g.state().tick % 20; i++) g.step();
   order(1, 'drone', 'mimic');
   const marks = [];
   for (let i = 0; i <= 600 && marks.length < 3; i++) {

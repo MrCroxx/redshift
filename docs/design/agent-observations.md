@@ -1,0 +1,58 @@
+# Agent 图鉴与战力估算
+
+运行 `npm run --silent catalog` 或 `node arena.mjs --catalog` 可获得一行 JSON，无需启动对局。要替换内置控制器，见 [JSONL 协议](../../README.md#标准输入输出协议)。
+
+## 读懂一场交战
+
+三族规则的第 0 步提供 `roster`、`rules`、`projects`、`mining` 和 `sensors`，内容和离线图鉴相同。缓存首包，之后按 `roster[u.faction][u.kind]` 查询。同一个 `kind` 在不同阵营可能有不同的武器。每秒 10 步，每 10 步提交指令。时间用步，距离用格，移速用格每秒。
+
+| 要判断的问题 | 读取字段 |
+| --- | --- |
+| 能否增援 | `speed`、`radius`、`layer`、`mobileFire`、`range` 和可选的 `minRange`，再看己方 `cd`、`deploy`、`silent` 和实际位置 |
+| 能打谁 | `targets`、`damage`、`cycle`、`pen`、`armour`。近防车另有 `antiAir`，人类和寄居种的重火力另有 `siegeWeapon` |
+| 特化伤害 | `vsBuilding`、`vsSupport` 与 `bonusTargets`，或 `secondary` 中的 `mode`、`range`、`damage` |
+| 能发现什么 | `sight` 是目视。条目中的 `sensors` 列出移动回波、听音、地振、主动扫描、干扰或方位观测能力。全局 `sensors.acoustics` 描述传播与声纹 |
+| 能否生产 | `production.by` 给出执行单位，`production.op` 给出指令，`production.requires` 是前置建筑。`price`、`rare`、`time` 分别是材料、精材和工期 |
+| 能下什么命令 | `commands` 列出支持的动作。实际可用性取决于形态、施工进度、冷却、资源和视野。拒绝原因见下一轮 `feedback` |
+
+## 只比较已知兵力
+
+每轮 `strength.own` 提供己方统计。`strength.visible` 只列出本轮有目视目标的敌方队伍，按 `team` 区分。双方都分机动火力 `army` 和固定防御 `defence`。每组给出可战数量 `units`、剩余耐久合计 `hp`、对装甲 2 地面目标的参考秒伤 `groundDps` 和对无甲空中目标的参考秒伤 `airDps`。
+
+- 两种秒伤共用射击机会，不能相加。参考值按单目标计算，排除跳弧、溅射和友伤。己方按当前科技和形态计算，敌方只用公开基础参数。
+- 己方空壳、失能、施工、改装和静默等无法开火的单位不计入火力。敌方只按目视公开的状态计算。未看到敌军时，敌军总兵力未知。
+- 矿车和辅助单位也会出现在 `enemies`，所以目视目标数和目视战斗单位数可能不同。`contacts` 中没有可集火的 ID，不能用回波数计算兵力。
+
+## JavaScript 示例
+
+[估算器](../../agents/assessment.js) 与内置 AI 共用，只需要本方协议数据。每支队伍每场比赛创建一个实例，按时间顺序每轮传入一份观察，再查询任意多个地点。在仓库根目录的控制器中可以这样比较各个据点。
+
+```js
+import { createAssessment } from './agents/assessment.js';
+
+let assess;
+function compareApproaches(packet) {
+  assess ??= createAssessment(packet);
+  const field = assess(packet);
+  return field.sites.map((site) => ({
+    id: site.id,
+    soon: field.estimate(site, { within: 3 }),
+    reinforced: field.estimate(site, { within: 9 }),
+    lastSeen: field.checkedAt(site),
+    reports: field.reports.filter((r) => r.asset.id === site.id),
+  }));
+}
+```
+
+`estimate(point)` 默认看 7 秒。传入 `{ against: 2 }` 可单独估算 2 号队伍，传入 `{ units: field.view.own.filter(...) }` 可以只评估一支分队。`ready` 表示能及时参战的己方数量，`seen` 表示当前目视且能参战的敌人数。`ours` 与 `theirs` 是相对战力，按射程、穿透、对手组合、耐久、冷却、遮挡、预计到达时间及高地修正。绕行时间是近似值，分数不能解读为胜率。三方混战默认合计所有已知敌手的威胁。
+
+- 如果 3 秒内处于劣势、9 秒内占优，可以先撤矿车，让友军在路口会合。
+- `known` 保存目视记录。移动目标最多记忆 12 秒，建筑 90 秒，旧记录降低权重。重新看到空格就清除，淘汰的队伍也会被移除。
+- `checkedAt(p)` 返回最近目视该格的步数，未侦察过返回 -1。`reports` 按区块合并新信号，保留附近据点和疑似诱饵提示。可让轻型侦察单位前去核实。
+- 估算器不会下令。其他语言的控制器可以直接读取首包图鉴和每轮的 `strength`。内置 AI 的实现见 [战线选择](../../agents/expedition.js) 和 [编队及生产](../../agents/manoeuvre.js)。
+
+## 在回放里验证
+
+`createPolicy(style, { onDecision })` 可接收每轮规划结果。策略改变或距上次记录达 10 秒时，内置 Agent 尝试在一条普通命令上附加 `decision`。说明可省略，模拟器只执行原命令。观战端从获准的命令中读取[有限的字段](../../decisions.js)，只接受约定的模式、理由、合法坐标和数值。
+
+「编成」显示下令时刻、集结目标、局部战力、守备人数和优先补充的兵种。点击战线或侦察坐标可移镜头。记录超过 15 秒便隐藏。单方视角看不到对手的估算和计划。「出兵判断」片段优先选择实际目视敌军的迎战或重整时刻，自动切到当事方并暂停。离线文件仍含完整指令记录，不能用作对战中的保密通道。

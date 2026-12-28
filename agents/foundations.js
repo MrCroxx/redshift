@@ -119,70 +119,64 @@ export function assignBuilders(view, commands) {
   });
 }
 
-// Public rich belts and their sheltered approaches. Each starting zone
-// has more than one option if a site has been seen under attack or drained.
+// Rank expansion pads from the public mineral survey, independently of
+// ownership or remaining deposits. A farm needs a clear working ring and
+// at least two ore faces nearby. Distance and enemy approaches decide risk.
 export function expansionSites(map, team, deposits) {
-  const reverse = ([x, y]) => [map.width - 1 - x, map.height - 1 - y];
   const starts = map.bases.map(point);
-  if (starts.length === 2) {
-    const sites = [
-      [10, 33],
-      [20, 6],
-      [18, 30],
-      [7, 8],
-    ];
-    return (team ? sites.map(reverse) : sites).map(point).map(anchorage);
-  }
-  return [
-    [
-      [22, 34],
-      [13, 19],
-      [18, 9],
-      [38, 34],
-    ],
-    [
-      [47, 19],
-      [38, 34],
-      [42, 9],
-      [22, 34],
-    ],
-    [
-      [18, 9],
-      [42, 9],
-      [13, 19],
-      [47, 19],
-    ],
-  ][team]
-    .map(point)
-    .map(anchorage);
-  // Pick a usable apron near each belt, not a tile in the mineral itself.
-  // This is computed once from public rock and elevation, before first sight.
-  function anchorage(goal) {
-    let best = goal,
-      score = Infinity;
-    for (let dy = -5; dy <= 5; dy++)
-      for (let dx = -5; dx <= 5; dx++) {
-        const p = { x: goal.x + dx, y: goal.y + dy };
-        if (p.x < 3 || p.y < 3 || p.x >= map.width - 3 || p.y >= map.height - 3) continue;
-        const ore = deposits.filter((d) => dist(p, d) < 10);
-        if (ore.length < 2 || ore.some((d) => dist(p, d) < 3.6)) continue;
-        let rock = 0;
-        for (let y = p.y - 3; y <= p.y + 3; y++)
-          for (let x = p.x - 3; x <= p.x + 3; x++) {
-            if (map.terrain[x + y * map.width] === 1)
-              rock += Math.max(Math.abs(x - p.x), Math.abs(y - p.y)) <= 2 ? 50 : 1;
+  const home = starts[team],
+    rivals = starts.filter((p) => p !== home);
+  const sites = [];
+  const { width, height, terrain } = map;
+  // Sample each tile once even where several seams share it.
+  const visited = new Uint8Array(width * height);
+  for (const ore of deposits) {
+    if (dist(home, ore) > 52) continue;
+    for (let y = Math.max(3, ore.y - 7); y <= Math.min(height - 4, ore.y + 7); y++) {
+      for (let x = Math.max(3, ore.x - 7); x <= Math.min(width - 4, ore.x + 7); x++) {
+        const i = x + y * width;
+        if (visited[i]) continue;
+        visited[i] = 1;
+        const p = { x, y },
+          travel = dist(home, p);
+        if (travel < 10 || travel > 47) continue;
+        const exposure = dist(near(p, rivals), p);
+        if (exposure < 11 || exposure < travel * 0.64) continue;
+        let blocked = false;
+        for (let j = y - 2; j <= y + 2 && !blocked; j++)
+          for (let k = x - 2; k <= x + 2; k++) {
+            const tile = terrain[j * width + k];
+            if (tile === 1 || tile === 3) {
+              blocked = true;
+              break;
+            }
           }
-        const value =
-          dist(goal, p) +
-          rock * 0.5 -
-          ore.reduce((n, d) => n + (d.capacity / 480) * (10 - dist(p, d)) * 0.29, 0);
-        if (value < score) {
-          best = p;
-          score = value;
+        if (blocked) continue;
+        let count = 0,
+          value = 0;
+        for (const d of deposits) {
+          const a = dist(d, p);
+          if (a < 3.58) {
+            blocked = true;
+            break;
+          }
+          if (a > 8.4) continue;
+          // Discount the starting seams, already served by the home base.
+          if (dist(d, home) < 9.5) continue;
+          count++;
+          value += (d.capacity / 240) * (10 - a);
         }
+        if (!blocked && count >= 2)
+          sites.push({ p, score: value - 0.97 * travel - Math.max(0, travel + 7 - exposure) * 0.6 });
       }
-    return best;
+    }
   }
+  const chosen = [];
+  for (const { p } of sites.sort((a, b) => b.score - a.score)) {
+    if (chosen.every((v) => dist(p, v) > 10)) chosen.push(p);
+    if (chosen.length === 6) break;
+  }
+  return chosen;
 }
 export function safeApproach(from, goal, board, worker) {
   for (const d of [0, 0.7, -0.7, 1.57, -1.57, 2.5, -2.5, Math.PI]) {

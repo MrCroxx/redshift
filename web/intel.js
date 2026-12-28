@@ -1,6 +1,6 @@
 import { W, H } from '../engine.js';
 import { evidence } from '../evidence.js';
-import { unitName } from './expedition/lexicon.js';
+import { unitName } from '../lexicon.js';
 const bands = {
   heavy: '重型信号',
   light: '轻型信号',

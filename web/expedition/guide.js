@@ -3,7 +3,7 @@ import { names, factions, mobile } from '../../roster.js';
 import { acoustics, channel } from '../../acoustics.js';
 import { radarRadius } from '../../sensors.js';
 import { atmosphere } from '../pbr.js';
-import { catalogText } from './lexicon.js';
+import { catalogText } from '../../lexicon.js';
 import { buildSeconds, siteProgress, sitePhase } from './demo.js';
 
 // The guide instantiates the same high-detail actors as the match. It has
@@ -173,6 +173,17 @@ export function stats(faction, k, spec) {
       ['射击间隔', spec.cycle / 10 + ' s'],
       ['对空', spec.air ? '可以' : '—'],
     );
+  if (spec.minRange) result.push(['近距盲区', spec.minRange]);
+  if (spec.vsBuilding) result.push(['对建筑', '+' + spec.vsBuilding]);
+  if (spec.vsSupport) result.push(['对后勤', '+' + spec.vsSupport]);
+  if (spec.secondary)
+    result.push(
+      [spec.secondary.mode === 'chain' ? '跳跃范围' : '破裂半径', spec.secondary.range],
+      ['次级伤害', spec.secondary.damage],
+    );
+  if (spec.scanCooldown) result.push(['扫描冷却', spec.scanCooldown / 10 + ' s']);
+  if (spec.resin) result.push(['减速时长', spec.resin / 10 + ' s']);
+  if (spec.fix) result.push(['交叉增程', '+' + spec.fix]);
   const medium = channel(k),
     passive = radarRadius({ kind: k });
   if (medium) result.push([medium === 'air' ? '听音基准' : '地振基准', acoustics[medium][k]]);
@@ -266,7 +277,8 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     const [title, description] = catalogText[faction][k];
     el('model-title').textContent = title;
     el('model-copy').textContent = description;
-    const origin = sourceLabel(faction, k);
+    const origin =
+      sourceLabel(faction, k) + (spec.requires ? '　需' + catalogText[faction][spec.requires][0] : '');
     el('model-code').textContent =
       (mobile(k) ? (k === 'drone' ? '空中单位' : '地面单位') : '建筑') + '　/　' + k.toUpperCase();
     el('model-source').textContent =

@@ -41,9 +41,11 @@ test('only current local optical tracks are legal focus targets, irrespective of
   for (const g of [a, b]) muster(g, ['drone', 'guard']);
   const drone = unit(a, 0, 'drone'),
     guard = unit(a, 0, 'guard');
+  const lookout = { x: a.homes[1][0] - 7, y: a.homes[1][1] + 3 };
+  const flight = 210;
   const focus = (g, target) => g.apply(0, { id: guard.id, op: 'focus', target });
-  for (const g of [a, b]) assert.equal(g.apply(0, { op: 'move', id: drone.id, x: 46, y: 18 }), 'ok');
-  for (let t = 1; t <= 100; t++) {
+  for (const g of [a, b]) assert.equal(g.apply(0, { op: 'move', id: drone.id, ...lookout }), 'ok');
+  for (let t = 1; t <= flight; t++) {
     a.step();
     b.step();
     observe(a);
@@ -53,17 +55,19 @@ test('only current local optical tracks are legal focus targets, irrespective of
   assert.deepEqual(view, observe(b));
   assert(view.enemies.length > 1);
   const e = view.enemies.find((v) => v.kind === 'hq');
-  const actual = a.state().units.find((u) => u.team === 1 && u.kind === e.kind && u.x === e.x && u.y === e.y);
+  const actual = a
+    .state()
+    .units.find((u) => u.team === 1 && u.kind === e.kind && u.x === e.x && u.y === e.y);
   assert.notEqual(actual.id, e.id);
   assert.equal(focus(a, actual.id), 'invalid');
   assert.equal(focus(a, e.id), 'ok');
   assert.equal(a.apply(0, { id: guard.id, op: 'stop' }), 'ok');
   assert.equal(a.apply(0, { id: drone.id, op: 'move', x: 6, y: 17 }), 'ok');
-  step(a, 100);
+  step(a, flight);
   assert.equal(observe(a).enemies.length, 0);
   assert.equal(focus(a, e.id), 'invalid');
-  assert.equal(a.apply(0, { id: drone.id, op: 'move', x: 46, y: 18 }), 'ok');
-  step(a, 100);
+  assert.equal(a.apply(0, { id: drone.id, op: 'move', ...lookout }), 'ok');
+  step(a, flight);
   assert(observe(a).enemies.some((u) => u.id === e.id && u.kind === e.kind));
   a.reset();
   assert.equal(focus(a, e.id), 'invalid');
@@ -120,7 +124,7 @@ test('both controllers save the last five materials for a miner and remember vis
       assert(later(1610, 50, null).some((a) => a.op === 'train' && a.kind === 'truck'));
       later(1620, 45, 0);
       assert(!later(1630, 50, null).some((a) => a.kind === 'truck'));
-      assert(!later(5980, 50, 144).some((a) => a.kind === 'truck'));
+      assert(!later(start.limit - 20, 50, 144).some((a) => a.kind === 'truck'));
     }
 });
 

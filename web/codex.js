@@ -8,7 +8,7 @@ import { hasDetail } from './pbr.js';
 import { special } from './expedition/rig.js';
 import { turntable, displayUnit, stats, madeBy, sourceLabel } from './expedition/guide.js';
 import { specimen, releaseActor, buildSeconds, siteProgress, sitePhase } from './expedition/demo.js';
-import { catalogText, projectName, projectEffects, unitName } from './expedition/lexicon.js';
+import { catalogText, projectName, projectEffects, unitName } from '../lexicon.js';
 
 const $ = (id) => document.getElementById(id);
 const exportTime = document.title.match(/ · \d{4}-.* UTC\+8$/)?.[0] ?? '';
@@ -101,8 +101,7 @@ function attributes(f, k, s) {
   const out = stats(f, k, s);
   if (k === 'bulwark') out.push(['正面装甲', s.armour + (s.shield ?? 4)]);
   if (f === 'shell' && k === 'tank') out.push(['黏液附着', (s.resin ?? 25) / HZ + ' s']);
-  if (f === 'array' && ['tank', 'lance'].includes(k))
-    out.push(['交叉射程', +(s.range + (s.fix ?? 3)).toFixed(2)]);
+  if (s.fix) out.push(['交叉射程', +(s.range + s.fix).toFixed(2)]);
   return out;
 }
 function research(key) {
@@ -188,7 +187,10 @@ function show(u, push = true) {
   $('trait').textContent = mission[f];
   $('name').textContent = name;
   $('profile').textContent = desc;
-  $('source').innerHTML = link(lookup(f, madeBy(k)), sourceLabel(f, k)) + format(spec);
+  $('source').innerHTML =
+    link(lookup(f, madeBy(k)), sourceLabel(f, k)) +
+    (spec.requires ? '　需' + link(lookup(f, spec.requires), catalogText[f][spec.requires][0]) : '') +
+    format(spec);
   $('note').textContent = mobile(k)
     ? {
         warden: '改装需空载，沿用原采集壳的耐久。',

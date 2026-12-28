@@ -1,14 +1,14 @@
 import { chapters } from './cast/chapters.js';
 import { guide } from './expedition/guide.js';
 import { framing, volleyDirector } from './director.js';
-import { mapNames, teamNames, names as factionNames } from '../roster.js';
+import { fighter, mapNames, teamNames, names as factionNames } from '../roster.js';
 import { board } from './cast/board.js';
 import { report } from './cast/report.js';
 import { inspectionCard, pulseTrack } from './cast/inspection.js';
 import { clock, stamp, icon, eventText, faction, updateText } from './cast/common.js';
 import { navigation } from './cast/navigation.js';
 import { chooseMatch } from './expedition/matches.js';
-import { unitName } from './expedition/lexicon.js';
+import { unitName } from '../lexicon.js';
 import { tacticalLayers, legend } from './expedition/layers.js';
 import { sampleNames } from './expedition/probe.js';
 import { minimap } from './cast/minimap.js';
@@ -27,6 +27,7 @@ const {
 const game = engine(
   Uint8Array.from(atob($('#core').textContent), (c) => c.charCodeAt(0)),
   setup,
+  { compactFog: true },
 );
 const tape = playback(game, log);
 const names = log?.names || teamNames.slice(0, game.teams.length);
@@ -241,7 +242,25 @@ const nav = navigation({
     dirty = true;
   },
 });
-const boards = board({ game, names, tape, locate: nav.locate, revisit, selection: () => nav.chosen });
+function inspectArea(p, team) {
+  nav.clear();
+  // An engagement can be decided well before the reserves come into
+  // weapon range. Frame the approach too, using only this commander's
+  // current observation. A patrol waypoint is just a map coordinate.
+  const friendly = views[team]?.own.filter(
+    (u) => fighter(u.kind) && !u.down && !u.vacant && Math.hypot(u.x - p.x, u.y - p.y) < 19,
+  );
+  nav.survey(p, 7.1, friendly);
+}
+const boards = board({
+  game,
+  names,
+  tape,
+  locate: nav.locate,
+  inspectArea,
+  revisit,
+  selection: () => nav.chosen,
+});
 const card = inspectionCard({ scene, nav, game, toast });
 if (setup)
   guide(
@@ -763,6 +782,7 @@ function showBookmarks() {
       el.append(stamp);
     }
   }
+  $('#decision').hidden = !log?.decision || pov !== -1;
   for (const kind of landmarks) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
   if (log) $('#moments').hidden = !log.combat || pov !== -1;
   else updateMarks();
@@ -811,6 +831,16 @@ function jump(tick, hold) {
   direct(10);
   hud();
   if (hold && now.result >= 0) finish();
+}
+$('#decision').onclick = decision;
+function decision() {
+  const cue = log?.decision;
+  if (!cue || !game.teams.includes(cue.team)) return;
+  view(false);
+  $('#eyes [data-team="' + cue.team + '"]').click();
+  jump(cue.tick, true);
+  boards.open('army', cue.team);
+  inspectArea(cue, cue.team);
 }
 for (const kind of landmarks) $('#' + kind).onclick = () => landmark(kind);
 function landmark(kind) {
@@ -1021,7 +1051,8 @@ if (!log && !setup) {
     } else restart();
   }
 }
-if (incident === 'mining' && firstHaul) inspect('mining');
+if (incident === 'decision' && log?.decision) decision();
+else if (incident === 'mining' && firstHaul) inspect('mining');
 else if (['damage', 'repair', 'tactics', ...highlights].includes(incident) && log?.[incident])
   inspect(incident);
 else if (log?.[incident] && landmarks.includes(incident)) landmark(incident);

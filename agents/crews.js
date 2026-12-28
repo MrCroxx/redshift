@@ -39,7 +39,8 @@ export function crews(view, board, home, raiders, send) {
     // An unclaimed pilot can sit on exposed rock in a flank pass. While
     // moving the pilot cannot pick up a vibration, so let it settle there.
     const { terrain, width, height } = view.map;
-    const anchor = view.team ? { x: width - 1 - 22, y: height - 1 - 26 } : { x: 22, y: 26 };
+    const centre = { x: (width - 1) / 2, y: (height - 1) / 2 };
+    const anchor = step(home, bearing(home, centre) + 0.49, Math.min(22, dist(home, centre) * 0.72));
     let site,
       cost = Infinity;
     for (let i = 0; i < terrain.length; i++) {
@@ -84,10 +85,22 @@ export function crews(view, board, home, raiders, send) {
       send(u, 'leave', { intent: 'reline' });
       return;
     }
-    const bed = beds.find((v) => dist(u, v) < 14 && dist(u, v) > 4.5);
-    if (!bed || u.hp > u.max * 0.63 || tick < 80) continue;
-    const p = step(bed, bearing(bed, u), 3.1);
-    if (!board.clear(u, p, radius(u)) || !board.lane(u, p) || engaged(p, 3.2)) continue;
+    // With longer supply lines a safe repair bed can be around a corner.
+    // Let normal pathfinding handle the return trip, reserving only the
+    // docking tile. Never walk a damaged shell toward observed enemy guns.
+    const bed = beds.slice().sort((a, b) => dist(u, a) - dist(u, b))[0];
+    if (!bed || dist(u, bed) > Math.min(38, 15 * u.stats.speed) || u.hp > u.max * 0.66 || tick < 80)
+      continue;
+    const p = [0, 0.65, -0.65, 1.3, -1.3, 2.3, -2.3]
+      .map((a) => step(bed, bearing(bed, u) + a, 3.15))
+      .find(
+        (q) =>
+          board.clear(q, q, radius(u)) &&
+          board.clear(bed, q, 0) &&
+          !engaged(q, 3.2) &&
+          !own.some((v) => v !== u && dist(v, q) < radius(u) + (radius(v) || 0.62)),
+      );
+    if (!p) continue;
     if (u.order !== 'move' || dist(p, { x: u.gx, y: u.gy }) > 0.9)
       send(u, 'move', { ...p, intent: 'dock' });
     u.service = true;

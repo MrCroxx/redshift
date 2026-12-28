@@ -4,8 +4,11 @@ import { aimSocket } from '../motion.js';
 import { aimPoint } from '../damage.js';
 import { radius } from '../../roster.js';
 import { HZ } from '../../engine.js';
+import { opticsPose } from './optics.js';
 import { array } from './array.js';
+import { broodPose } from './brood.js';
 import { shell } from './shell.js';
+import { armour, driveArmour } from './armour.js';
 import { human } from './human.js';
 
 import { laboratory, studyPose } from './labs.js';
@@ -13,8 +16,19 @@ const builders = { array, shell, human };
 export const special = (u) =>
   u.faction === 'array' ||
   u.faction === 'shell' ||
-  ['listener', 'flak', 'jammer', 'microphone', 'turret', 'lab'].includes(u.kind);
+  [
+    'listener',
+    'flak',
+    'jammer',
+    'microphone',
+    'turret',
+    'lab',
+    'outrider',
+    'breaker',
+    'bastion',
+  ].includes(u.kind);
 export function buildBody(u, high) {
+  if (['outrider', 'breaker', 'bastion'].includes(u.kind)) return armour(u.kind, u.team, high);
   if (u.kind === 'lab') return laboratory(u, high);
   return builders[u.faction ?? 'human'](u.kind, u.team, high);
 }
@@ -180,6 +194,9 @@ export function animate(a, p, height) {
           : target;
     if (k === 'tank' || k === 'lance') b.Turret.rotation.x = -0.094 * p.deploy - 0.028 * kick;
   }
+  if (k === 'outrider' || k === 'breaker' || k === 'bastion') driveArmour(b, p, body.scale.x);
+  if (u.faction === 'shell') broodPose(b, p, beat);
+  if (u.faction === 'array') opticsPose(b, p, beat);
   if (b.valve1) {
     // Let the feet conform to the slope while the flexible collar holds
     // the heavy shield above the centre of support. Tilting the whole

@@ -11,7 +11,7 @@ import { crown, ramStroke } from '../art/source/truck.js';
 import { advanceMotion, clamp, sampleFormation, sampleMotion, ease, arc } from './kinematics.js';
 import { poseActor, muzzle } from './pose.js';
 import { ordnance } from './ordnance.js';
-import { munition } from './weapon.js';
+import { munition, heavyShot } from './weapon.js';
 import { weathering, debris, impact, contact, strike, weldSite, barragePath, arcs } from './damage.js';
 import { wreck } from './wreck.js';
 import { weather } from './weather.js';
@@ -271,15 +271,22 @@ export function renderer(canvas, land, setup, homes) {
     const { k, team } = shot;
     const b = contact(shot, height);
     const path = arcs(shot) ? barragePath(shot, a, b) : null;
-    inFlight.set(shot.source, { a, b, path });
+    const jump =
+      shot.bounce &&
+      contact(
+        { ...shot, kind: shot.bounce.kind, x: shot.bx, y: shot.by, bx: shot.bounce.x, by: shot.bounce.y },
+        height,
+      );
+    inFlight.set(shot.source, { a, b, path, jump });
     if (k === 8) barrages.set(shot.source + '/' + shot.hitTick, { tick: shot.hitTick, path });
     const type = munition(shot);
-    rounds.emit(shot, a, b, path, birth);
+    rounds.emit(shot, a, b, path, birth, jump);
+    if (type === 'shear') return;
     if (type === 'snap') {
       spark(a, 0.54, 0x95f7d4, 0.156, new V(), 0.57);
       return;
     }
-    const big = [6, 8, 13].includes(k);
+    const big = heavyShot(k);
     if (shot.faction === 'shell') {
       spark(a, big ? 0.39 : 0.18, 0xbdb554, 0.13, new V(), 0.19, shot);
       return;
@@ -298,8 +305,21 @@ export function renderer(canvas, land, setup, homes) {
     const b = flight?.b ?? contact(shot, height);
     const from = flight?.path?.v1 ?? flight?.a ?? new V(x, height(x, y) + 0.42, y);
     if (victim) strike(victim, shot, from, b);
+    if (flight?.jump && shot.bounce) {
+      const other = actors.get(shot.bounce.target);
+      if (other) {
+        poseActor(other, 0, height);
+        strike(other, shot, b, flight.jump);
+      }
+      spark(flight.jump, 0.43, 0xc6c1ff, 0.173, new V(0, 0.113, 0), 0.56);
+    }
     const type = munition(shot),
-      big = [6, 8, 13].includes(k);
+      big = heavyShot(k);
+    if (type === 'shear') {
+      spark(b, 0.35, 0xffdd97, 0.125, new V(0, 0.18, 0), 0.47);
+      fragments.burst(b, Math.atan2(x - bx, y - by), 5, 0.31, 0);
+      return;
+    }
     if (type === 'snap') {
       spark(b, 0.635, 0xdafff1, 0.177, new V(0, 0.16, 0), 0.87);
       fragments.burst(b, Math.atan2(x - bx, y - by), 8, 0.52, 0);

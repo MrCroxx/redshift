@@ -10,7 +10,11 @@ pub(super) const CAPACITY: usize = 55;
 
 impl Entity {
     fn wearable(&self) -> bool {
-        self.faction == SHELL && matches!(self.kind, GUARD | WARDEN | BULWARK | TANK)
+        self.faction == SHELL
+            && matches!(
+                self.kind,
+                GUARD | WARDEN | BULWARK | TANK | SKITTER | SPITTER
+            )
     }
     pub(super) fn vacant(&self) -> bool {
         self.wearable() && self.crew_hp == 0

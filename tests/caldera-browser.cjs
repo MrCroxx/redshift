@@ -12,7 +12,7 @@ async function check(dir) {
     execFileSync(process.execPath, [join(root, 'arena.mjs'), '--ffa'], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...process.env, FACTIONS: 'human,shell,array', REPLAY: 'Caldera', REPLAY_CUE: 'opening' },
+      env: { ...process.env, FACTIONS: 'array,shell,human', REPLAY: 'Caldera', REPLAY_CUE: 'opening' },
     }),
   );
   const file = join(dir, log.output);
@@ -54,6 +54,28 @@ async function check(dir) {
       }, t);
       await page.waitForFunction((t) => +document.getElementById('progress').value === t, t);
     };
+    async function assertField() {
+      // A misplaced camera can leave a flat, empty field under a healthy
+      // HUD. Check the compositor output while the decision is paused.
+      await page.waitForTimeout(750);
+      const shot = await page.screenshot({
+        type: 'jpeg',
+        quality: 88,
+        clip: { x: 515, y: 285, width: 540, height: 330 },
+      });
+      const { data: pixels } = require('jpeg-js').decode(shot);
+      const levels = new Set();
+      for (let i = 0; i < pixels.length; i += 4) levels.add(pixels[i + 1]);
+      assert(levels.size > 28, 'decision camera must show the battlefield');
+    }
+    // A hash jump runs earlier than an in-game click, before a camera
+    // pose is available from the renderer.
+    await page.goto(pathToFileURL(file).href + '#decision');
+    await page.waitForSelector('#loading[hidden]', { state: 'attached' });
+    assert.equal(+(await $('#progress').inputValue()), log.decision.tick);
+    assert(await $('#free.on').isVisible());
+    await assertField();
+    await page.goto('about:blank');
     await page.goto(pathToFileURL(file).href);
     await page.waitForSelector('#loading[hidden]', { state: 'attached' });
     await pause();
@@ -75,11 +97,31 @@ async function check(dir) {
       times,
       times.toSorted((a, b) => a - b),
     );
-    assert(ids.includes('crossfire') && ids.includes('expansion'));
+    assert(ids.includes('crossfire') && ids.includes('expansion') && ids.includes('decision'));
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.chapter), ids[0]);
     await page.keyboard.press('Escape');
     assert(await $('#chapter-list').isHidden());
+    await click('#chapters-open');
+    await click('[data-chapter="decision"]');
+    const { team: commander, tick: commit } = log.decision;
+    const report = '#rail' + commander + ' .assessment';
+    assert.equal(Number(await $('#progress').inputValue()), commit);
+    assert.equal(await $('#pause').getAttribute('aria-label'), '继续');
+    assert.equal(await $('#eyes .on').getAttribute('data-team'), String(commander));
+    assert(await $(report).isVisible());
+    assert.match(await $(report).textContent(), /迎战|重整/);
+    assert.equal(await $('.assessment').count(), 1);
+    assert(await $('#free.on').isVisible());
+    await assertField();
+    await click(report + ' [data-plan="scout"]');
+    assert.equal(Number(await $('#progress').inputValue()), commit);
+    await click('#eyes [data-team="' + ((commander + 1) % 3) + '"]');
+    assert.equal(await $(report).count(), 0);
+    assert.equal(await $('#decision').isVisible(), false);
+    await page.keyboard.press('x');
+    await click('[data-panel=""]');
+    await click('#auto');
     await click('#chapters-open');
     await click('[data-chapter="crossfire"]');
     await pause();
@@ -267,8 +309,8 @@ async function check(dir) {
         }
       }
     }
-    assert.equal(count, 38);
-    assert.equal(sites, 18);
+    assert.equal(count, 47);
+    assert.equal(sites, 21);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.keyboard.press('/');
     await page.keyboard.type('bulwark');
@@ -280,7 +322,7 @@ async function check(dir) {
     await click('#source button');
     assert.equal(await $('#name').textContent(), '成壳间');
     await inspect();
-    console.log('Offline codex, all 38 entries and 18 reversible site animations passed');
+    console.log('Offline codex, all 47 entries and 21 reversible site animations passed');
   } finally {
     await browser.close();
   }

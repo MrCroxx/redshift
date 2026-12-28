@@ -1,5 +1,5 @@
 import { inspectTile, instrument } from './probe.js';
-import { unitName } from './lexicon.js';
+import { unitName } from '../../lexicon.js';
 import { W, H } from '../../engine.js';
 import { names } from '../../roster.js';
 
@@ -31,7 +31,8 @@ export function coverage(game, units, sample = 'heavy') {
       const x = i % W,
         y = Math.floor(i / W);
       const dist = loss ? loss[i] : Math.hypot(x - u.x, y - u.y);
-      if (dist > budget || (mode === 'radar' && !spec.pulse && !game.terrain.clear(u, { x, y }))) continue;
+      if (dist > budget || (mode === 'radar' && !spec.pulse && !game.terrain.clear(u, { x, y })))
+        continue;
       entry.field[i] = Math.max(entry.field[i], 0.2 + 0.8 * (1 - dist / budget));
     }
   }
@@ -116,7 +117,8 @@ export function tacticalLayers(canvas, game, scene) {
       m.fillStyle = colour;
       for (let i = 0; i < W * H; i++) {
         if (field[i] <= 0) continue;
-        m.globalAlpha = key === 'relief' ? (colour === terrain ? 0.268 : 0.112) : 0.047 + field[i] * 0.146;
+        m.globalAlpha =
+          key === 'relief' ? (colour === terrain ? 0.268 : 0.112) : 0.047 + field[i] * 0.146;
         m.fillRect(i % W, Math.floor(i / W), 1, 1);
       }
     }
@@ -338,9 +340,13 @@ export function legend(key, faction, insight, mark) {
     return ['高地 · 琥珀色', '地面目视 +2.5 格。低处上望缩短 1.75 格。岩壁挡直射，飞行单位可越过。'];
   if (key === 'links')
     return insight === 'cross'
-      ? ['交叉观测 · 开火瞬间', '蓝线是通信，青线是两处目视，金线是直射。画面短暂保留本次开火的几何关系。']
+      ? [
+          '交叉观测 · 开火瞬间',
+          '蓝线是通信，青线是两处目视，金线是直射。画面短暂保留本次开火的几何关系。',
+        ]
       : ['协作连线', '蓝色为交叉观测，青色为接入制造台，金色为补壳。没有有效协作时不连线。'];
-  if (!faction) return ['专用探测覆盖', '青色为空气声，琥珀色为地振，蓝色为测向或主动扫描，红色为电磁干扰。'];
+  if (!faction)
+    return ['专用探测覆盖', '青色为空气声，琥珀色为地振，蓝色为测向或主动扫描，红色为电磁干扰。'];
   return [
     names[faction] + ' · 专用探测覆盖',
     faction === 'shell'

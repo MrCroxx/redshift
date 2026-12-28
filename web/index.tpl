@@ -95,6 +95,7 @@ __CAST_CSS__
           <input id="progress" type="range" min="0" step="1" value="0" aria-label="对局时间" title="拖动后暂停，左右键逐步查看">
           <div id="cuts" aria-label="片段标记">
             <button id="moments">关键帧</button>
+            <button id="decision" hidden>出兵判断</button>
             <button id="crossfire" hidden>三方交火</button>
             <button id="expansion" hidden>开分矿</button>
             <button id="rebuild" hidden>基地重建</button>

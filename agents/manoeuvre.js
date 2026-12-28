@@ -1,0 +1,344 @@
+import { doctrine, specialty, mobile } from '../roster.js';
+import { at, near } from './foundations.js';
+import { bearing, dist, step, radius, range, large } from './field.js';
+import { armed } from './assessment.js';
+
+// Decide what is missing before comparing optional reinforcements. Each
+// factory reserves its proposed unit in has() before the next one bids.
+export function recruit(view, plan, has, lab, style) {
+  const { faction, own } = view;
+  const d = doctrine[faction],
+    n = specialty[faction];
+  const { request, urgent } = plan;
+  if (!has('guard') || (urgent && has('guard') < 2 && !has('tank'))) return 'guard';
+  if (!has(d.scout) && !urgent) return d.scout;
+  if (
+    request.priority &&
+    (!view.roster[faction][request.priority].requires || lab) &&
+    !has(request.priority)
+  )
+    return request.priority;
+  const first = style === 'foundry' ? 'tank' : n.fighter;
+  if (!has(first)) return first;
+  if (!has(n.observer) && !urgent) return n.observer;
+  if (!has('tank')) return 'tank';
+  if (!has(n.fighter)) return n.fighter;
+  if (lab && !has(d.heavy)) return d.heavy;
+  if (!has('drone') && !urgent) return 'drone';
+  const counts = own.filter((u) => mobile(u.kind) && !u.down && !u.vacant && u.stats.damage);
+  const mix = [
+    ['guard', 2.5 + (counts.length > 7 ? 1 : 0) + (urgent ? 1 : 0)],
+    ['tank', 2.4 + (request.armour || request.standoff ? 1 : 0) + (style === 'foundry' ? 0.5 : 0)],
+    [n.fighter, 2.35 + (request.air && faction === 'human' ? 2 : 0)],
+    [d.scout, 1 + (style === 'vanguard' ? 0.65 : 0)],
+  ];
+  if (lab) mix.push([d.heavy, request.hard ? 3.7 : 1.65]);
+  let answer,
+    best = -Infinity;
+  for (const [kind, weight] of mix) {
+    const score = weight / (1 + has(kind)) + (request.priority === kind ? 0.18 : 0);
+    if (score > best) {
+      answer = kind;
+      best = score;
+    }
+  }
+  return answer;
+}
+
+const bound = (p, map) => ({
+  x: Math.max(0.65, Math.min(map.width - 1.65, p.x)),
+  y: Math.max(0.65, Math.min(map.height - 1.65, p.y)),
+});
+const due = (u, op, p, threshold = 1.2) => u.order !== op || dist(p, at(u)) > threshold;
+const approaching = (u, point, desired = 0.95) => dist(u, point) > desired;
+const pad = (p, u, board, map) => {
+  p = bound(p, map);
+  if (u.kind === 'drone' || board.clear(p, p, radius(u))) return p;
+  for (const r of [1.5, 3, 5])
+    for (let i = 0; i < 8; i++) {
+      const q = step(p, (i * Math.PI) / 4, r);
+      if (board.clear(q, q, radius(u))) return q;
+    }
+  return p;
+};
+
+export function reconnaissanceOrders(view, plan, board, force, home, target, patrol, send) {
+  const { own, enemies, map, faction } = view;
+  const sensor = specialty[faction].observer;
+  const threat = (p) => enemies.some((e) => armed(e) && board.inRange(e, p, e, 1.2));
+  const enemy = plan.enemy;
+  const focal = plan.launch ? plan.column : plan.stage;
+  const reports = plan.reports.slice();
+  const used = new Set();
+  for (const u of own.filter(
+    (u) => u.kind === sensor || u.kind === 'drone' || u.kind === 'prism' || u.kind === 'outrider',
+  )) {
+    const tower = u.kind === 'prism',
+      air = u.kind === 'drone',
+      truck = u.kind === 'outrider';
+    if (u.deploy || u.build) continue;
+    const active = u.stats.sensors.scan && (u.kind !== 'fan' || u.station);
+    let scanned = false;
+    if (active && !u.recovery) {
+      const idx = reports.findIndex(
+        ({ report: c }) =>
+          dist(c, u) <= u.stats.sensors.scan + c.radius && c.channel !== 'scan' && c.band !== 'air',
+      );
+      if (idx >= 0) {
+        const [{ report }] = reports.splice(idx, 1);
+        send(u, 'scan', { intent: 'verify', evidence: report });
+        scanned = true;
+      } else if (
+        (truck || air) &&
+        !enemies.length &&
+        ((plan.launch && dist(u, target) < 16) ||
+          (truck && dist(u, home) > 22 && dist(u, plan.scoutGoal) < 9))
+      ) {
+        send(u, 'scan', { intent: 'sweep' });
+        scanned = true;
+      }
+    }
+    if (tower || truck) continue;
+    if (u.station) {
+      if (dist(u, focal) > 12 || threat(u)) send(u, 'deploy', { intent: 'fold' });
+      continue;
+    }
+    // Trace only the freshest unresolved returns. Ground observers stop
+    // behind an escort because motion itself reduces pickup sensitivity.
+    const lead = plan.column;
+    const clue = reports.find((c) => !used.has(c) && dist(c.report, u) < 24);
+    const shooter =
+      faction === 'array' &&
+      air &&
+      near(
+        lead,
+        force.filter((v) => ['tank', 'lance'].includes(v.kind)),
+      );
+    let goal,
+      intent = 'listen',
+      evidence;
+    if (threat(u)) {
+      goal = step(u, bearing(u, home), 7);
+      intent = 'evade';
+    } else if (air && clue) {
+      used.add(clue);
+      evidence = clue.report;
+      goal = step(evidence, bearing(evidence, u), 4);
+      intent = 'verify';
+    } else if (air && shooter && enemy && dist(shooter, enemy) < 15) {
+      goal = step(shooter, bearing(shooter, home), 1.75);
+      intent = 'relay';
+    } else if (air) {
+      const next = plan.launch && (!enemy || dist(enemy, lead) > 12) ? patrol || target : plan.scoutGoal;
+      goal = step(next, bearing(next, home), 3.4);
+      intent = 'patrol';
+      if (
+        !scanned &&
+        !u.recovery &&
+        plan.launch &&
+        !reports.length &&
+        dist(u, goal) < 3.5 &&
+        view.tick % 40 === 0
+      )
+        send(u, 'mimic', { intent: 'decoy' });
+    } else {
+      // Prefer a high shoulder parallel to the line. Staying a few tiles
+      // behind the lead still lets the listener hear an approaching column.
+      const centre = plan.launch ? lead : plan.stage;
+      const toward = plan.clue?.report || target;
+      goal = step(centre, bearing(centre, toward) + (view.team % 2 ? -2.3 : 2.3), 3.25);
+      let value = Infinity;
+      const ideal = goal;
+      for (let a = 0; a < 8; a++) {
+        const q = step(ideal, (a * Math.PI) / 4, 2.25);
+        if (!board.clear(q, q, radius(u)) || threat(q)) continue;
+        const v = dist(q, toward) - (board.high(q) ? 3 : 0) - (board.clear(q, toward, 0) ? 1.2 : 0);
+        if (v < value) {
+          value = v;
+          goal = q;
+        }
+      }
+      if (dist(u, goal) < 2.8 && u.kind === 'fan' && !threat(u)) {
+        send(u, 'deploy', { intent: 'anchor' });
+        continue;
+      }
+    }
+    goal = pad(goal, u, board, map);
+    if (approaching(u, goal, air ? 1.6 : 2.4) && due(u, 'move', goal, air ? 2.8 : 3.5))
+      send(u, 'move', { ...goal, intent, ...(evidence && { evidence }) });
+    else if (!air && dist(u, goal) < 2.25 && u.order === 'move') send(u, 'stop', { intent: 'listen' });
+  }
+}
+
+// The micro layer has first refusal on flight paths, shots and rescues.
+// These assignments concern only units still free after that pass.
+export function manoeuvre(view, plan, board, free, force, states, home, target, send) {
+  const { map, enemies, faction } = view;
+  const screen = plan.screens;
+  for (const u of force)
+    if (
+      u.kind === 'skitter' &&
+      u.silent &&
+      (plan.launch ||
+        enemies.length ||
+        plan.clue ||
+        u.order !== 'move' ||
+        dist(u, plan.scoutGoal) < 4 ||
+        dist(at(u), plan.scoutGoal) > 3 ||
+        screen.has(u.id))
+    )
+      send(u, 'normal', { intent: 'surface' });
+  const threat = enemies.filter(armed);
+  const staging = !plan.launch;
+  const observers = new Set();
+  if (faction === 'array')
+    for (const u of force) {
+      if (!['lance', 'tank'].includes(u.kind)) continue;
+      for (const e of enemies)
+        if (board.inRange(u, e)) for (const v of board.bearingPair(u, e) || []) observers.add(v.id);
+    }
+  const guns = force.filter((u) => range(u) >= 5.2);
+  const lead = near(
+    target,
+    force.filter((u) => u !== plan.firstScout && !screen.has(u.id) && dist(u, plan.column) < 12),
+  );
+  const cover = near(target, guns);
+  const opportunity = plan.seenAdvantage && plan.enemy;
+  // Only units close enough to exploit a local opening should divert. A
+  // straggler will not chase a retreating target from the opposite base.
+  for (const u of free) {
+    const m = states.get(u.id);
+    if (
+      m.coverUntil > view.tick ||
+      u.silent ||
+      (u.order === 'move' && m.moving === 'bypass' && m.moved > 0.8 && m.yieldUntil >= view.tick + 20)
+    )
+      continue;
+    const patrol = u === plan.firstScout;
+    let p,
+      intent,
+      evidence,
+      op = 'push';
+    const assigned = screen.get(u.id);
+    const engage = opportunity && dist(u, opportunity) < 15;
+    const advance = engage ? opportunity : target;
+    const angle = bearing(advance, home);
+    const slot = Math.floor(u.id / map.bases.length);
+    const offset = ((slot % 5) - 2) * 0.34;
+    if (assigned) {
+      p = step(assigned, bearing(assigned, home) + offset, Math.min(2, range(u) * 0.28));
+      intent = 'intercept';
+    } else if (plan.sentry === u) {
+      p = plan.watch;
+      intent = 'picket';
+    } else if (observers.has(u.id)) {
+      if (u.order !== 'idle') send(u, 'stop', { intent: 'spot' });
+      continue;
+    } else if (patrol && (plan.clue || staging || force.length >= 4)) {
+      const suspect = plan.clue?.report;
+      const danger = near(u, threat);
+      if (danger && dist(danger, u) < range(danger) + 2.3 && (!lead || dist(lead, u) > 6)) {
+        p = step(u, bearing(u, home), 5);
+        op = 'move';
+        intent = 'evade';
+      } else if (suspect) {
+        p = step(suspect, bearing(suspect, u), Math.min(4, dist(suspect, u) * 0.45));
+        intent = 'verify';
+        evidence = suspect;
+      } else if (plan.investigation || staging) {
+        p = plan.scoutGoal;
+        intent = 'patrol';
+      } else if (plan.raid) {
+        const prize = near(
+          u,
+          enemies.filter((e) => e.kind === 'truck' && dist(e, plan.raid.p) < 8),
+        );
+        p = prize || step(plan.raid.p, bearing(plan.raid.p, home), 2);
+        intent = 'raid';
+      } else if (faction === 'array' && cover) {
+        p = step(cover, bearing(cover, advance) + (view.team % 2 ? -0.74 : 0.74), 4.8);
+        intent = 'baseline';
+      } else {
+        const worker = near(
+          u,
+          enemies.filter((e) => ['truck', 'listener', 'augur', 'fan'].includes(e.kind)),
+        );
+        if (worker && dist(u, worker) < 14 && !threat.some((e) => dist(e, worker) < 6)) {
+          p = worker;
+          intent = 'raid';
+        } else {
+          p = step(lead || home, bearing(lead || home, advance) + (view.team % 2 ? -0.66 : 0.66), 6.4);
+          intent = 'screen';
+        }
+      }
+    } else if (
+      !plan.alerts.length &&
+      plan.launch &&
+      !plan.seize &&
+      !plan.seenAdvantage &&
+      plan.request.standoff &&
+      dist(u, plan.column) > 16 &&
+      dist(home, u) < dist(home, plan.column) &&
+      u.hp > 0.4 * u.max
+    ) {
+      // Fresh arrivals catch the main group instead of walking alone
+      // into a long-range ambush on a different route.
+      p = step(plan.column, bearing(plan.column, home) + offset, 2.6);
+      intent = 'reinforce';
+    } else if (staging) {
+      if (plan.reason === 'outmatched' && threat.some((e) => dist(u, e) < range(e) + 3.4)) {
+        p = step(u, bearing(u, home), 6);
+        op = 'move';
+        intent = 'regroup';
+      } else {
+        // Long guns sit behind the screen, with enough frontage for the
+        // next column to pass. Keep two observation angles for the Array.
+        p = step(
+          plan.stage,
+          bearing(plan.stage, home) + (range(u) > 5 ? offset : Math.PI + offset * 1.8),
+          range(u) > 5 ? 2.35 : 2.85,
+        );
+        intent = plan.mode === 'regroup' ? 'regroup' : 'assemble';
+      }
+    } else {
+      const distance = plan.seize
+        ? range(u) > 5
+          ? 3.25
+          : 1.1
+        : large(advance)
+          ? Math.max(1.5, range(u) - 0.95)
+          : 0.5;
+      p = step(advance, angle + offset, distance);
+      intent = plan.seize ? 'ridge' : engage ? 'engage' : 'advance';
+      if (
+        !plan.seize &&
+        faction === 'array' &&
+        u.kind === 'guard' &&
+        cover &&
+        dist(u, cover) < 9 &&
+        threat.some((e) => dist(cover, e) < 12)
+      ) {
+        p = step(cover, bearing(cover, advance) + (slot % 2 ? -0.79 : 0.79), 4.25);
+        intent = 'baseline';
+      }
+    }
+    if (
+      u.kind === 'skitter' &&
+      intent === 'patrol' &&
+      dist(home, u) > 17 &&
+      dist(u, p) > 4 &&
+      !enemies.length &&
+      !plan.clue
+    ) {
+      send(u, 'silent', { intent: 'infiltrate' });
+      op = 'move';
+    }
+    p = pad(p, u, board, map);
+    if (m.stuck >= 3 && intent === 'advance') p = bound(advance, map);
+    if (!approaching(u, p, staging ? 1.1 : 0.66)) {
+      if (u.order !== 'idle' && dist(at(u), p) > 1.5) send(u, 'stop', { intent });
+      continue;
+    }
+    if (due(u, op, p, 1.55)) send(u, op, { x: p.x, y: p.y, intent, ...(evidence && { evidence }) });
+  }
+}

@@ -22,12 +22,13 @@ export const signature = {
 export const acoustics = {
   signature,
   air: { listener: 18, microphone: 22 },
-  seismic: { augur: 19, well: 24, pilot: 13 },
-  scan: { drone: 14, fan: 16, prism: 18 },
+  seismic: { augur: 19, well: 24, pilot: 13, snare: 16 },
+  scan: { drone: 14, fan: 16, prism: 18, outrider: 11 },
   jamming: 8,
   exposure: 20,
 };
-export const channel = (kind) => (acoustics.air[kind] ? 'air' : acoustics.seismic[kind] ? 'seismic' : null);
+export const channel = (kind) =>
+  acoustics.air[kind] ? 'air' : acoustics.seismic[kind] ? 'seismic' : null;
 export function reception(u) {
   const mode = channel(u.kind);
   if (!mode || u.down || u.build || u.deploy || u.refit || u.vacant) return 0;

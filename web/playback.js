@@ -1,3 +1,4 @@
+import { readPlan, recentPlan } from '../decisions.js';
 import { flightTicks, longestFlight } from './weapon.js';
 import { mobile, controllers as policies } from '../roster.js';
 import { INTERVAL } from '../engine.js';
@@ -9,14 +10,19 @@ import { createPolicy } from '../agents/policy.js';
 // previous snapshot is guaranteed to contain a lethal hit's target.
 function shotsAt(frame, previous) {
   const byId = new Map(previous.units.map((u) => [u.id, u.kind]));
-  return frame.shots.map((shot) => ({ ...shot, tick: frame.tick, kind: byId.get(shot.target) }));
+  return frame.shots.map((shot) => ({
+    ...shot,
+    tick: frame.tick,
+    kind: byId.get(shot.target),
+    ...(shot.bounce && { bounce: { ...shot.bounce, kind: byId.get(shot.bounce.target) } }),
+  }));
 }
 
 // A blocked mover sometimes alternates between two avoidance directions
 // on consecutive steps. Absorb that chatter only in the visual path. Its
 // endpoints, rests, firing positions and impact positions remain exact.
 function waypoints(before, frame, after, releases) {
-  const fixed = new Set(after?.shots.flatMap((s) => [s.source, s.target]));
+  const fixed = new Set(after?.shots.flatMap((s) => [s.source, s.target, s.bounce?.target]));
   for (const s of releases ?? []) fixed.add(s.source);
   return frame.units
     .filter((u) => mobile(u.kind))
@@ -39,6 +45,7 @@ export function playback(game, log) {
   const orders = log && new Map(log.orders);
   const teams = game.teams ?? [0, 1];
   const scores = scorebook(game);
+  const plans = teams.map(() => []);
   let controllers, cursor, latest;
   const archive = [],
     decoded = new Map();
@@ -86,6 +93,13 @@ export function playback(game, log) {
             ).accepted;
         for (const [team, cmd] of commands) {
           if (orders && game.apply(team, cmd) !== 'ok') continue;
+          if (cmd.decision && game.setup) {
+            const notes = plans[team];
+            if (notes.at(-1)?.tick !== frame.tick) {
+              const plan = readPlan(cmd.decision, frame.tick, game.catalog[game.setup.factions[team]]);
+              if (plan) notes.push(plan);
+            }
+          }
           if (cmd.op === 'repair') jobs.set(cmd.id, cmd.target);
         }
       }
@@ -146,6 +160,7 @@ export function playback(game, log) {
   function reset() {
     game.reset();
     scores.reset();
+    for (const list of plans) list.length = 0;
     if (!orders) controllers = teams.map((t) => createPolicy(policies[t]));
     archive.length = 0;
     decoded.clear();
@@ -214,7 +229,16 @@ export function playback(game, log) {
   }
   function stats(pov = -1) {
     const item = at(cursor);
-    return scores.read(pov === -1 ? item.score : item.decision, item.views[pov], item.frame);
+    const report = scores.read(pov === -1 ? item.score : item.decision, item.views[pov], item.frame);
+    for (const side of report.teams) {
+      if (side.hidden || side.active === false) continue;
+      const view = item.views[side.team];
+      if (!view?.strength) continue;
+      side.strength = view.strength;
+      const plan = recentPlan(plans[side.team], view.tick);
+      if (plan) side.plan = plan;
+    }
+    return report;
   }
   function history(pov = -1) {
     const item = at(cursor);

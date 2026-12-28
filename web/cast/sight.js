@@ -24,7 +24,12 @@ export function fireTiles(game, u, reach) {
   for (let y = Math.max(0, Math.round(u.y) - r); y <= Math.min(H - 1, Math.round(u.y) + r); y++)
     for (let x = Math.max(0, Math.round(u.x) - r); x <= Math.min(W - 1, Math.round(u.x) + r); x++) {
       const d = Math.hypot(x - u.x, y - u.y);
-      if (d > reach || (u.siege ? d < 2.5 : !game.clear(u, { x, y }))) continue;
+      if (
+        d > reach ||
+        d < (game.catalog?.[u.faction]?.[u.kind]?.minRange ?? 0) ||
+        (u.siege ? d < 2.5 : !game.clear(u, { x, y }))
+      )
+        continue;
       pixels[y * W + x] = 255;
     }
   return pixels;

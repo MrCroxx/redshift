@@ -117,11 +117,14 @@ impl Entity {
             return None;
         }
         let uplink = |v: &Entity| {
-            if v.team != self.team
+            if v.id == self.id
+                || v.team != self.team
                 || v.silent
                 || v.deploy > 0
                 || v.build > 0
-                || !(v.station || v.kind == BEACON || (v.kind == GUARD && v.still >= 10))
+                || !(v.station
+                    || matches!(v.kind, BEACON | NEEDLE | LENS)
+                    || (v.kind == GUARD && v.still >= 10))
             {
                 return None;
             }
@@ -174,6 +177,156 @@ mod tests {
         game.map.block.fill(false);
         game.fog.fill([0; N]);
         game
+    }
+
+    #[test]
+    fn specialist_parts_require_a_finished_lab_at_payment_only() {
+        for (side, scout, heavy, fort) in [
+            (HUMAN, OUTRIDER, BREAKER, BASTION),
+            (SHELL, SKITTER, SPITTER, SNARE),
+            (ARRAY, NEEDLE, ARC, LENS),
+        ] {
+            let mut g = open(side);
+            g.spawn(0, FACTORY, (10., 10.), false);
+            g.spawn(0, LAB, (15., 10.), true);
+            let (plant, cash) = (g.units[0].id, g.mats[0]);
+            assert_eq!(g.order(0, plant, 5, HOME, heavy as u32), 21);
+            assert_eq!(g.order(0, plant, 5, HOME, fort as u32), 1);
+            assert_eq!(g.mats[0], cash);
+            assert_eq!(g.order(0, plant, 5, HOME, scout as u32), 0);
+            g.units[1].build = 0;
+            assert_eq!(g.order(0, plant, 5, HOME, heavy as u32), 0);
+            g.units[1].hp = 0;
+            for _ in 0..TIME[scout] + TIME[heavy] + 10 {
+                g.step();
+            }
+            assert!(g.units.iter().any(|u| u.kind == scout));
+            assert!(g.units.iter().any(|u| u.kind == heavy));
+            assert_eq!(g.order(0, plant, 5, HOME, heavy as u32), 21);
+        }
+    }
+    #[test]
+    fn close_raiders_can_get_under_a_bastion_and_a_spotter_opens_the_outer_ring() {
+        let mut g = open(HUMAN);
+        g.spawn(0, BASTION, (10., 10.), false);
+        g.spawn(1, GUARD, (12., 10.), false);
+        g.spawn(1, TANK, (18., 10.), false);
+        g.see();
+        g.step();
+        assert_eq!(g.units[1].hp, profile(HUMAN, GUARD).hp);
+        assert_eq!(g.units[2].hp, profile(HUMAN, TANK).hp);
+        g.spawn(0, OUTRIDER, (11., 14.), false);
+        g.see();
+        let scout = g.units[3].id;
+        assert_eq!(g.order(0, scout, 14, HOME, 0), 0);
+        assert_eq!(g.order(0, scout, 14, HOME, 0), 11);
+        assert_eq!(g.order(0, scout, 15, HOME, 0), 1);
+        g.step();
+        assert_eq!(g.units[2].hp, profile(HUMAN, TANK).hp - 39);
+        assert_eq!(g.units[3].recovery, 149);
+    }
+    #[test]
+    fn bunker_breaker_and_shell_raider_apply_only_their_matching_bonus() {
+        for (side, attacker, target, damage) in [
+            (HUMAN, BREAKER, FACTORY, 54),
+            (HUMAN, BREAKER, TANK, 30),
+            (SHELL, SKITTER, TRUCK, 18),
+            (SHELL, SKITTER, GUARD, 13),
+        ] {
+            let mut g = open(side);
+            g.spawn(0, attacker, (10., 10.), false);
+            g.spawn(
+                1,
+                target,
+                (if attacker == BREAKER { 14. } else { 11.2 }, 10.),
+                false,
+            );
+            let before = g.units[1].hp;
+            g.see();
+            g.step();
+            assert_eq!(g.units[1].hp, before - damage);
+        }
+    }
+    #[test]
+    fn scatter_and_single_arc_resolve_in_one_volley_and_ignore_friends_and_aircraft() {
+        for (side, attacker) in [(ARRAY, ARC), (SHELL, SPITTER)] {
+            let mut g = open(side);
+            g.spawn(0, attacker, (10., 10.), false);
+            g.spawn(1, GUARD, (14., 10.), false);
+            g.spawn(1, GUARD, (14., 11.), false);
+            g.spawn(1, GUARD, (14., 8.4), false);
+            g.spawn(0, GUARD, (15., 10.), false);
+            g.spawn(1, DRONE, (14., 10.), false);
+            // Exclude damage by the independent guards.
+            for u in &mut g.units[1..] {
+                u.cd = 100;
+            }
+            g.see();
+            let hp = g.units.iter().map(|u| u.hp).collect::<Vec<_>>();
+            g.step();
+            assert_eq!(g.shots.len(), 1);
+            assert_eq!(hp[2] - g.units[2].hp, 10);
+            assert_eq!(hp[3] - g.units[3].hp, if attacker == ARC { 0 } else { 10 });
+            assert_eq!(g.units[4].hp, hp[4]);
+            assert_eq!(g.units[5].hp, hp[5]);
+            let bounced = g.shots[0].bounce;
+            if attacker == ARC {
+                assert_eq!(bounced.unwrap().0, g.units[2].id)
+            } else {
+                assert!(bounced.is_none())
+            }
+        }
+    }
+    #[test]
+    fn the_discharge_cannot_jump_to_a_hidden_enemy_or_track_it_on_the_tape() {
+        let mut g = open(ARRAY);
+        g.spawn(0, ARC, (10., 10.), false);
+        g.spawn(1, GUARD, (14., 10.), false);
+        g.spawn(1, GUARD, (16., 10.), false);
+        g.see();
+        assert_ne!(g.fog[0][cell(g.units[2].p)], 2);
+        g.step();
+        assert!(g
+            .shots
+            .iter()
+            .find(|s| s.kind == ARC)
+            .unwrap()
+            .bounce
+            .is_none());
+        assert_eq!(g.units[2].hp, profile(HUMAN, GUARD).hp);
+    }
+    #[test]
+    fn snare_coats_ground_and_listens_for_the_next_volley() {
+        let mut g = open(SHELL);
+        g.spawn(0, SNARE, (10., 10.), false);
+        g.spawn(1, GUARD, (14., 10.), false);
+        g.spawn(1, DRONE, (12., 10.), false);
+        g.see();
+        g.step();
+        assert_eq!(g.units[1].resin, SNARE_TICKS);
+        assert_eq!(g.units[2].resin, 0);
+        assert!(g.pickups.iter().any(|u| u.kind == SNARE));
+    }
+    #[test]
+    fn lens_needs_two_other_observers_and_a_moving_needle_is_one_of_them() {
+        let mut g = open(ARRAY);
+        g.spawn(0, LENS, (10., 10.), false);
+        g.spawn(1, GUARD, (17., 10.), false);
+        g.spawn(0, NEEDLE, (14., 13.), false);
+        g.units[2].cd = 100;
+        g.see();
+        g.step();
+        assert_eq!(g.units[1].hp, profile(HUMAN, GUARD).hp);
+        g.spawn(0, NEEDLE, (14., 7.), false);
+        for i in [2, 3] {
+            g.units[i].still = 0;
+            g.units[i].cd = 100;
+            g.units[i].command(MOVE, (15., 10.), 0);
+        }
+        g.step();
+        assert_eq!(g.units[0].sources, [g.units[2].id, g.units[3].id]);
+        assert_eq!(g.units[0].cd, 7);
+        assert_eq!(g.units[1].hp, profile(HUMAN, GUARD).hp - 13);
     }
 
     #[test]

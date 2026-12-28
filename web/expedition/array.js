@@ -1,3 +1,4 @@
+import { optics } from './optics.js';
 import {
   craft,
   PI,
@@ -460,14 +461,21 @@ export function array(kind, team, high) {
         e = point(0.666 * r, a, r * 0.414);
       beam(body, i % 4 ? graphite : iron, s, e, 0.065 * r, 0.067 * r);
       if (high) {
-        const p = group(body, 'sill' + i, point(r * 0.773, a, r * 0.393), [0, a, 0]);
-        box(p, graphite, [0, 0, 0], [0.107 * r, 0.184 * r, 0.092 * r], [0.28, 0, 0]);
+        // Fixed cladding shares the base draw instead of 32 moving joints.
+        box(
+          body,
+          graphite,
+          point(r * 0.773, a, r * 0.393),
+          [0.107 * r, 0.184 * r, 0.092 * r],
+          [0.28, a, 0, 'YXZ'],
+        );
         for (let j = 0; j < 3; j++)
           box(
-            p,
+            body,
             j === 0 && i % 3 === 0 ? garnet : alloy,
-            [0, r * (0.067 - j * 0.042), 0.06 * r],
+            point(r * 0.833, a, r * (0.46 - j * 0.042)),
             [0.081 * r, 0.009 * r, 0.023 * r],
+            [0, a, 0],
           );
       }
       if (i % 4 === 0) {
@@ -635,7 +643,8 @@ export function array(kind, team, high) {
       group(turret, 'muzzle', [0, 0.088, 0.639]);
     }
   }
-  if (kind === 'drone') relay();
+  if (['needle', 'arc', 'lens'].includes(kind)) optics(kind, c, { legs, lens, pin, lattice, foundation });
+  else if (kind === 'drone') relay();
   else if (kind === 'hq') observatory();
   else if (kind === 'factory') gantry();
   else if (['turret', 'prism', 'beacon'].includes(kind)) post();

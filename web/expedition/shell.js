@@ -1,3 +1,4 @@
+import { brood } from './brood.js';
 import { shieldShell } from './bulwark.js';
 import {
   craft,
@@ -542,7 +543,7 @@ export function shell(kind, team, high) {
         // A heavy off-axis ammonite carries two throbbing resin bladders.
         const spiral = group(turret, 'coil', [-0.087, 0.777, -0.157], [0.026, 0.236, -0.11]);
         whorl(spiral, [0, 0, 0], 1.034, 2.18);
-        emitter(turret, [0.395, 0.253, 0.502], 0.181);
+        emitter(turret, [0.446, 0.253, 0.534], 0.181);
         for (const s of sides) {
           const sac = group(turret, 'bladder' + s, [0.443 * s, 0.266, 0.174]);
           ball(sac, scar, [0.102 * s, 0.043, 0], [0.158, 0.226, 0.299]);
@@ -840,7 +841,8 @@ export function shell(kind, team, high) {
     }
   }
 
-  if (kind === 'drone') sail();
+  if (['skitter', 'spitter', 'snare'].includes(kind)) brood(kind, c, { feet, eyes, emitter });
+  else if (kind === 'drone') sail();
   else if (kind === 'pilot') pilot();
   else if (kind === 'hq') nursery();
   else if (kind === 'factory') hatchery();

@@ -2,11 +2,14 @@ import { W } from '../../engine.js';
 import { large, upgraded } from '../../roster.js';
 import { radarRadius, scanRadius } from '../../sensors.js';
 import { channel, reception } from '../../acoustics.js';
-import { unitName, catalogText, projectName } from '../expedition/lexicon.js';
+import { unitName, catalogText, projectName } from '../../lexicon.js';
 import { statusOf, seconds, etaText, jobLabels, percent } from './common.js';
 
 const abilities = {
   human: {
+    outrider: '移动射击 · 近程扫描 · 追踪',
+    breaker: '破障弹 · 对建筑 +24 · 穿甲 4',
+    bastion: '远程反甲 · 近处盲区 2.75 格',
     hq: '矿料回收 · 训练矿车 · 近防炮',
     factory: '装配部队 · 设定集结点',
     turret: '固定火力 · 对空警戒',
@@ -21,6 +24,9 @@ const abilities = {
     jammer: '扫描干扰 · 回波模糊',
   },
   shell: {
+    skitter: '贴身切割 · 反采集与侦察 · 静默',
+    spitter: '破片扩散 · 对地群攻 · 离壳',
+    snare: '地振监听 · 滞液减速',
     hq: '矿料回收 · 孵育 · 喷射防御',
     factory: '连续成壳 · 接续加速',
     turret: '固定喷射 · 对空防御',
@@ -37,6 +43,9 @@ const abilities = {
     reef: '修补壳体 · 空壳加速',
   },
   array: {
+    needle: '移动观测 · 被动测距 · 对空',
+    arc: '近距跳弧 · 次级伤害 10',
+    lens: '交叉观测 · 远距目视 · 对空',
     hq: '矿料回收 · 制造节点 · 光束防御',
     factory: '部队制造 · 采集节点加速',
     turret: '短轨束流 · 对空警戒',
@@ -59,7 +68,6 @@ export function visionRange(game, u) {
   return u.sight + (high ? 2.5 : 0);
 }
 const round = (v) => +v.toFixed(2);
-const scanner = (u) => u.kind === 'drone' || u.kind === 'prism' || (u.kind === 'fan' && u.station);
 const ready = (u) =>
   !u.down && !u.vacant && !u.build && !u.deploy && !u.refit && !u.silent && u.order !== 'leave';
 
@@ -69,13 +77,13 @@ export function unitInfo(game, side, u) {
   const { kind: k, faction: f } = u;
   const hidden = !!side.hidden;
   const rule = upgraded(game.catalog[f][k], k, f, hidden ? [] : side.tech);
-  const locked = !hidden && !!u.sources?.[1] && f === 'array';
-  const reach = u.siege ? 9.5 : rule.range + (locked ? (rule.fix ?? 3) : 0);
+  const locked = !hidden && !!u.sources?.[1] && !!rule.fix;
+  const gun = u.siege ? rule.siegeWeapon : rule;
+  const reach = gun.range + (locked ? rule.fix : 0);
   const sight = hidden ? rule.sight : visionRange(game, u);
   const sightLabel = !hidden && sight > u.sight ? '高地目视' : '目视';
-  const cycle = u.siege ? 26 : rule.cycle - (locked ? 4 : 0);
-  const damage = u.siege ? 56 : rule.damage;
-  const pen = u.siege ? 2 : rule.pen;
+  const cycle = gun.cycle - (locked ? rule.cycleReduction : 0);
+  const { damage, pen } = gun;
   const stats = [
     ['装甲', rule.armour],
     [sightLabel, round(sight)],
@@ -93,21 +101,30 @@ export function unitInfo(game, side, u) {
     stats.push(
       ['伤害', damage],
       ['穿甲', pen],
-      [u.siege ? '曲射' : '射程', u.siege ? '2.5–9.5' : round(reach)],
+      [
+        u.siege ? '曲射' : '射程',
+        u.siege ? '2.5–9.5' : rule.minRange ? rule.minRange + '–' + round(reach) : round(reach),
+      ],
     );
     more.push('攻击间隔 ' + seconds(cycle), rule.air ? '对地 / 对空' : '仅对地');
-    if (k === 'flak')
+    if (rule.antiAir) {
+      const air = rule.antiAir;
+      more.push('对空 ' + air.range + ' 格 · 伤害 ' + air.damage + ' · 穿甲 ' + air.pen);
+    }
+    if (rule.vsBuilding) more.push('对建筑 +' + rule.vsBuilding);
+    if (rule.vsSupport) more.push('对后勤 +' + rule.vsSupport);
+    if (rule.secondary) {
+      const effect = rule.secondary;
       more.push(
-        '对空 8.5 格 · 伤害 ' +
-          (22 + rule.damage - game.catalog[f][k].damage) +
-          ' · 穿甲 ' +
-          (1 + rule.pen),
+        (effect.mode === 'chain' ? '跳弧 ' : '破裂 ') + effect.range + ' 格 · 伤害 ' + effect.damage,
       );
+    }
     if (k === 'bulwark') more.push('正面装甲 +' + (rule.shield ?? 4));
-    if (k === 'tank' && f === 'shell' && !u.siege) more.push('黏液 ' + seconds(rule.resin ?? 25));
+    if (rule.resin && !u.siege) more.push('黏液 ' + seconds(rule.resin));
     if (u.siege) more.push('1.8 格溅射 · 有友伤');
   } else if (rule.speed) stats.push(['移速', round(speed)]);
-  if (!hidden && k === 'truck') stats.push(['货舱', u.cargo + ' 材料']);
+  if (!hidden && k === 'truck')
+    stats.push(['货舱', u.cargo + ' 材料' + (u.concentrate ? ' · 1 精材' : '')]);
   if (hidden)
     return {
       title: abilities[f][k],
@@ -179,11 +196,11 @@ export function unitInfo(game, side, u) {
     }
     if (u.pulse) lines.push('扫描脉冲 ' + seconds(u.pulse));
     else if (u.mimic) lines.push('模拟声纹 ' + seconds(u.mimic));
-    if (scanner(u)) {
+    if (rule.scanCooldown && (k !== 'fan' || u.station)) {
       const radius = scanRadius(u);
       stats.push(['扫描', radius]);
       lines.push(u.recovery ? '扫描冷却 ' + seconds(u.recovery) : '扫描就绪');
-      if (u.recovery) progress = 1 - u.recovery / { drone: 120, fan: 110, prism: 90 }[k];
+      if (u.recovery) progress = 1 - u.recovery / rule.scanCooldown;
     }
     if (channel(k)) {
       const label = channel(k) === 'air' ? '听音' : '地振';

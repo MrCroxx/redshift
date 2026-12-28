@@ -1,6 +1,6 @@
 import { HZ } from '../../engine.js';
 import { names, technology } from '../../roster.js';
-import { unitName, projectName } from '../expedition/lexicon.js';
+import { unitName, projectName } from '../../lexicon.js';
 import { portrait } from './sheet.js';
 
 export const byId = (id) => document.getElementById(id);

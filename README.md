@@ -13,7 +13,7 @@
 | 操作 | 用途 |
 | --- | --- |
 | `1` 生产 | 查看排队顺序、剩余工期、施工与研究，也能跟进抢修、改装和乘员转移。点订单定位生产者。三方模式下在列表顶部切换阵营。 |
-| `2` 编成 | 按类型轮巡机动单位和建筑。人口占用包含现存单位、已排队的订单和离壳预留。失能、空壳、改装中和正在离壳的单位不计入可战兵力。 |
+| `2` 编成 | 查看出兵依据、局部战力与守备分配，点击目标和侦察坐标移动镜头。按类型轮巡机动单位和建筑。人口占用包含现存单位、已排队的订单和离壳预留。失能、空壳、改装中和正在离壳的单位不计入可战兵力。 |
 | `3` 战损 | 分开统计被摧毁的单位和建筑。点击某一类回看最近一次损失。材料和精材按标准造价估算，含初始部队。护卫壳包含采集壳底盘，失能与接管不算摧毁。 |
 | `4` 经济 | 查看车载、累计交付和近 30 秒入库量。只计实际交付的矿石和回收材料。点场上矿脉查看余量。 |
 | `B` 战报 | 暂停并比较八项历史曲线。点曲线定位时刻，点事件回看现场，再点「返回」恢复进度和机位。时间轴上的阵营色刻度标记损失，菱形标记可直接跳转的片段。 |
@@ -31,11 +31,12 @@
 
 ```sh
 npm run ffa
-FACTIONS=shell,human,array node arena.mjs --ffa
+FACTIONS=array,shell,human REPLAY_CUE=decision node arena.mjs --ffa
 ```
 
 每次对局输出一份 `Redshift-Caldera-时间戳.html`。默认由 Foundry、Vanguard 和 Parallax 分别指挥人类、寄居种和阵列。`--ffa` 在三峰环谷使用三个不同种族，可以按队伍编号传入最多三个进程命令。
 
+- 「出兵判断」会暂停并切换到下令方，打开该方的「编成」。上述第二条命令可直接查看。
 - 「开分矿」跟随第一座分基地施工。「基地重建」只在一方进入重建倒计时，随后成功建成基地时出现。
 - 「三方交火」要求 3 秒内三支军队在同一区域实际开火，优先选三方都有持续火力的片段。
 - 在底部打开「片段」，或在文件地址后加 `#expansion`、`#rebuild`、`#crossfire`。回放从事件前切入。按 Esc 或点「自动镜头」结束特写。
@@ -80,7 +81,7 @@ npm run series
 | 时间轴 / 左右键 | 拖动后暂停。左右键每次移动 0.1 秒，按住 Shift 时每次移动 1 秒。可在特写内逐步查看。 |
 | 播放速度 | 在 0.25×、0.5×、1×、2×、4× 间循环切换。 |
 
-用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `opening`、`expansion`、`rebuild`、`crossfire`、`combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例沿用[经典测试对手](tests/fixtures/delayed.mjs)。
+用 `REPLAY_CUE` 指定打开分享文件时的镜头。可用值包括 `opening`、`decision`、`expansion`、`rebuild`、`crossfire`、`combat`、`mining`、`repair`、`damage`、`tactics`、`sound`、`tremor`、`cross`、`transfer`、`ridge`。文件地址加 `#cross` 会选第一局包含交叉观测的回放。也可指定 `#match=2&cue=cross` 或 `#match=4&cue=start`。抢修示例沿用[经典测试对手](tests/fixtures/delayed.mjs)。
 
 ```sh
 REPLAY_CUE=tactics REPLAY=Redshift-Tactics.html node arena.mjs --share
@@ -90,7 +91,7 @@ FACTIONS=classic REPLAY_CUE=repair REPLAY=Redshift-Repair.html node arena.mjs --
 
 ## 3D 资产
 
-[独立图鉴](codex.html) 收录 20 个移动单位和 18 座建筑，按种族分别计数。可以搜索、切换待机和运作、拖动施工进度，对比研究前后的参数。观战中打开「图鉴」会暂停比赛，点建筑的「建造演示」可以倒拖和暂停，关闭后回到原来的对战时刻。两处图鉴和对战共用 [Three.js 模型、材质与关节](web/expedition) 和 [Rust 名册](src/roster.rs)。远景使用轻量模型。
+[独立图鉴](codex.html) 收录 26 个移动单位和 21 座建筑，按种族分别计数。可以搜索、切换待机和运作、拖动施工进度，对比研究前后的参数。观战中打开「图鉴」会暂停比赛，点建筑的「建造演示」可以倒拖和暂停，关闭后回到原来的对战时刻。两处图鉴和对战共用 [Three.js 模型、材质与关节](web/expedition) 和 [Rust 名册](src/roster.rs)。远景使用轻量模型。
 
 [机械哥特直射车](gothic.html) 可试射并在同一机位切换新旧模型，查看正侧面、俯视、编队和线框。比赛和登陆场展台使用钳形脉冲发射器。[早期概念图](docs/world/art/gothic-foundry.png) 和 [旧模型](art/models/rover.glb) 保留供对照。
 
@@ -124,11 +125,20 @@ REPLAY=demo.html node arena.mjs '["node","agents/baseline.mjs","vanguard"]' '["n
 
 把任意一方替换为例如 `'["python3","-u","my_agent.py"]'` 即可使用 Python。进程直接在本机运行，只执行自己信任的代码。参见 [进程示例](agents/baseline.mjs) 和 [策略](agents/policy.js)。
 
+## Agent 图鉴
+
+```sh
+npm run --silent catalog
+```
+
+三族规则首包提供与该命令一致的 `roster`。用 `roster.human.breaker.production` 可以查到攻坚车的生产者、指令和实验室前置条件。每轮 `strength` 分列己方与目视敌军的机动兵力和固定防御。接入方法见 [字段表和局部战力估算示例](docs/design/agent-observations.md)。
+
 ## 内置 Agent 如何决策
 
 Foundry、Vanguard 和 Parallax 使用确定性的规则策略。每场比赛、每支队伍各有一个 `createPolicy(style)` 实例。每秒接收一次本方观察，保存首轮地图和己方上轮状态。两次决策间，模拟器执行 10 步，负责寻路、避障、自动射击和伤害结算。两次观察间被击毁的单位来不及接到撤退指令。
 
-- [全局调度](agents/policy.js) 协调生产和抢修。[三族策略](agents/expedition.js) 根据地形、可见敌军和区块报告选择哨位、侦察、补矿车和集结。[扩张与研究](agents/campaign.js) 安排工地、分矿、研究和紧急重建。[寄居种调度](agents/crews.js) 管理离壳、接管与野外监听。
+- [战线判断](agents/expedition.js) 把能及时赶到的火力和眼前的敌军作比较。兵力不足时集结或重整，出现局部优势就迎战。远处的动静先派轻型单位查证，确认矿区遇袭后按位置分兵拦截。
+- [编队与补兵](agents/manoeuvre.js) 根据已见重甲、密集编队、防御工事和飞行器调整生产，选择侦察、掩护或突袭。[扩张与研究](agents/campaign.js) 安排工地、分矿、研究和紧急重建。[寄居种调度](agents/crews.js) 管理离壳、接管与野外监听。
 - [战术决策](agents/tactics.js) 结合掉血、可见威胁、武器冷却和友军位置决定反击或后撤。友军侧移让出退路，残血单位复查落点。后排卡住时，优先保留即将开火的炮位，让后排绕行。集火会估算已分配的伤害，架设火炮会考虑友伤范围。
 - [局部路线检查](agents/field.js) 排除会擦墙、撞矿床、穿过残骸或抢占已选落点的短距离移动。战术层只用本方观察，模糊信号可引导侦察，集火需要目视目标。
 
@@ -138,25 +148,25 @@ Foundry、Vanguard 和 Parallax 使用确定性的规则策略。每场比赛、
 
 - 每个 Agent 是贯穿整场比赛的进程。每轮读一行 UTF-8 JSON，向标准输出写一行 JSON 指令数组并刷新，日志写入标准错误。空数组表示本轮保持原指令。每轮最多 64 条指令。
 - 模拟每秒 10 步，每 10 步决策一次。仍在场的 Agent 收到同一模拟时刻的独立观察。等待所有响应期间模拟时间冻结。每轮默认最长等待 5000 毫秒，可设置 `AGENT_TIMEOUT_MS`。协议错误、进程断开或超时会终止比赛并报错。
-- 队伍从 0 开始编号。基地或车间能维持生产，全部失去后有条件的队伍最多有 20 秒重新落地，详见[重建与淘汰](docs/design/expedition.md#重建与淘汰)。只剩一队时该队获胜，同时全灭或达到 6000 步记为平局。`result` 对战中为 -1，胜方为其队伍编号，平局为参赛方数量。三方混战中 2 代表紫方获胜，3 才代表平局。每轮轮换指令处理的先手方。
+- 队伍从 0 开始编号。基地或车间能维持生产，全部失去后有条件的队伍最多有 20 秒重新落地，详见[重建与淘汰](docs/design/expedition.md#重建与淘汰)。只剩一队时该队获胜，同时全灭或达到 7200 步（12 分钟）记为平局。`result` 对战中为 -1，胜方为其队伍编号，平局为参赛方数量。三方混战中 2 代表紫方获胜，3 才代表平局。每轮轮换指令处理的先手方。
 - 每轮观察含 team、faction、tick、materials、precision、own、enemies、contacts、deposits、fog、feedback。own 提供己方状态、队列、冷却和协作信息。enemies 只提供当前目视到的敌军。三族规则下的敌方 id 在首次目视时分配，仅在本方这场对局内有效。feedback 按上轮指令顺序返回 ok 或错误码。三族规则还提供本方研究 `tech` 和重建剩余步数 `rescue`，三方混战另有各方存续状态 `active` 及目视目标所属队伍 `enemies[].team`。
-- 首轮另有 map、costs、mining、sensors、hz、limit 和 interval。三族规则还提供 setup、roster、projects 和 sensors.acoustics，详见[单位与指令](docs/design/expedition.md)。costs 按类型给出材料、精材和工期步数。地图 60 × 38，坐标原点在左上，横轴向右，纵轴向下，整数为格心。terrain 和 fog 按 y × 60 + x 排列。地形值 0 至 3 依次为平地、山崖、高地、天然矿床。视野值 0 至 2 依次为未探明、已探索、当前可见。
+- 首轮另有 map、costs、mining、sensors、hz、limit 和 interval。三族规则还提供 setup、roster、rules、projects 和 sensors.acoustics，详见[单位与指令](docs/design/expedition.md)。costs 按类型给出材料、精材和工期步数。地图 96 × 70，坐标原点在左上，横轴向右，纵轴向下，整数为格心。terrain 和 fog 按 `y * map.width + x` 排列。地形值 0 至 3 依次为平地、山崖、高地、天然矿床。视野值 0 至 2 依次为未探明、已探索、当前可见。
 
 例如，三峰环谷默认人类开局可以派 4 号采矿车去建第一座车间，同时让基地增产一辆车。其他阵容用 `own` 查编号，按本方视野和建筑占地选择坐标。
 
 ```json
-[{"id":4,"op":"build","kind":"factory","x":20,"y":30},{"id":1,"op":"train","kind":"truck"}]
+[{"id":4,"op":"build","kind":"factory","x":20,"y":60},{"id":1,"op":"train","kind":"truck"}]
 ```
 
 | op | 其他字段 | 含义 |
 | --- | --- | --- |
-| silent / normal | id | guard、tank、listener、augur、lance 静默慢行或恢复正常 |
-| scan / mimic | id | 侦察机扫描、模拟重车，共用 12 秒冷却。已展开的 fan 和固定 prism 也能扫描 |
+| silent / normal | id | guard、tank、listener、augur、lance、skitter 静默慢行或恢复正常 |
+| scan / mimic | id | 侦察机扫描、模拟重车，共用 12 秒冷却。巡弋车 outrider、展开的 fan 和固定 prism 也能扫描，冷却分别为 15、11、9 秒 |
 | move / push | id, x, y | 移动或沿途交战 |
 | focus / repair | id, target | 集火可见敌人或派工程车抢修失能直射车 |
 | stop / deploy | id | 停止、切换人类或寄居种 tank 架设状态。阵列的 fan 和空载 truck 可展开 / 收拢 |
 | mine | id，可选 x 和 y | 恢复自动采矿，或指定一个矿点。已装车的矿石先送回基地。 |
-| train | id, kind | 基地训练 truck，寄居种还可训练 pilot。车间训练 guard、tank、drone 和本族专属作战或侦察单位 |
+| train | id, kind | 基地训练 truck，寄居种还可训练 pilot。车间训练 guard、tank、drone 和本族专属作战或侦察单位。breaker、spitter、arc 要求己方已有完工的 lab |
 | build | id, kind, x, y | 指定采集单位出发施工，可建 `hq`、`factory`、`lab`、`turret` 和本族专属建筑。通常需空载，落点须在己方视野与施工范围内 |
 | resume | id, target | 派采集单位接替停工项目，target 为己方工地编号，不再次收费 |
 | salvage | id | 人类采矿车驻留战场回收残骸，运回后入账 |
@@ -173,10 +183,10 @@ Foundry、Vanguard 和 Parallax 使用确定性的规则策略。每场比赛、
 
 ## 分散采矿
 
-两张双人地图各有 32 处矿脉，三峰环谷有 36 处。每张地图有 12 处富矿。普通矿储量 240，每次采 20，富矿储量 480，每次采 30。采空后留下不可通行的岩床。每轮 `deposits` 给出 `x, y, capacity, remaining`。位置与容量公开，视野外余量为 `null`。矿脉本身不提供视野。
+两张双人地图各有 48 处矿脉，其中 16 处富矿。三峰环谷有 54 处，其中 18 处富矿。普通矿储量 240，每次采 20，富矿储量 480，每次采 30。采空后留下不可通行的岩床。每轮 `deposits` 给出 `x, y, capacity, remaining`。位置与容量公开，视野外余量为 `null`。矿脉本身不提供视野。
 
 - 新车会结合当前位置和回程距离自动选矿，确认矿点采空后改派。每方在同一矿点只能分配一辆车。要改派到指定矿点，可发 `{"op":"mine","id":5,"x":4,"y":10}`。非矿格返回 `not-ore`，己方已占用返回 `ore-busy`，只给一个坐标返回 `invalid`。
-- 首轮 `mining` 中的 `cut`、`unload` 和 `payload` 分别是切削步数 30、卸货步数 6 和普通矿单车载量 20。采满才扣除储量，送到可用卸货点并卸完才入账。有完工基地时，每队每 5 步获得 1 材料、每 50 步获得 1 精材。多基地缩短运输路线，基础收入每队只算一份。
+- 首轮 `mining` 中的 `cut`、`unload` 和 `payload` 分别是切削步数 30、卸货步数 6 和普通矿单车载量 20。三族规则下，采足一车 30 份富矿的采集单位会带上 `concentrate`，卸货时另得 1 精材。残骸和未满载的矿石不提供精材。采满才扣除储量，送到可用卸货点并卸完才入账。有完工基地时，每队每 5 步获得 1 材料、每 50 步获得 1 精材。多基地缩短运输路线，基础收入每队只算一份。
 - 己方工程车 `cargo` 为车载矿石量，`fill` 为货舱充填比例，`kit` 表示是否携带抢修备件。途中改派抢修保留车载矿石，成功消耗备件。未用的备件可以继续抢修或带回基地退还 24 材料。
 - 车辆先转向再向前加速。直达线路会在空间允许时分开去程与返程，受阻后按车宽重新寻路。满载后自动选择卸货位。
 
@@ -191,13 +201,16 @@ npm run build
 cargo test --release
 npm test
 npm run fronts
+npm run trials
 npm run ffa
 npm run series
 ```
 
 `npm run build` 为观战页、图鉴与两个展台导出同一时间戳的四份 HTML，同时更新固定入口 `index.html`、`codex.html`、`showroom.html` 和 `gothic.html`，保证仓库中的链接和可复现构建。
 
-`npm run fronts` 跑 36 组对照，覆盖 9 种有序种族组合、两张地图和两种 Agent 换边顺序。`node tests/fronts.mjs --json` 输出每局指令、接收报告、交叉射击和接管次数。用 `npm run test:browser` 生成临时回放，在离线 Chromium 检查两档模型的占地、炮口朝向和自身遮挡，逐发核对六局开火和近战接触，并检查三方混战、片段跳转、图鉴施工动画、六局切换、战争迷雾、战报、机位、时间轴、窄屏触控及两个展台。浏览器测试需要 Playwright 和 Chromium，可用 PLAYWRIGHT 与 CHROMIUM 指向已有安装。
+`npm run fronts` 跑 36 组对照，覆盖 9 种有序种族组合、两张地图和两种 Agent 换边顺序。`npm run trials` 另加三族的 6 种座次，共 42 局。`node tests/fronts.mjs --rotations --json` 再轮换三方控制器，共 54 局，输出首次信号、目视和交火时间，逐局记录出兵模式、拒绝指令、探测与交叉观测等统计。
+
+用 `npm run test:browser` 生成临时回放，在离线 Chromium 检查两档模型的占地、炮口朝向和自身遮挡，逐发核对六局开火和近战接触，并检查三方混战、片段跳转、图鉴施工动画、六局切换、战争迷雾、战报、机位、时间轴、窄屏触控及两个展台。浏览器测试需要 Playwright 和 Chromium，可用 PLAYWRIGHT 与 CHROMIUM 指向已有安装。
 
 在同一台机器上用 `START=720 SPEED=4 SLOW=4 node tests/frame-times.cjs 你的回放.html` 测量自动、全图、特写镜头的帧时间和六次跳转。该命令让 Chromium 的 CPU 限速到四分之一，回放开 4 倍速。在 macOS 上可设置 `CHROMIUM_ANGLE=metal`。要覆盖首辆车出厂和第一轮交火，可用 `START=3 SPEED=4 SLOW=4 MODES=auto WARM=100 MS=17900 node tests/frame-times.cjs 你的回放.html`。
 

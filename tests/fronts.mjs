@@ -2,8 +2,8 @@
 // assignments of the controllers. Repeating deterministic games is not
 // statistical evidence of balance, so each opening is run only once.
 import { readFileSync } from 'node:fs';
-import { engine, INTERVAL } from '../engine.js';
-import { factions, landscapes } from '../roster.js';
+import { engine, INTERVAL, HZ } from '../engine.js';
+import { factions, landscapes, caldera, controllers } from '../roster.js';
 import { createPolicy } from '../agents/policy.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -11,7 +11,9 @@ const bytes = Buffer.from(html.match(/id="core">([^<]+)/)[1], 'base64');
 const inc = (counts, k) => (counts[k] = (counts[k] ?? 0) + 1);
 function run(setup, styles) {
   const game = engine(bytes, setup);
-  const decide = styles.map((s) => createPolicy(s));
+  const states = {},
+    first = {};
+  const decide = styles.map((s) => createPolicy(s, { onDecision: ({ mode }) => inc(states, mode) }));
   const contacts = {},
     actions = {},
     built = {},
@@ -29,11 +31,15 @@ function run(setup, styles) {
       peak: 0,
     };
   let f = game.state(),
-    feedback = [[], []];
+    feedback = game.teams.map(() => []);
   while (f.result < 0) {
     const views = decide.map((_, i) => game.observe(i, f, feedback[i]));
-    for (const v of views) for (const c of v.contacts) if (c.at === v.tick) inc(contacts, c.channel);
-    const orders = decide.map((agent, t) => agent(views[t]));
+    for (const v of views) {
+      if (v.contacts.length) first.signal ??= f.tick;
+      if (v.enemies.length) first.sight ??= f.tick;
+      for (const c of v.contacts) if (c.at === v.tick) inc(contacts, c.channel);
+    }
+    const orders = decide.map((agent, t) => (f.active[t] ? agent(views[t]) : []));
     const { accepted, replies } = game.resolve(f, orders);
     feedback = replies;
     for (const [team, list] of replies.entries()) {
@@ -50,6 +56,7 @@ function run(setup, styles) {
       game.step();
       f = game.state();
       details.peak = Math.max(details.peak, f.units.length);
+      if (f.shots.length) first.shot ??= f.tick;
       for (const u of f.units) {
         if (u.kind === 'reef' && u.sources[0]) details.repaired++;
         if (u.boarded) details.transfers++;
@@ -82,6 +89,8 @@ function run(setup, styles) {
     side: f.result,
     kills: f.kills,
     ...details,
+    first,
+    states,
     contacts,
     actions,
     built,
@@ -99,20 +108,64 @@ for (const map of Object.keys(landscapes))
       ]) {
         games.push(run({ map, factions: [a, b] }, styles));
       }
-const wins = {},
-  maps = {},
-  orders = games.reduce((n, g) => n + g.commands, 0);
-for (const g of games) {
-  if (g.setup.factions[0] !== g.setup.factions[1]) inc(wins, g.winner);
-  inc(maps, g.setup.map);
+if (process.argv.includes('--ffa') || process.argv.includes('--rotations')) {
+  for (const a of factions)
+    for (const b of factions)
+      if (a !== b) {
+        const setup = { ...caldera, factions: [a, b, factions.find((c) => a !== c && b !== c)] };
+        for (let turn = 0; turn < (process.argv.includes('--rotations') ? 3 : 1); turn++) {
+          games.push(
+            run(
+              setup,
+              controllers.map((_, t) => controllers[(t + turn) % controllers.length]),
+            ),
+          );
+        }
+      }
 }
+function split(rows) {
+  if (!rows.length) return;
+  const wins = {},
+    seats = {};
+  for (const g of rows) {
+    if (g.setup.factions[0] !== g.setup.factions[1]) inc(wins, g.winner);
+    if (g.winner !== 'draw') inc(seats, g.side);
+  }
+  const times = {};
+  for (const k of ['signal', 'sight', 'shot']) {
+    const values = rows
+      .map((g) => g.first[k])
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    if (!values.length) continue;
+    const n = values.length;
+    times[k] = {
+      count: n,
+      min: values[0] / HZ,
+      median: (values[Math.floor(n / 2)] + values[Math.floor((n - 1) / 2)]) / (2 * HZ),
+      max: values.at(-1) / HZ,
+    };
+  }
+  return {
+    count: rows.length,
+    times,
+    winsExcludingMirrors: wins,
+    winsBySeat: seats,
+    draws: rows.filter((g) => g.winner === 'draw').length,
+  };
+}
+const duels = split(games.filter((g) => g.styles.length === 2));
+const maps = {};
+for (const g of games) inc(maps, g.setup.map);
 const summary = {
   count: games.length,
   maps,
-  winsExcludingMirrors: wins,
-  orders,
+  winsExcludingMirrors: duels.winsExcludingMirrors,
+  orders: games.reduce((n, g) => n + g.commands, 0),
   rejected: games.reduce((n, g) => n + g.failed.length, 0),
-  draws: games.filter((g) => g.side === 2).length,
+  draws: games.filter((g) => g.winner === 'draw').length,
+  duels,
+  caldera: split(games.filter((g) => g.styles.length === 3)),
   elapsedMs: Math.round(performance.now() - start),
 };
 if (process.argv.includes('--json')) console.log(JSON.stringify({ summary, games }));
@@ -123,6 +176,8 @@ else {
       factions: g.setup.factions.join(' / '),
       orange: g.styles[0],
       ticks: g.tick,
+      sight: g.first.sight / HZ,
+      shot: g.first.shot / HZ,
       winner: g.winner,
       side: g.side,
       locks: g.locks,
@@ -132,6 +187,6 @@ else {
       rejected: g.failed.length,
     })),
   );
-  console.log(summary);
+  console.dir(summary, { depth: null });
 }
 if (summary.rejected) process.exitCode = 1;

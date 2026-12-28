@@ -7,13 +7,13 @@ import { flightTicks } from '../web/weapon.js';
 
 const a = new T.Vector3(1, 0.4, 2),
   b = new T.Vector3(6, 0.2, 2);
-function emit(faction, k) {
+function emit(faction, k, jump) {
   const scene = new T.Scene(),
     fx = ordnance(scene);
   const shot = { faction, k, source: 3, team: 0, tick: 10, salvo: 6, x: a.x, y: a.z, bx: b.x, by: b.z };
   shot.hitTick = shot.tick + flightTicks(shot);
   const path = faction === 'shell' && k !== 11 ? barragePath(shot, a, b) : null;
-  fx.emit(shot, a.clone(), b.clone(), path, 1);
+  fx.emit(shot, a.clone(), b.clone(), path, 1, jump);
   const batch = (type) => scene.children.find((m) => m.geometry.type === type);
   return {
     scene,
@@ -92,4 +92,32 @@ test('the pressure front touches the target when the valves close and dissipates
   assert(geo.attributes.color.array.every(Number.isFinite));
   melee.fx.draw(1.36);
   assert(!melee.scene.children.some((m) => m.visible));
+});
+
+test('chain fire connects precisely the two resolved victims and cannot jump without a second hit', () => {
+  const jump = new T.Vector3(7.1, 0.55, 3.85);
+  const direct = emit('array', 28),
+    chain = emit('array', 28, jump);
+  direct.fx.draw(1.04);
+  chain.fx.draw(1.04);
+  assert(chain.rays.count > direct.rays.count);
+  assert(anchor(chain.rays, direct.rays.count, false).distanceTo(b) < 1e-5);
+  assert(anchor(chain.rays, chain.rays.count - 1, true).distanceTo(jump) < 1e-5);
+  chain.fx.draw(1.22);
+  assert(!chain.rays.visible);
+});
+
+test('scythe chips stay at contact and the two resin weapons have different impacts', () => {
+  const scythe = emit('shell', 25);
+  assert.equal(scythe.shot.tick, scythe.shot.hitTick);
+  scythe.fx.draw(1.05);
+  assert(!scythe.rays.visible && scythe.tips.visible);
+  for (let i = 0; i < scythe.tips.count; i++) assert(anchor(scythe.tips, i, true).distanceTo(b) < 0.5);
+  const burst = emit('shell', 26),
+    trap = emit('shell', 30);
+  for (const e of [burst, trap]) {
+    e.fx.draw(1.37);
+    assert(e.cloud.visible && !e.rays.visible);
+  }
+  assert(burst.cloud.count > trap.cloud.count);
 });

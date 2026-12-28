@@ -21,6 +21,14 @@ pub extern "C" fn order(team: usize, id: u32, op: u8, x: f32, y: f32, arg: u32) 
     GAME.with(|c| c.borrow_mut().order(team, id, op, (x, y), arg))
 }
 #[no_mangle]
+pub extern "C" fn board_width() -> usize {
+    W
+}
+#[no_mangle]
+pub extern "C" fn board_height() -> usize {
+    H
+}
+#[no_mangle]
 pub extern "C" fn ground() -> *const u8 {
     GAME.with(|c| c.borrow().map.ground.as_ptr())
 }
@@ -142,9 +150,11 @@ pub extern "C" fn view() -> *const f32 {
                         u.builder as f32
                     },
                     u.growing as u8 as f32,
+                    u.concentrate as u8 as f32,
                 ]);
             }
             for s in &g.shots {
+                let (chain, end) = s.bounce.unwrap_or((0, (0., 0.)));
                 a.extend([
                     s.src.0,
                     s.src.1,
@@ -155,6 +165,9 @@ pub extern "C" fn view() -> *const f32 {
                     s.source as f32,
                     s.target as f32,
                     s.salvo as f32,
+                    chain as f32,
+                    end.0,
+                    end.1,
                 ]);
             }
             for (i, &(x, y)) in g.map.seams.iter().enumerate() {
@@ -237,6 +250,25 @@ pub extern "C" fn catalog(f: usize) -> *const f32 {
                 PRICE[k] as f32,
                 RARE[k] as f32,
                 TIME[k] as f32,
+                min_range(k),
+                advanced(k) as u8 as f32,
+                moves_firing(f, k) as u8 as f32,
+                scans(k) as f32,
+                impact_bonus(k, HQ) as f32,
+                impact_bonus(k, TRUCK) as f32,
+                if k == ARC {
+                    ARC_RADIUS
+                } else if k == SPITTER {
+                    BURST_RADIUS
+                } else {
+                    0.
+                },
+                match k {
+                    ARC => ARC_DAMAGE,
+                    SPITTER => BURST_DAMAGE,
+                    _ => 0,
+                } as f32,
+                if k == SNARE { SNARE_TICKS as f32 } else { 0. },
             ]);
         }
         a.as_ptr()

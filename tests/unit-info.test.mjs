@@ -35,6 +35,15 @@ test('every field guide entry has a live card, and identified opponents disclose
     for (const [k, rule] of Object.entries(list)) {
       const u = unit(g, f, k);
       const info = unitInfo(g, side, u);
+      if (rule.scanCooldown) {
+        const scanning = unitInfo(g, side, {
+          ...u,
+          station: k === 'fan',
+          recovery: rule.scanCooldown / 2,
+        });
+        assert.match(scanning.live, /扫描冷却/);
+        assert.equal(scanning.progress, 0.5);
+      }
       assert(info.title && info.description && info.live && info.status, f + '/' + k);
       assert(!/NaN|undefined|Infinity/.test(JSON.stringify(info)));
       assert(
@@ -64,7 +73,7 @@ test('every field guide entry has a live card, and identified opponents disclose
       assert.deepEqual(enemy, unitInfo(g, { hidden: true }, u));
       n++;
     }
-  assert.equal(n, 38);
+  assert.equal(n, 47);
 });
 
 test('the card follows the paid construction clock, debuffs, cross-fixes and actual weapon modes', () => {

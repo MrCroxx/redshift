@@ -236,7 +236,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const SITE: P = (20., 30.);
+    const SITE: P = (20., 60.);
     fn ordered(faction: usize) -> (Game, u32) {
         let mut g = Game::caldera([faction, HUMAN, ARRAY]);
         let worker = g.units[1].id;
@@ -291,7 +291,7 @@ mod tests {
             assert_eq!(left, remaining(&g));
             assert_eq!(g.units.iter().find(|u| u.id == site).unwrap().builder, 0);
             for x in [21., 23.] {
-                g.spawn(0, TRUCK, (x, 26.), false);
+                g.spawn(0, TRUCK, (x, SITE.1 - 4.), false);
             }
             let n = g.units.len();
             let cost = g.mats[0];

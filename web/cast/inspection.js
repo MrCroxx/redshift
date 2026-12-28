@@ -1,6 +1,6 @@
 import { large } from '../../roster.js';
 import { clamp } from '../kinematics.js';
-import { unitName } from '../expedition/lexicon.js';
+import { unitName } from '../../lexicon.js';
 import { byId, fill, icon, stamp, faction, updateText } from './common.js';
 import { portrait } from './sheet.js';
 import { sightTiles, fireTiles } from './sight.js';
@@ -69,7 +69,10 @@ export function inspectionCard({ scene, nav, game, toast }) {
         ? '当前不可见 · 余量未知'
         : d.remaining === 0
           ? '矿脉枯竭'
-          : '已采出 ' + (d.capacity - d.remaining) + ' · 每车 ' + (d.capacity > 240 ? 30 : 20),
+          : '已采出 ' +
+            (d.capacity - d.remaining) +
+            ' · 每车 ' +
+            (d.capacity > 240 ? (game.setup ? '30 材料 · 1 精材' : 30) : 20),
     );
     card.querySelector('.meter i').style.width = (known ? d.remaining / d.capacity : 0) * 100 + '%';
   }

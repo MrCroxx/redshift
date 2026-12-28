@@ -78,6 +78,7 @@ pub struct Entity {
     aim: f32,
     work: u32,
     cargo: i32,
+    concentrate: bool,
     kit: bool,
     drive_speed: f32,
     bay: Option<P>,
@@ -239,6 +240,7 @@ pub struct Shot {
     pub source: u32,
     pub target: u32,
     pub salvo: u32,
+    pub bounce: Option<(u32, P)>,
     pub src: P,
     pub end: P,
     pub kind: usize,
@@ -366,7 +368,11 @@ impl Game {
             still: 0,
             sources: [0; 2],
             relays: [0; 2],
-            crew_hp: if faction == SHELL && matches!(k, TRUCK | GUARD | TANK | BULWARK | WARDEN) {
+            crew_hp: if faction == SHELL
+                && matches!(
+                    k,
+                    TRUCK | GUARD | TANK | BULWARK | WARDEN | SKITTER | SPITTER
+                ) {
                 profile(SHELL, PILOT).hp
             } else {
                 0
@@ -407,6 +413,7 @@ impl Game {
             aim: face,
             work: 0,
             cargo: 0,
+            concentrate: false,
             kit: false,
             drive_speed: 0.,
             bay: None,
@@ -606,9 +613,20 @@ impl Game {
             if (!self.expedition && k > DRONE)
                 || !allowed(faction, k)
                 || !((kind == HQ && matches!(k, TRUCK | PILOT))
-                    || (kind == FACTORY && (GUARD..=LANCE).contains(&k)))
+                    || (kind == FACTORY
+                        && ((GUARD..=LANCE).contains(&k) || (OUTRIDER..=ARC).contains(&k))))
             {
                 return 1;
+            }
+            // A finished lab unlocks the heavy specialist. Once fabricated
+            // parts are paid for, destroying the lab cannot cancel the queue.
+            if advanced(k)
+                && !self
+                    .units
+                    .iter()
+                    .any(|v| v.team == t && v.kind == LAB && v.build == 0)
+            {
+                return 21;
             }
             if self.units[i].queue.len() >= 5 {
                 return 6;
@@ -650,21 +668,23 @@ impl Game {
             return self.connect(i, arg);
         }
         if op == 14
-            && (kind == PRISM
-                || (kind == FAN && self.units[i].station && self.units[i].deploy == 0))
+            && scans(kind) != 0
+            && (kind != FAN || (self.units[i].station && self.units[i].deploy == 0))
         {
             let u = &mut self.units[i];
             if u.recovery > 0 {
                 return 11;
             }
-            u.recovery = if kind == PRISM { 90 } else { 110 };
+            u.recovery = scans(kind);
             u.pulse = 11;
             return 0;
         }
         if !mobile(kind) {
             return 1;
         }
-        if matches!(op, 12 | 13) && matches!(kind, GUARD | TANK | LISTENER | AUGUR | LANCE) {
+        if matches!(op, 12 | 13)
+            && matches!(kind, GUARD | TANK | LISTENER | AUGUR | LANCE | SKITTER)
+        {
             let u = &mut self.units[i];
             if u.deploy > 0 || u.siege {
                 return 8;
@@ -675,17 +695,13 @@ impl Game {
             }
             return 0;
         }
-        if matches!(op, 14 | 15) && kind == DRONE {
+        if op == 15 && kind == DRONE {
             let u = &mut self.units[i];
             if u.recovery > 0 {
                 return 11;
             }
-            u.recovery = 120;
-            if op == 14 {
-                u.pulse = 11;
-            } else {
-                u.mimic = 61;
-            }
+            u.recovery = scans(kind);
+            u.mimic = 61;
             return 0;
         }
         if self.units[i].silent && matches!(op, PUSH | FOCUS | 8) {
@@ -928,7 +944,13 @@ impl Game {
             if k == TRUCK && u.order == HARVEST {
                 let load = u.cargo;
                 self.ore.haul(u, &self.map, &snapshot, &mut self.mats[t]);
+                // Only a completed rich cut carries concentrate. A wreck
+                // worth the same amount or a refund is not a mineral load.
+                if self.expedition && load == 0 && u.cargo == mining::RICH_PAYLOAD {
+                    u.concentrate = true;
+                }
                 if load > 0 && u.cargo == 0 {
+                    self.fine[t] += i32::from(std::mem::take(&mut u.concentrate));
                     self.events.push(Event::new(Change::Delivery, u, load));
                 }
                 continue;
@@ -956,10 +978,7 @@ impl Game {
             let mut min = f32::MAX;
             let range = if u.siege { 9.5 } else { spec.range };
             let mut lock = None;
-            if !u.silent
-                && range > 0.
-                && (u.order != MOVE || (k == GUARD && u.faction != SHELL) || k == FLAK)
-            {
+            if !u.silent && range > 0. && (u.order != MOVE || moves_firing(u.faction, k)) {
                 for (i, e) in snapshot.iter().enumerate() {
                     if e.team == t || (!spec.air && e.kind == DRONE) || self.fog[t][cell(e.p)] < 2 {
                         continue;
@@ -969,7 +988,7 @@ impl Game {
                         u.goal = e.p;
                     }
                     // Indirect fire can use a spotter on the other side of a ridge.
-                    let cross = if (k == LANCE || (k == TANK && u.faction == ARRAY))
+                    let cross = if (matches!(k, LANCE | LENS) || (k == TANK && u.faction == ARRAY))
                         && d <= range + u.fix_bonus()
                     {
                         u.crossfix(e, &snapshot, &self.map)
@@ -984,6 +1003,7 @@ impl Game {
                         range
                     };
                     if d > reach
+                        || d < min_range(k)
                         || u.siege && d < 2.5
                         || !u.siege && e.kind != DRONE && !self.map.los(u.p, e.p)
                     {
@@ -1048,7 +1068,46 @@ impl Game {
                         let arm = v.defence((f - v.aim).cos());
                         (n - (arm - pen).max(0)).max(1)
                     };
-                    dmg[i][t] += hit(e, amount + u.strike());
+                    dmg[i][t] += hit(e, amount + u.strike() + impact_bonus(k, e.kind));
+                    let mut bounce = None;
+                    if k == SPITTER {
+                        // The cyst fragments on contact. Cover stops the burst.
+                        // The scatter is physical, never an extra optical report.
+                        for (j, v) in snapshot.iter().enumerate() {
+                            if i != j
+                                && v.team != t
+                                && v.kind != DRONE
+                                && dist(v.p, e.p) < BURST_RADIUS
+                                && self.map.los(e.p, v.p)
+                            {
+                                dmg[j][t] += hit(v, BURST_DAMAGE);
+                            }
+                        }
+                    }
+                    if k == ARC {
+                        // A single targeted discharge can only hop to another
+                        // visible ground contact. Keep the exact endpoint on
+                        // the spectator tape even if both targets die.
+                        if let Some((j, v)) = snapshot
+                            .iter()
+                            .enumerate()
+                            .filter(|(j, v)| {
+                                *j != i
+                                    && v.team != t
+                                    && v.kind != DRONE
+                                    && self.fog[t][cell(v.p)] == 2
+                                    && dist(v.p, e.p) <= ARC_RADIUS
+                                    && self.map.los(e.p, v.p)
+                            })
+                            .min_by(|(_, a), (_, b)| dist(a.p, e.p).total_cmp(&dist(b.p, e.p)))
+                        {
+                            dmg[j][t] += hit(v, ARC_DAMAGE);
+                            bounce = Some((v.id, v.p));
+                        }
+                    }
+                    if k == SNARE && mobile(e.kind) {
+                        coated[i] = coated[i].max(SNARE_TICKS);
+                    }
                     // A direct hit from a coiled shell gums up ground locomotion.
                     // Apply it after both sides move, so turn order cannot
                     // change the duration. Further hits refresh the coating.
@@ -1069,6 +1128,7 @@ impl Game {
                     }
                     self.shots.push(Shot {
                         source: u.id,
+                        bounce,
                         target: e.id,
                         salvo: u.salvo,
                         src: u.p,
@@ -1102,7 +1162,7 @@ impl Game {
                 snapshot
                     .iter()
                     .filter(|v| {
-                        matches!(v.kind, LISTENER | MICROPHONE | AUGUR | WELL | PILOT)
+                        matches!(v.kind, LISTENER | MICROPHONE | AUGUR | WELL | PILOT | SNARE)
                             && v.build == 0
                             && !v.down
                     })

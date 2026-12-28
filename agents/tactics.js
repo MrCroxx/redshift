@@ -1,3 +1,4 @@
+import { hit } from '../field-guide.js';
 import { bearing, combat, dist, gap, large, radius, range, segmentDistance, step } from './field.js';
 
 const angles = [0, 0.5, -0.5, 1, -1, 1.42, -1.42];
@@ -24,23 +25,25 @@ const priority = {
   jammer: 3,
   beacon: 5,
   prism: 5,
+  outrider: 7,
+  breaker: 12,
+  skitter: 8,
+  spitter: 11,
+  needle: 9,
+  arc: 11,
+  bastion: 11,
+  snare: 9,
+  lens: 10,
+  lab: 4,
 };
 const expectedHit = (u, e) =>
-  u.stats
-    ? Math.max(
-        1,
-        (u.kind === 'flak' && e.kind === 'drone' ? 22 : u.stats.damage) -
-          Math.max(0, (e.stats?.armour || 0) - u.stats.pen),
-      )
-    : u.kind === 'guard'
-      ? 8 - armor[e.kind]
-      : 34 - Math.max(0, armor[e.kind] - 2);
+  u.stats ? hit(u, e) : u.kind === 'guard' ? 8 - armor[e.kind] : 34 - Math.max(0, armor[e.kind] - 2);
 const harm = (u) =>
   u.siege ? 56 : u.stats?.damage || { tank: 33, guard: 7, turret: 16, hq: 10 }[u.kind] || 0;
 
 export function tactics(view, field, states, force, home, order) {
   const { own, enemies, tick } = view;
-  const guns = enemies.filter((e) => !e.down && !e.vacant && range(e));
+  const guns = enemies.filter((e) => !e.down && !e.vacant && !e.constructing && range(e));
   const friendly = own.filter(combat);
   const active = force.filter((u) => !u.deploy && !u.siege && !u.silent);
   const available = new Set(active);
@@ -53,7 +56,8 @@ export function tactics(view, field, states, force, home, order) {
     available.delete(u);
     mem(u).moving = intent;
   }
-  const exposure = (p) => guns.reduce((value, e) => value + (field.inRange(e, p, e, 0.4) ? harm(e) : 0), 0);
+  const exposure = (p) =>
+    guns.reduce((value, e) => value + (field.inRange(e, p, e, 0.4) ? harm(e) : 0), 0);
   // Shift the blocker sideways to a separate patch of ground. Never ask
   // both units to dodge each other, or send the screening unit into more fire.
   function shoulder(blocker, from, to, urgent) {
@@ -194,7 +198,8 @@ export function tactics(view, field, states, force, home, order) {
         targets = enemies.filter((e) => !e.down && e.kind !== 'drone' && gap(u, e) <= 9.5);
       const close = guns.some((e) => dist(u, e) < 4.6 && field.inRange(e, u, e, 1));
       const unsafe = targets.some(
-        (e) => gap(u, e) >= 2.5 && own.some((v) => v.id !== u.id && v.kind !== 'drone' && dist(v, e) < 1.85),
+        (e) =>
+          gap(u, e) >= 2.5 && own.some((v) => v.id !== u.id && v.kind !== 'drone' && dist(v, e) < 1.85),
       );
       if (u.siege) {
         if (targets.length) m.spotted = tick;
@@ -215,7 +220,10 @@ export function tactics(view, field, states, force, home, order) {
               e.kind !== 'drone' &&
               friendly.some(
                 (v) =>
-                  v !== u && dist(v, e) < dist(u, e) - 1.2 && dist(u, v) < 6.6 && !(mem(v)?.fallUntil > tick),
+                  v !== u &&
+                  dist(v, e) < dist(u, e) - 1.2 &&
+                  dist(u, v) < 6.6 &&
+                  !(mem(v)?.fallUntil > tick),
               ))),
       );
       if (!siege) continue;
@@ -311,7 +319,13 @@ export function tactics(view, field, states, force, home, order) {
               : (priority[e.kind] ?? 1)) +
           (remaining <= 0 ? -30 : remaining <= expectedHit(u, e) ? 8 : 5 * (1 - remaining / e.max)) -
           gap(u, e) * 0.45 +
-          (m.focus === e.id ? 0.5 : 0);
+          (m.focus === e.id ? 0.5 : 0) +
+          (u.stats?.vsBuilding && !radius(e) && e.kind !== 'drone' ? 6 : 0) +
+          (u.stats?.bonusTargets?.includes(e.kind) ? 7 : 0) +
+          (u.stats?.secondary &&
+          enemies.some((v) => v !== e && v.kind !== 'drone' && dist(e, v) < u.stats.secondary.range)
+            ? 3
+            : 0);
         if (value > score) {
           score = value;
           target = e;

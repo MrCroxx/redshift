@@ -44,7 +44,9 @@ function paving(x, z, aprons) {
 }
 function surface(land, sides, aprons) {
   const canvas = document.createElement('canvas'),
-    s = 38;
+    // Keep even the enlarged marchlands inside a 4096 texture. Detail
+    // normals and surface wear are tiled in world space, independently.
+    s = Math.min(38, Math.floor(4096 / Math.max(DX, DZ)));
   canvas.width = DX * s;
   canvas.height = DZ * s;
   const g = canvas.getContext('2d'),
@@ -94,18 +96,37 @@ function surface(land, sides, aprons) {
         g.restore();
       }
   }
-  for (let t = 0; t < 2; t++) {
-    g.save();
-    if (t) {
-      g.translate(W - 1, H - 1);
-      g.rotate(Math.PI);
+  // Heavy traffic radiates from each real apron. Keep the side routes
+  // visible past the first ridge, including Caldera's rear mineral belts.
+  if (aprons.length === 3) {
+    for (let t = 0; t < 2; t++) {
+      g.save();
+      if (t) {
+        g.translate(W, 0);
+        g.scale(-1, 1);
+      }
+      road(new Path2D('M9 62 Q16 61 21 59 Q26 58 29 54 C34 52 36 47 39 45 L48 43'), 1.35);
+      road(new Path2D('M16 62 C25 63 34 61 40 60 L48 59'), 1.08);
+      road(new Path2D('M16 62 Q12 59 14 51 C13 43 16 40 21 38 L25 34'), 0.82);
+      road(new Path2D('M48 8 C46 14 43 16 41 20 Q39 26 34 28 L29 31'), 0.93);
+      g.restore();
     }
-    road(new Path2D('M3 14 Q5 22 9 24 Q13 25 13 28 C14 31 19 30 24 31 L36 31'), 1.1);
-    road(new Path2D('M4 14 Q8 11 14 8 C19 5 26 6 34 6'), 1);
-    road(new Path2D('M7 21 C12 22 14 19 19 19 L30 18 Q36 18 41 19'), 1.25);
-    road(new Path2D('M8 21 Q11 18 11 14'), 0.8);
-    g.restore();
-  }
+    road(new Path2D('M35 12 Q44 9 48 8 Q55 7 61 10'), 0.97);
+    road(new Path2D('M48 8 C50 17 44 20 44 26 C44 29 49 31 48 43'), 1.26);
+  } else
+    for (let t = 0; t < 2; t++) {
+      g.save();
+      if (t) {
+        g.translate(W - 1, H - 1);
+        g.rotate(Math.PI);
+      }
+      road(new Path2D('M3 14 Q5 22 9 24 Q13 25 13 28 C14 31 19 30 24 31 Q38 29 47 35'), 1.1);
+      road(new Path2D('M4 14 Q8 11 14 8 C19 5 26 6 34 6 Q43 8 46 16'), 1);
+      road(new Path2D('M7 21 C12 22 14 19 19 19 L30 18 Q39 18 43 21 Q40 30 48 35'), 1.25);
+      road(new Path2D('M8 21 Q11 18 11 14'), 0.8);
+      road(new Path2D('M12 29 C12 33 20 37 18 42 Q16 51 8 52'), 0.87);
+      g.restore();
+    }
 
   // The ash gives way to modular load-bearing plates under the permanent
   // landing aprons. Paint them into the ground so ruts and shadows cross

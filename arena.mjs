@@ -1,3 +1,4 @@
+import { decisionCue } from './decisions.js';
 import { skirmishes } from './skirmish.js';
 import { signalReplay, terrainReplay } from './signal-replay.mjs';
 import { formations, config, firingDistance, caldera, controllers, teamNames } from './roster.js';
@@ -17,6 +18,13 @@ const melee = args[0] === '--ffa';
 const share = series || melee || args[0] === '--share';
 if (share) args.shift();
 const bytes = Buffer.from(template.match(/id="core">([^<]+)/)[1], 'base64');
+if (args[0] === '--catalog') {
+  const g = engine(bytes, caldera);
+  const { hz, interval, limit, rules, roster, projects, mining, sensors } = g.observe(0, g.state());
+  // Match-independent, so a client can inspect both armies before launching.
+  console.log(JSON.stringify({ hz, interval, limit, rules, roster, projects, mining, sensors }));
+} else await main();
+
 function connect(spec, team) {
   const cmd = spec ? JSON.parse(spec) : [process.execPath, baseline, controllers[team]];
   if (!Array.isArray(cmd) || !cmd.length || !cmd.every((v) => typeof v === 'string'))
@@ -223,6 +231,7 @@ async function play(setup) {
     return {
       ...(setup && { setup, ...acoustics.best, ...terrain.best, cross, transfer }),
       ...meetings?.summary(),
+      decision: decisionCue(orders, setup, game.catalog),
       combat: firstVolley ?? firstShot,
       damage,
       repair,
@@ -239,51 +248,57 @@ async function play(setup) {
   }
 }
 
-const cue = process.env.REPLAY_CUE || (series || melee ? 'opening' : 'combat');
-if (
-  ![
-    'opening',
-    'crossfire',
-    'expansion',
-    'rebuild',
-    'combat',
-    'mining',
-    'repair',
-    'damage',
-    'tactics',
-    'sound',
-    'tremor',
-    'cross',
-    'transfer',
-    'ridge',
-  ].includes(cue)
-)
-  throw Error('Unknown replay cue: ' + cue);
-const selected = melee
-  ? config({ factions: process.env.FACTIONS?.split(',') ?? caldera.factions, map: caldera.map })
-  : process.env.FACTIONS === 'classic'
-    ? null
-    : config({
-        factions: process.env.FACTIONS?.split(',') ?? formations[0].factions,
-        map: process.env.BATTLEFIELD || undefined,
-      });
-const matches = [];
-for (const setup of series ? formations : [selected]) matches.push(await play(setup));
-const log = series ? { matches } : matches[0];
-const page =
-  share && matches.some((m) => m[cue])
-    ? template.replace('<main>', '<main data-cue="' + cue + '">')
-    : template;
-const output = writeTimestampedHtml(
-  process.env.REPLAY ||
-    (series
-      ? 'Redshift-Fronts'
-      : selected?.map === caldera.map
-        ? 'Redshift-Caldera'
-        : share
-          ? 'Redshift'
-          : 'match'),
-  page.replace('id="record">null', () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c')),
-);
-const brief = (log) => ({ ...log, orders: log.orders.length });
-console.log(JSON.stringify({ ...(series ? { matches: matches.map(brief) } : brief(log)), output }));
+async function main() {
+  const cue = process.env.REPLAY_CUE || (series || melee ? 'opening' : 'combat');
+  if (
+    ![
+      'opening',
+      'decision',
+      'crossfire',
+      'expansion',
+      'rebuild',
+      'combat',
+      'mining',
+      'repair',
+      'damage',
+      'tactics',
+      'sound',
+      'tremor',
+      'cross',
+      'transfer',
+      'ridge',
+    ].includes(cue)
+  )
+    throw Error('Unknown replay cue: ' + cue);
+  const selected = melee
+    ? config({ factions: process.env.FACTIONS?.split(',') ?? caldera.factions, map: caldera.map })
+    : process.env.FACTIONS === 'classic'
+      ? null
+      : config({
+          factions: process.env.FACTIONS?.split(',') ?? formations[0].factions,
+          map: process.env.BATTLEFIELD || undefined,
+        });
+  const matches = [];
+  for (const setup of series ? formations : [selected]) matches.push(await play(setup));
+  const log = series ? { matches } : matches[0];
+  const page =
+    share && matches.some((m) => m[cue])
+      ? template.replace('<main>', '<main data-cue="' + cue + '">')
+      : template;
+  const output = writeTimestampedHtml(
+    process.env.REPLAY ||
+      (series
+        ? 'Redshift-Fronts'
+        : selected?.map === caldera.map
+          ? 'Redshift-Caldera'
+          : share
+            ? 'Redshift'
+            : 'match'),
+    page.replace(
+      'id="record">null',
+      () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c'),
+    ),
+  );
+  const brief = (log) => ({ ...log, orders: log.orders.length });
+  console.log(JSON.stringify({ ...(series ? { matches: matches.map(brief) } : brief(log)), output }));
+}

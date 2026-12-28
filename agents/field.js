@@ -77,13 +77,16 @@ export function field(map, { own, enemies }) {
       !u.build &&
       !u.silent &&
       !u.deploy &&
-      (u.station || u.kind === 'beacon' || (u.kind === 'guard' && u.still >= 10)),
+      (u.station ||
+        ['beacon', 'needle', 'lens'].includes(u.kind) ||
+        (u.kind === 'guard' && u.still >= 10)),
   );
   const drones = own.filter((u) => u.kind === 'drone');
-  function bearingPair(p, e) {
+  function bearingPair(p, e, shooter = p) {
     if (e.kind === 'drone') return null;
     const seen = [];
     for (const v of eyes) {
+      if (v === shooter || (shooter.id != null && v.id === shooter.id)) continue;
       const reach = v.sight + (level(v) ? 2.5 : level(e) ? -1.75 : 0);
       const a = dist(v, e);
       if (a > reach || !clear(v, e, 0)) continue;
@@ -102,16 +105,18 @@ export function field(map, { own, enemies }) {
     return null;
   }
   function inRange(u, e, p = u, pad = 0) {
-    if (u.down || u.vacant || !range(u) || (!supportsAir(u.kind) && e.kind === 'drone')) return false;
+    if (u.down || u.vacant || u.constructing || !range(u) || (!supportsAir(u.kind) && e.kind === 'drone'))
+      return false;
     const d = gap(p, e);
+    if (d < (u.stats?.minRange ?? 0)) return false;
     const reach = u.kind === 'flak' && e.kind === 'drone' ? 8.5 : range(u);
     const extra =
       d > reach + pad &&
       d <= reach + pad + (u.stats?.fix ?? 3) &&
       u.faction === 'array' &&
-      (u.kind === 'lance' || u.kind === 'tank') &&
+      ['lance', 'tank', 'lens'].includes(u.kind) &&
       u.team === own[0]?.team &&
-      bearingPair(p, e);
+      bearingPair(p, e, u);
     return (d <= reach + pad || !!extra) && (u.siege ? d >= 2.5 : e.kind === 'drone' || clear(p, e, 0));
   }
   // Reserve landing positions, not the whole route. Allow allies to vacate a
@@ -143,5 +148,5 @@ export function field(map, { own, enemies }) {
     }
     return blockers;
   }
-  return { clear, inRange, bearingPair, lane, reserved, at };
+  return { clear, inRange, bearingPair, lane, reserved, at, high: level };
 }
