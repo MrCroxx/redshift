@@ -121,3 +121,37 @@ dd.up{color:var(--team)}
  .wordmark svg,nav .glyph{display:none}
  #motion{left:13px}#tools{right:13px}
 }
+
+#categories{display:flex;justify-content:space-between;gap:2px;padding:0 12px 5px}
+#categories button{font-size:11px;line-height:2.3;white-space:nowrap;border-bottom:1px solid transparent}
+#categories [aria-pressed=true]{border-color:currentColor}
+#origin,#code{font-size:11px;letter-spacing:.08em}
+.cost,.requires,#ties div{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.cost{width:100%;padding-block:3px}
+#ties{margin:8px 0 12px;color:var(--sub);font-size:12px}
+#ties div{margin-top:7px}
+#ties button,#experiment button,#lab{color:var(--team)}
+#ties button{letter-spacing:.03em;white-space:nowrap}
+#all-projects{font-size:11px}
+#lab:not(:empty){display:block;float:right;margin:0 0 7px 9px;font-size:11px}
+#projects{row-gap:9px}
+#experiment:before{content:'';display:block;clear:both}
+#facts .up{font-size:12px;color:var(--team)}
+#facts div{gap:5px;flex-wrap:wrap}
+#facts dd{margin-inline-start:auto}
+#shelf .study{font-size:12px;gap:4px}
+#shelf .study .portrait{width:32px;height:32px}
+@media(min-width:861px) and (max-width:1100px){
+ #categories{padding:0 10px}
+ #shelf .study{font-size:11px}
+}
+@media(max-width:860px){
+ .library{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:34px 68px}
+ #categories{grid-row:1;padding:0 16px;border-bottom:1px solid var(--line);align-items:center}
+ #categories button{font-size:12px;padding:2px 4px}
+ .library .query{top:34px;height:68px}
+ #shelf{grid-row:2;min-width:0;width:100%}
+ #shelf .study{font-size:11px}
+ #shelf .item{flex-shrink:0}
+ .plate{min-width:0}
+}

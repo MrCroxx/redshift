@@ -1,3 +1,5 @@
+import { outpost } from './outposts.js';
+import { convoy } from './convoy.js';
 import { aerospace } from './aerospace.js';
 import {
   craft,
@@ -568,7 +570,10 @@ export function armour(kind, team, high) {
     }
     group(gun, 'muzzle', [0, 0, 0.624]);
   }
-  if (kind === 'outrider') scout();
+  if (['spectrum', 'flakpost', 'depot', 'works'].includes(kind)) outpost(kind, c);
+  else if (['marksman', 'tender', 'ram', 'howler'].includes(kind))
+    convoy(kind, c, { wheel, tracks, vent, hub, optic });
+  else if (kind === 'outrider') scout();
   else if (kind === 'breaker') siege();
   else if (kind === 'bastion') battery();
   else aerospace(kind, c, { wheel, vent, optic, hub });
@@ -577,7 +582,7 @@ export function armour(kind, team, high) {
 
 export function driveArmour(parts, p, scale) {
   const travel = p.stride / scale;
-  if (parts.Turret?.userData.lift) parts.Turret.position.y = parts.Turret.userData.rest.p.y;
+
   for (const s of sides) {
     const aerial = parts['aerial' + s];
     if (aerial) {

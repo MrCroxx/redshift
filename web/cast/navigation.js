@@ -125,7 +125,7 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
     centre(target.x, target.y, span * clamp(aspect / 1.75, 0.76, 1.5), instant);
     ui();
   }
-  function survey(u, reach, approach) {
+  function survey(u, reach, approach, instant = false) {
     enter();
     if (approach?.length) {
       const points = [u, ...approach];
@@ -144,7 +144,7 @@ export function navigation({ scene, pose, units, deposits, begin, change, probe,
     // The offset is in the camera's frame. A target has no pitch or yaw.
     const inset = approach && field.clientWidth > 700 ? -115 : 0;
     const shift = offset(manual, inset, 0, width / field.clientWidth);
-    centre(u.x + shift.x, u.y + shift.y, width);
+    centre(u.x + shift.x, u.y + shift.y, width, instant);
   }
   function follow() {
     const u = get(chosen);

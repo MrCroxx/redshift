@@ -96,14 +96,18 @@ __CAST_CSS__
           <div id="cuts" aria-label="片段标记">
             <button id="moments">关键帧</button>
             <button id="decision" hidden>出兵判断</button>
+            <button id="signature" hidden>探测信号</button>
+            <button id="discovery" hidden>侦察发现</button>
+            <button id="response" hidden>应对命令</button>
+            <button id="airbattle" hidden>空中交火</button>
             <button id="mobilize" hidden>精材赶工</button>
             <button id="incursion" hidden>基地交火</button>
             <button id="research" hidden>首项研究完成</button>
             <button id="advanced" hidden>进阶兵种首击</button>
             <button id="crossfire" hidden>三方交火</button>
-            <button id="construction" hidden>人类装配</button>
-            <button id="growth" hidden>寄居种育壳</button>
-            <button id="unfold" hidden>阵列架设</button>
+            <button id="construction" hidden>驻场装配</button>
+            <button id="growth" hidden>基床生长</button>
+            <button id="unfold" hidden>折叠架设</button>
             <button id="dispatch" hidden>装甲出厂</button>
             <button id="brood" hidden>双腔出壳</button>
             <button id="linkup" hidden>节点接入</button>
@@ -186,7 +190,7 @@ __CAST_CSS__
     </div>
   </div>
 </div>
-<section id="specs"><div id="model-code"></div><h2 id="model-title"></h2><p id="model-copy"></p><div id="model-source"></div><dl id="model-stats"></dl><small>距离单位为格，移速单位为格 / 秒</small></section>
+<section id="specs"><div id="model-code"></div><h2 id="model-title"></h2><p id="model-copy"></p><div id="model-source"></div><dl id="model-stats"></dl><small>距离单位为格，移速单位为格 / 秒</small><div id="model-tech"></div></section>
 </div></article></dialog>
 <aside id="loading"><b>REDSHIFT</b><span>正在载入对局…</span><small>如果预览无法播放，请保存 HTML 文件，用支持 WebGL 2 的桌面浏览器打开。</small></aside>
 </main></div>

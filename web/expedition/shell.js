@@ -1,3 +1,5 @@
+import { organ } from './organ.js';
+import { adapted } from './adapted.js';
 import { calcites } from './calcites.js';
 import { brood } from './brood.js';
 import { shieldShell } from './bulwark.js';
@@ -1312,7 +1314,10 @@ export function shell(kind, team, high) {
     }
   }
 
-  if (['urchin', 'borer', 'spire'].includes(kind)) calcites(kind, c, { feet, eyes, chimney });
+  if (['hollow', 'mantle', 'anemone', 'vent'].includes(kind)) organ(kind, c, { chimney });
+  else if (['leech', 'slug', 'aegis', 'geyser'].includes(kind))
+    adapted(kind, c, { feet, eyes, spire, chimney });
+  else if (['urchin', 'borer', 'spire'].includes(kind)) calcites(kind, c, { feet, eyes, chimney });
   else if (['skitter', 'spitter', 'snare'].includes(kind)) brood(kind, c, { feet, eyes, emitter });
   else if (kind === 'drone') sail();
   else if (kind === 'pilot') pilot();

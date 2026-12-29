@@ -62,3 +62,12 @@
 .inspectable,.inspectable #field{cursor:crosshair}
 #layer-note small{display:block;margin-top:4px;color:var(--silver);font-size:10px}
 #signal-sample{display:block;color:var(--gold);background:#1b2123;border:1px solid var(--edge);cursor:pointer;border-radius:4px;font:600 11px system-ui;width:100%;padding:4px 7px;margin:5px 0 8px}
+
+#catalog small{font:11px/1.4 var(--font,system-ui);letter-spacing:.12em;color:var(--silver);padding:8px 12px 3px}
+#model-tech{border-top:1px solid #bfc4c821;margin:14px 0;padding-top:12px;font-size:12px}
+#model-tech:before{content:'相关研究';color:var(--silver)}
+#model-tech summary{cursor:pointer;padding:9px 0;color:var(--gold)}
+#model-tech details{border-bottom:1px solid #bfc4c812}
+#model-tech details div{font-size:11px;color:var(--silver)}
+#model-tech p{line-height:1.55;margin:7px 0}
+@media(max-width:860px){#catalog small{white-space:nowrap;align-self:center;padding:0 4px 0 9px}}

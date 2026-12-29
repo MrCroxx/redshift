@@ -22,7 +22,7 @@ export function foundationPlanner(map, view, board) {
   const pending = own
     .filter((u) => u.order === 'build' && !u.site)
     .map((u) => ({ ...at(u), kind: u.blueprint }));
-  const sponsors = own.filter((u) => !u.build && (large(u) || u.kind === 'truck'));
+  const sponsors = own.filter((u) => !u.build && ['factory', 'hq', 'truck'].includes(u.kind));
   // Leave a standing place on at least one side. Public terrain, visible
   // structures and friendly kits are enough to rule out a sealed pocket.
   function accessible(p, r) {

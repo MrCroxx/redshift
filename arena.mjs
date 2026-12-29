@@ -1,3 +1,4 @@
+import { reconReplay, overviewChapters } from './recon-replay.js';
 import { decisionCue } from './decisions.js';
 import {
   skirmishes,
@@ -32,7 +33,8 @@ const args = process.argv.slice(2);
 const series = args[0] === '--series';
 const melee = args[0] === '--ffa';
 const comparison = args[0] === '--openings';
-const share = comparison || series || melee || args[0] === '--share';
+const recon = args[0] === '--recon';
+const share = recon || comparison || series || melee || args[0] === '--share';
 if (share) args.shift();
 const bytes = Buffer.from(template.match(/id="core">([^<]+)/)[1], 'base64');
 if (args[0] === '--catalog') {
@@ -86,7 +88,7 @@ function connect(spec, team) {
   };
 }
 
-async function play(setup, agentsForMatch = args) {
+async function play(setup, agentsForMatch = args, perspective) {
   const game = engine(bytes, setup);
   const agents = [],
     orders = [];
@@ -97,7 +99,8 @@ async function play(setup, agentsForMatch = args) {
     const sites = siteReplay(),
       lines = productionReplay();
     const meetings = setup && skirmishes(game.teams.length === 3);
-    const strategy = setup && strategyReplay();
+    const strategy = setup && strategyReplay(),
+      intelligence = setup && reconReplay(perspective);
     let firstShot, firstVolley, damage, repair, mining, tactics, cross;
     const acoustics = signalReplay();
     const terrain = terrainReplay(game);
@@ -116,7 +119,10 @@ async function play(setup, agentsForMatch = args) {
       );
       const turn = game.resolve(frame, commands);
       replies = turn.replies;
-      if (setup) acoustics.advance(views, turn.accepted);
+      if (setup) {
+        acoustics.advance(views, turn.accepted);
+        intelligence.orders(views, turn.accepted);
+      }
       if (turn.accepted.length) orders.push([frame.tick, turn.accepted]);
       tactics ??= cooperation(frame, turn.accepted);
       for (const [, cmd] of turn.accepted) if (cmd.op === 'repair') mechanics.set(cmd.target, cmd.id);
@@ -130,6 +136,7 @@ async function play(setup, agentsForMatch = args) {
         lines.advance(previous, frame, events);
         meetings?.advance(frame);
         strategy?.advance(previous, frame, events);
+        intelligence?.advance(previous, frame, events);
         if (setup && shots.length) terrain.advance(previous, frame);
         if (setup)
           for (const u of units) {
@@ -258,6 +265,7 @@ async function play(setup, agentsForMatch = args) {
       ...(setup && { setup, ...acoustics.best, ...terrain.best, cross, transfer }),
       ...meetings?.summary(),
       ...strategy?.clips,
+      ...intelligence?.clips,
       ...sites.clips,
       ...lines.clips,
       decision: decisionCue(orders, setup, game.catalog),
@@ -278,11 +286,12 @@ async function play(setup, agentsForMatch = args) {
 }
 
 async function main() {
-  const cue = process.env.REPLAY_CUE || (series || melee || comparison ? 'opening' : 'combat');
+  const cue = process.env.REPLAY_CUE || (series || melee || comparison || recon ? 'opening' : 'combat');
   if (
     ![
       'opening',
       'decision',
+      ...overviewChapters,
       'crossfire',
       'expansion',
       'rebuild',
@@ -302,6 +311,10 @@ async function main() {
     ].includes(cue)
   )
     throw Error('Unknown replay cue: ' + cue);
+  if (recon && (args.length || process.env.FACTIONS || process.env.BATTLEFIELD))
+    throw Error(
+      '--recon uses paired, fixed maps and seats. For other matchups use --share survey airwing',
+    );
   if (comparison && (args.length || process.env.FACTIONS === 'classic'))
     throw Error('--openings compares the built-in policies on a two-faction map');
   const selected = melee
@@ -311,11 +324,23 @@ async function main() {
       : config({
           factions:
             process.env.FACTIONS?.split(',') ??
-            (comparison ? ['array', 'shell'] : formations[0].factions),
-          map: process.env.BATTLEFIELD || (comparison ? 'rift' : undefined),
+            (comparison ? ['shell', 'shell'] : formations[0].factions),
+          map: process.env.BATTLEFIELD || (comparison ? 'basin' : undefined),
         });
   const matches = [];
-  if (comparison) {
+  if (recon) {
+    for (const [map, factions, styles, topic] of [
+      ['rift', ['human', 'array'], ['survey', 'airwing'], 'flight'],
+      ['rift', ['human', 'array'], ['patrol', 'airwing'], 'flight'],
+      ['basin', ['shell', 'human'], ['survey', 'expand'], 'expansion'],
+      ['basin', ['shell', 'array'], ['survey', 'siege'], 'artillery'],
+      ['basin', ['array', 'human'], ['survey', 'siege'], 'research'],
+      ['rift', ['shell', 'human'], ['survey', 'rush'], 'pressure'],
+    ]) {
+      const team = styles.findIndex((s) => s === 'survey' || s === 'patrol');
+      matches.push(await play(config({ map, factions }), styles, { team, topic }));
+    }
+  } else if (comparison) {
     if (selected.factions.length !== 2) throw Error('--openings requires two factions');
     for (const pair of [
       ['rush', 'expand'],
@@ -325,22 +350,24 @@ async function main() {
     ])
       matches.push(await play(selected, pair));
   } else for (const setup of series ? formations : [selected]) matches.push(await play(setup));
-  const log = series || comparison ? { matches } : matches[0];
+  const log = series || comparison || recon ? { matches } : matches[0];
   const page =
     share && matches.some((m) => m[cue])
       ? template.replace('<main>', '<main data-cue="' + cue + '">')
       : template;
   const output = writeTimestampedHtml(
     process.env.REPLAY ||
-      (comparison
-        ? 'Redshift-Openings'
-        : series
-          ? 'Redshift-Fronts'
-          : selected?.map === caldera.map
-            ? 'Redshift-Caldera'
-            : share
-              ? 'Redshift'
-              : 'match'),
+      (recon
+        ? 'Redshift-Scouting'
+        : comparison
+          ? 'Redshift-Openings'
+          : series
+            ? 'Redshift-Fronts'
+            : selected?.map === caldera.map
+              ? 'Redshift-Caldera'
+              : share
+                ? 'Redshift'
+                : 'match'),
     page.replace(
       'id="record">null',
       () => 'id="record">' + JSON.stringify(log).replaceAll('<', '\\u003c'),
@@ -348,6 +375,9 @@ async function main() {
   );
   const brief = (log) => ({ ...log, orders: log.orders.length });
   console.log(
-    JSON.stringify({ ...(series || comparison ? { matches: matches.map(brief) } : brief(log)), output }),
+    JSON.stringify({
+      ...(series || comparison || recon ? { matches: matches.map(brief) } : brief(log)),
+      output,
+    }),
   );
 }

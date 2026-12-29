@@ -13,6 +13,7 @@ import { screenGuns, establishPair } from '../agents/network.js';
 import { shellColumn } from '../agents/crews.js';
 import { fieldCrew } from '../agents/field-crew.js';
 import { createPolicy } from '../agents/policy.js';
+import { firstProduction } from '../agents/branches.js';
 import { recruit } from '../agents/manoeuvre.js';
 import { readPlan, recentPlan, decisionCue } from '../decisions.js';
 import { buildFactories } from './muster.mjs';
@@ -32,7 +33,7 @@ test('offline catalogue and first agent packet agree, without requiring a privil
     assert.deepEqual(catalogue[key], open[key]);
   for (const key of ['map', 'team', 'own', 'enemies', 'strength', 'deposits', 'fog', 'materials'])
     assert(!(key in catalogue));
-  assert.equal(catalogue.rules.version, 3);
+  assert.equal(catalogue.rules.version, 4);
   assert.deepEqual(catalogue.rules.construction, {
     contact: 'flat edge',
     clearance: 0.14,
@@ -40,12 +41,15 @@ test('offline catalogue and first agent packet agree, without requiring a privil
     shellAutonomy: 0.35,
   });
   assert.equal(open.mining.precisionPerRichLoad, 1);
-  assert.equal(Object.values(roster).flatMap(Object.values).length, 56);
+  assert.equal(Object.values(roster).flatMap(Object.values).length, 92);
   for (const f of factions) {
     for (const [k, s] of Object.entries(roster[f])) {
       assert(s.name && s.description && s.roles.length);
       assert.equal(s.layer, flying(k) ? 'air' : mobile(k) ? 'ground' : 'building');
-      assert.equal(s.footprint, mobile(k) ? null : ['hq', 'factory'].includes(k) ? 3 : 1);
+      assert.equal(
+        s.footprint,
+        mobile(k) ? null : ['hq', 'factory', 'hangar', 'roost', 'gantry'].includes(k) ? 3 : 1,
+      );
       const make = s.production;
       assert(roster[f][make.by].commands.includes(make.op), f + ' ' + k);
       if (s.damage) assert.equal(s.targets.includes('air'), s.air);
@@ -416,7 +420,7 @@ test('a scout and the paid production package depend on the faction, even under 
   assert.deepEqual(first, [
     ['guard', 'tank', 'outrider'],
     ['skitter', 'bulwark', 'tank'],
-    ['needle', 'lance', 'guard'],
+    ['guard', 'tank', 'needle'],
   ]);
   assert.equal(roster.human.flak.recovery.limit, 1);
   assert.equal(roster.human.outrider.recovery, undefined);
@@ -526,4 +530,63 @@ test('a shell column guards the resin gun, lets its scout split off and releases
   assert.equal(clash.get(wing.id), enemy);
   plan.urgent = true;
   assert.equal(shellColumn(plan, force, aim, []), undefined);
+});
+
+test('a freshly researched design only reserves a single safe window on its own production line', () => {
+  for (const faction of factions) {
+    const bid = firstProduction({ ...open, faction });
+    const tree = open.rules.branches[faction],
+      ship = tree.bomber,
+      cost = roster[faction][ship];
+    const yard = unit(tree.airfield, 5, 10, 11, 0, faction, { queue: [] });
+    const mine = unit('hq', 6, 14, 10, 0, faction);
+    const done = { tick: 1100, own: [yard, mine], tech: ['payload'] };
+    const unused = () => assert.fail('unexpected purchase');
+    const now = { view: done, has: () => 0, train: unused, fine: cost.rare, safe: true, slots: 1 };
+    assert.equal(bid({ ...now, view: { ...done, tech: [] } }), undefined);
+    for (const blocked of [
+      { safe: false },
+      { slots: 0 },
+      { fine: cost.rare - 1 },
+      { view: { ...done, own: [mine] } },
+      { view: { ...done, own: [{ ...yard, queue: [tree.eye] }] } },
+      { view: { ...done, own: [{ ...yard, blocked: true }] } },
+    ])
+      assert.equal(bid({ ...now, ...blocked }), undefined);
+    const save = { ...now, train: () => false };
+    assert.equal(bid(save), cost);
+    assert.equal(bid({ ...save, view: { ...done, tick: 1349 } }), cost);
+    assert.equal(bid({ ...now, view: { ...done, tick: 1350 } }), undefined);
+    assert.equal(bid({ ...now, view: { ...done, tick: 1600 } }), undefined);
+    const first = firstProduction({ ...open, faction });
+    const attempts = [];
+    assert.equal(
+      first({
+        ...now,
+        train: (host, k) => {
+          attempts.push([host.id, k]);
+          return true;
+        },
+      }),
+      undefined,
+    );
+    assert.deepEqual(attempts, [[yard.id, ship]]);
+    assert.equal(first(now), undefined);
+    const paid = firstProduction({ ...open, faction });
+    paid({ ...now, has: (k) => Number(k === ship) });
+    assert.equal(paid(now), undefined);
+  }
+});
+
+test('an unfamiliar heavy gun or bomber outranks an ordinary rifleman in the same firing arc', () => {
+  const guard = unit('guard', 12, 23, 28);
+  for (const key of ['geyser', 'medusa']) {
+    const light = unit('guard', 88, 26, 28, 1);
+    const danger = unit(key, 89, 26, 29, 1);
+    const view = { ...start, own: [home, guard], enemies: [light, danger] };
+    const state = new Map([[guard.id, { fallUntil: 0, yieldUntil: 0, coverUntil: 0 }]]);
+    const shots = [];
+    tactics(view, field(map, view), state, [guard], home, (u, op, args) => shots.push({ op, ...args }));
+    assert.deepEqual(shots, [{ op: 'focus', target: danger.id }]);
+  }
 });

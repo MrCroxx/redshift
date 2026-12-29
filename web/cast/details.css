@@ -384,3 +384,18 @@ main:has(#choice.unit-info:not([hidden])) #brief{bottom:calc(var(--lower) + 170p
 .directives{gap:10px;margin:5px 0 7px;padding:2px 0 5px;border-bottom:1px solid var(--edge)}
 .directives button{gap:5px;font-size:11px;padding:5px 0;letter-spacing:0;color:var(--silver)}
 .directives b{color:var(--team)}
+
+.briefing{border-bottom:1px solid var(--edge);margin:9px 0 8px;padding:0 0 6px}
+.briefing header,.briefing .response,.briefing .observation{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:3px 9px;width:100%;color:#c0c4c2;text-align:left;letter-spacing:0;font-size:11px;line-height:1.4}
+.briefing header{grid-template-columns:auto auto;justify-content:space-between;color:#949c9c;letter-spacing:.09em;margin-bottom:4px}
+.briefing header span{letter-spacing:0;color:var(--silver)}
+.briefing button{padding:5px 0}
+.briefing .observation small{grid-column:1/-1;color:#8e9899;font-size:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.briefing time{color:#969e9f;font:10px var(--mono)}
+.briefing .certainty{color:#949ea2;font-size:10px}
+.briefing .observed,.briefing .response span{color:var(--team)}
+.briefing .likely{color:#cbaf85}
+.briefing button:hover strong,.briefing button:focus-visible strong,.briefing .response:hover b{color:var(--team)}
+.briefing .response{border-top:1px dotted var(--edge);padding:7px 0 2px;margin-top:4px}
+.briefing .response.order{border-top:0;margin:0;padding-top:4px}
+.briefing [data-reference=evidence] span{color:var(--silver)}

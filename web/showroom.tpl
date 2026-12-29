@@ -24,9 +24,9 @@ small{margin-left:auto;color:var(--muted-foreground,GrayText);font-size:12px}
 @media(max-width:825px){small{display:none}button{padding:6px 6px;font-size:12px}aside{font-size:10px}}
 </style>
 <main>
-<figure><canvas aria-label="登陆工厂、生产车间及四种兵种的 3D 展台"></canvas><figcaption><i></i><i></i>REDSHIFT</figcaption>
+<figure><canvas aria-label="指挥中心、军工厂及四种兵种的 3D 展台"></canvas><figcaption><i></i><i></i>REDSHIFT</figcaption>
 <aside><span id="label">01 / 登陆场</span><span id="count"></span></aside></figure>
-<nav><button data-view="0" aria-pressed="true">登陆场</button><button data-view="1">工厂</button><button data-view="2">直射车</button><button data-view="3">车间</button><button data-view="4">俯视</button><button data-view="5">警戒兵</button><button data-view="6">侦察机</button><button data-view="7">采矿车</button><button id="wire" aria-pressed="false">线框</button><button id="reset">复位</button><small>拖动旋转 · 滚轮缩放</small></nav>
+<nav><button data-view="0" aria-pressed="true">登陆场</button><button data-view="1">指挥中心</button><button data-view="2">野牛坦克</button><button data-view="3">军工厂</button><button data-view="4">俯视</button><button data-view="5">步枪兵</button><button data-view="6">无人机</button><button data-view="7">工程车</button><button id="wire" aria-pressed="false">线框</button><button id="reset">复位</button><small>拖动旋转 · 滚轮缩放</small></nav>
 </main>
 <script>__GAME__</script>
 </html>

@@ -161,15 +161,18 @@ export function rushOrder(faction, has) {
 export function studies(view, plan, style, heritage, lab, shop, projects, limit, bases, miners, force) {
   const { tick, tech, faction, own } = view;
   const { allIn, alarm, mining } = plan.opening;
-  const first = plan.request.standoff
-    ? 'mobility'
-    : plan.request.armour
-      ? 'weapons'
-      : plan.request.crowded
-        ? 'armour'
-        : plan.request.forts
-          ? 'mobility'
-          : heritage[0];
+  const first =
+    plan.response?.siege && !tech.includes('armour')
+      ? 'armour'
+      : plan.request.standoff
+        ? 'mobility'
+        : plan.request.armour
+          ? 'weapons'
+          : plan.request.crowded
+            ? 'armour'
+            : plan.request.forts
+              ? 'mobility'
+              : heritage[0];
   const oreFirst =
     !tech.length &&
     (mining ||
@@ -184,7 +187,8 @@ export function studies(view, plan, style, heritage, lab, shop, projects, limit,
       view.materials >= 260 ||
       (miners >= 5 && force.length >= 2 && bases >= 2));
   const busy = own.some((u) => u.project);
-  const advanced = tech.length && !tech.includes('mastery');
+  const studied = tech.some((k) => projects[k]?.byFaction?.[faction] === 'lab');
+  const advanced = studied && !tech.includes('mastery');
   const target = industry[faction];
   const demand =
     (plan.request.air && faction !== 'human') ||
@@ -194,7 +198,7 @@ export function studies(view, plan, style, heritage, lab, shop, projects, limit,
     investing &&
     lab &&
     !shop &&
-    (tech.length || ((busy || demand) && bases > 1)) &&
+    (studied || ((busy || demand) && bases > 1)) &&
     (bases > 1 || force.length >= 5) &&
     tick + projects.mastery.time + 260 < limit;
   const priority = [

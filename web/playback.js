@@ -1,22 +1,31 @@
+import { discoveries, receipt as counterReceipt, receiptStatus } from '../recon-replay.js';
 import { exitRun } from './line-path.js';
 import { readPlan, recentPlan } from '../decisions.js';
 import { flightTicks, longestFlight } from './weapon.js';
-import { mobile, controllers as policies } from '../roster.js';
-import { INTERVAL } from '../engine.js';
+import { mobile, flying, radius, large, kinds, controllers as policies } from '../roster.js';
+import { INTERVAL, HZ } from '../engine.js';
 import { scorebook } from './cast/records.js';
 import { createPolicy } from '../agents/policy.js';
 
 // Source id, target id and the firing port sequence come from the event
 // that dealt damage, even for coincident air and ground targets. Only the
 // previous snapshot is guaranteed to contain a lethal hit's target.
-function shotsAt(frame, previous) {
+function shotsAt(frame, previous, catalog) {
   const byId = new Map(previous.units.map((u) => [u.id, u.kind]));
-  return frame.shots.map((shot) => ({
-    ...shot,
-    tick: frame.tick,
-    kind: byId.get(shot.target),
-    ...(shot.bounce && { bounce: { ...shot.bounce, kind: byId.get(shot.bounce.target) } }),
-  }));
+  return frame.shots.map((shot) => {
+    const area = catalog[shot.faction]?.[kinds[shot.k]]?.secondary;
+    const burst =
+      area &&
+      area.mode !== 'chain' &&
+      (!area.requiresFix || frame.units.some((u) => u.id === shot.source && u.sources?.[1]));
+    return {
+      ...(burst && { burst: area }),
+      ...shot,
+      tick: frame.tick,
+      kind: byId.get(shot.target),
+      ...(shot.bounce && { bounce: { ...shot.bounce, kind: byId.get(shot.bounce.target) } }),
+    };
+  });
 }
 
 // A blocked mover sometimes alternates between two avoidance directions
@@ -35,7 +44,15 @@ function waypoints(before, frame, after, releases) {
       const dx = a.x + b.x - 2 * u.x,
         dy = a.y + b.y - 2 * u.y;
       const factor = Math.min(0.25, 0.096 / Math.hypot(dx, dy));
-      return { ...u, x: u.x + factor * dx, y: u.y + factor * dy };
+      const x = u.x + factor * dx,
+        y = u.y + factor * dy;
+      // The smoothing pass cannot move an idle unit through a neighbour
+      // or into a fixed launch point at either end of the interval.
+      for (const p of frame.units) {
+        if (p === u || !mobile(p.kind) || flying(p.kind) !== flying(u.kind)) continue;
+        if ((x - p.x) ** 2 + (y - p.y) ** 2 < (radius[p.kind] + radius[u.kind]) ** 2) return u;
+      }
+      return { ...u, x, y };
     });
 }
 
@@ -46,7 +63,9 @@ export function playback(game, log) {
   const orders = log && new Map(log.orders);
   const teams = game.teams ?? [0, 1];
   const scores = scorebook(game);
-  const plans = teams.map(() => []);
+  const plans = teams.map(() => []),
+    responses = teams.map(() => []);
+  const sightings = discoveries();
   let controllers, cursor, latest;
   const archive = [],
     decoded = new Map();
@@ -86,6 +105,7 @@ export function playback(game, log) {
     if (previous) {
       const { frame, views } = previous;
       if (frame.tick % INTERVAL === 0) {
+        if (game.setup) for (const view of views) sightings.observe(view);
         const commands = orders
           ? orders.get(frame.tick) || []
           : game.resolve(
@@ -94,10 +114,19 @@ export function playback(game, log) {
             ).accepted;
         for (const [team, cmd] of commands) {
           if (orders && game.apply(team, cmd) !== 'ok') continue;
+          if (game.setup) {
+            const record = counterReceipt(views[team], cmd, sightings);
+            if (record) responses[team].push(record);
+          }
           if (cmd.decision && game.setup) {
             const notes = plans[team];
             if (notes.at(-1)?.tick !== frame.tick) {
-              const plan = readPlan(cmd.decision, frame.tick, game.catalog[game.setup.factions[team]]);
+              const plan = readPlan(
+                cmd.decision,
+                frame.tick,
+                game.catalog[game.setup.factions[team]],
+                views[team].outlook,
+              );
               if (plan) notes.push(plan);
             }
           }
@@ -116,14 +145,12 @@ export function playback(game, log) {
       )
         jobs.delete(id);
     }
-    if (frame.shots.length) frame.shots = shotsAt(frame, previous.frame);
+    if (frame.shots.length) frame.shots = shotsAt(frame, previous.frame, game.catalog);
     const views =
       frame.tick % INTERVAL === 0 || frame.result >= 0
         ? teams.map((t) => game.observe(t, frame))
         : previous.views;
-    const lost = previous?.frame.units.find(
-      (u) => (u.kind === 'factory' || u.kind === 'hq') && !frame.units.some((b) => b.id === u.id),
-    );
+    const lost = previous?.frame.units.find((u) => large(u) && !frame.units.some((b) => b.id === u.id));
     const collapse = lost && {
       x: lost.x,
       y: lost.y - (lost.kind === 'hq' ? 0.65 : 0.33),
@@ -166,7 +193,8 @@ export function playback(game, log) {
   function reset() {
     game.reset();
     scores.reset();
-    for (const list of plans) list.length = 0;
+    sightings.reset();
+    for (const list of [...plans, ...responses]) list.length = 0;
     if (!orders) controllers = teams.map((t) => createPolicy(policies[t]));
     archive.length = 0;
     decoded.clear();
@@ -251,6 +279,12 @@ export function playback(game, log) {
       side.strength = view.strength;
       const plan = recentPlan(plans[side.team], view.tick);
       if (plan) side.plan = plan;
+      side.factions = game.setup.factions;
+      side.outlook = view.outlook;
+      const itemized = responses[side.team].findLast((a) => a.tick <= view.tick);
+      if (itemized && view.tick - itemized.tick <= 30 * HZ) {
+        side.reaction = { ...itemized, status: receiptStatus(itemized, view) };
+      }
     }
     return report;
   }

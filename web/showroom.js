@@ -358,7 +358,15 @@ for (let i = 0; i < 28; i++) {
 }
 for (let i = 0; i < 15; i++) {
   const u = random();
-  const puff = halo(patrol, 0.52 - u * 0.93, 0.061 + random() * 0.064, 3.83 - u * 0.54, 1, 0xd0bba4, 0.075);
+  const puff = halo(
+    patrol,
+    0.52 - u * 0.93,
+    0.061 + random() * 0.064,
+    3.83 - u * 0.54,
+    1,
+    0xd0bba4,
+    0.075,
+  );
   puff.scale.set(0.33 + random() * 0.41, 0.19 + u * 0.22, 1);
 }
 const weld = halo(works, 0, 0.947, 1.84, 0.126, 0xffc060, 1);
@@ -405,13 +413,13 @@ const shower = new T.LineSegments(
 works.add(shower);
 const views = [
   [[-3.37, 1.525, 11.27], [0.505, 0.997, 1.46], '登陆场'],
-  [[-3.93, 3.53, 11.3], [0, 0.991, 0.73], '登陆工厂'],
-  [[-2.74, 1.385, 2.489], [0, 0.343, 0.221], '直射车'],
-  [[-2.55, 3.53, 6.609], [0, 0.671, 0.108], '生产车间'],
+  [[-3.93, 3.53, 11.3], [0, 0.991, 0.73], '指挥中心'],
+  [[-2.74, 1.385, 2.489], [0, 0.343, 0.221], '野牛坦克'],
+  [[-2.55, 3.53, 6.609], [0, 0.671, 0.108], '军工厂'],
   [[-4.34, 14.81, 9.28], [0, 0.645, 1.18], '战术俯视'],
-  [[-1.072, 0.571, 1.344], [0, 0.31, 0.059], '警戒兵'],
-  [[-1.58, 1.976, 2.225], [0, 0.082, 0], '侦察机'],
-  [[-2.329, 1.477, 2.127], [0, 0.408, 0.087], '采矿工程车'],
+  [[-1.072, 0.571, 1.344], [0, 0.31, 0.059], '步枪兵'],
+  [[-1.58, 1.976, 2.225], [0, 0.082, 0], '无人机'],
+  [[-2.329, 1.477, 2.127], [0, 0.408, 0.087], '工程车'],
 ];
 let current = 0;
 function draw() {
@@ -422,7 +430,8 @@ function resize() {
     h = canvas.clientHeight;
   gl.setSize(w, h, false);
   cam.aspect = w / h;
-  cam.fov = (2 * Math.atan(Math.tan((27 * Math.PI) / 360) * Math.max(1, 1.6 / cam.aspect)) * 180) / Math.PI;
+  cam.fov =
+    (2 * Math.atan(Math.tan((27 * Math.PI) / 360) * Math.max(1, 1.6 / cam.aspect)) * 180) / Math.PI;
   cam.updateProjectionMatrix();
   draw();
 }
@@ -501,7 +510,11 @@ function animate(ms) {
     const phase = t % 5;
     const working = Math.min(1, phase * 4, Math.max(0, 3.25 - phase) * 4);
     const fill = Math.min(1, phase / 3, Math.max(0, 4.6 - phase) * 1.67);
-    vehicles(rigs[5], t, { working, fill, cutter: 8.5 * (Math.floor(t / 5) * 3.25 + Math.min(phase, 3.25)) });
+    vehicles(rigs[5], t, {
+      working,
+      fill,
+      cutter: 8.5 * (Math.floor(t / 5) * 3.25 + Math.min(phase, 3.25)),
+    });
   }
   if (skimmer.visible) {
     skimmer.position.y = 0.225 + 0.036 * Math.sin(t * 2.8);

@@ -110,7 +110,7 @@ export function establishPair(view, board, plan, free, force, observers) {
   if (!targets.length) return orders;
   const eyes = [...free].filter(
     (v) =>
-      ['needle', 'guard', 'kite'].includes(v.kind) &&
+      ['needle', 'guard', 'kite', 'weaver', 'iris'].includes(v.kind) &&
       !observers.has(v.id) &&
       !v.silent &&
       !v.resin &&
@@ -183,7 +183,7 @@ export function screenGuns(view, board, plan, free, force, destination, observer
   const eyes = [...free]
     .filter(
       (u) =>
-        ['needle', 'guard', 'kite'].includes(u.kind) &&
+        ['needle', 'guard', 'kite', 'weaver', 'iris'].includes(u.kind) &&
         u !== plan.sentry &&
         !plan.screens.has(u.id) &&
         !u.silent &&

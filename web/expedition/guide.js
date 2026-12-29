@@ -2,11 +2,12 @@ import { linePhase } from './line-study.js';
 import { displayUnit } from './specimen.js';
 export { displayUnit };
 import * as T from 'three';
-import { flying, names, factions, mobile } from '../../roster.js';
+import { sourceLabel, productionLine, related, projectGate, layers } from './handbook.js';
+import { flying, names, factions, mobile, airfield } from '../../roster.js';
 import { acoustics, channel } from '../../acoustics.js';
 import { radarRadius } from '../../sensors.js';
 import { atmosphere } from '../pbr.js';
-import { catalogText, projectName } from '../../lexicon.js';
+import { catalogText, projectName, projectEffect } from '../../lexicon.js';
 import { buildSeconds, siteProgress, sitePhase } from './demo.js';
 
 // The guide instantiates the same high-detail actors as the match. It has
@@ -77,7 +78,8 @@ export function turntable(canvas) {
     last,
     anchor = null,
     zoom = 1,
-    baseZoom = 1;
+    baseZoom = 1,
+    vertical = false;
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     anchor = [e.clientX, e.clientY, yaw, pitch];
@@ -136,7 +138,8 @@ export function turntable(canvas) {
       stage.position.copy(center).multiplyScalar(-scale);
       stage.scale.setScalar(scale);
       floor.position.y = pad.position.y = (box.min.y - center.y) * scale - (flying(kind) ? 0.29 : 0.009);
-      baseZoom = kind === 'hq' || kind === 'factory' ? 0.91 : 1;
+      vertical = airfield(kind);
+      baseZoom = kind === 'hq' || productionLine(kind) ? 0.91 : 1;
       this.reset();
     },
     draw(ts, assembling = false, delivery = null) {
@@ -165,7 +168,7 @@ export function turntable(canvas) {
         : assembling
           ? 1.65
           : 1.256;
-      cam.top = (span / (zoom * baseZoom)) * Math.max(1, h / w);
+      cam.top = ((vertical && line ? span + 0.183 : span) / (zoom * baseZoom)) * Math.max(1, h / w);
       cam.bottom = -cam.top;
       cam.right = (cam.top * w) / h;
       cam.left = -cam.right;
@@ -174,7 +177,10 @@ export function turntable(canvas) {
         7 * Math.sin(pitch),
         7 * Math.cos(yaw) * Math.cos(pitch),
       );
-      cam.lookAt(0, 0, 0);
+      // Follow the vertical release without moving the base out of frame.
+      const lift = vertical && line ? 0.443 * T.MathUtils.smoothstep(delivery, 0.676, 1) : 0;
+      cam.position.y += lift;
+      cam.lookAt(0, lift, 0);
       cam.updateProjectionMatrix();
       gl.render(scene, cam);
     },
@@ -222,17 +228,30 @@ export function stats(faction, k, spec) {
   if (medium) result.push([medium === 'air' ? '听音基准' : '地振基准', acoustics[medium][k]]);
   if (passive) result.push(['移动回波', passive]);
   if (acoustics.scan[k]) result.push(['主动扫描', acoustics.scan[k]]);
-  if (k === 'jammer') result.push(['干扰半径', acoustics.jamming]);
+  for (const [key, label] of Object.entries({
+    spectrum: '信号截收',
+    work: '采掘振动',
+    wake: '尾流感知',
+    cartography: '交叉测绘',
+    jamming: '干扰半径',
+    damping: '隔振半径',
+  }))
+    if (spec.sensors?.[key]) result.push([label, spec.sensors[key]]);
+  if (spec.sensors?.bearing)
+    result.push([
+      '测向条件',
+      { 'stationary-10': '停稳 1 秒', deployed: '展开', always: '移动中可用' }[spec.sensors.bearing],
+    ]);
+  if (spec.cover) result.push(['掩护半径', spec.cover.range], ['直击减伤', spec.cover.reduction]);
+  if (spec.maintenance)
+    result.push(['维修半径', spec.maintenance.range], ['每秒维修', spec.maintenance.heal]);
+  if (spec.drain) result.push(['吸取上限', spec.drain]);
+  if (k === 'truck') result.push(['载货移速', spec.loadedSpeed ?? spec.speed]);
+  if (mobile(k)) result.push(['溅射减伤', Math.round(100 * (1 - (spec.splashFactor ?? 1))) + '%']);
   if (k === 'reef') result.push(['修复半径', 4.5]);
   if (k === 'fan' || (k === 'truck' && faction === 'array'))
     result.push(['展开目视', k === 'fan' ? 10 : 8]);
   return result;
-}
-export function madeBy(k) {
-  return !mobile(k) || k === 'warden' ? 'truck' : k === 'truck' || k === 'pilot' ? 'hq' : 'factory';
-}
-export function sourceLabel(faction, k) {
-  return catalogText[faction][madeBy(k)][0] + (k === 'warden' ? '改装' : !mobile(k) ? '施工' : '生产');
 }
 export function guide(game, renderer, onOpen, onClose, subject) {
   const panel = document.getElementById('guide');
@@ -262,11 +281,11 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     pauseDemo(false);
     el('site-study').hidden = !study;
     build.hidden = mobile(kind) || study === 'line';
-    produce.hidden = kind !== 'factory' || study === 'build';
+    produce.hidden = !productionLine(kind) || study === 'build';
     progress.setAttribute('aria-label', study === 'line' ? '出兵演示进度' : '建造演示进度');
     for (const [key, button, label] of [
       ['build', build, '建造演示'],
-      ['line', produce, '出兵演示'],
+      ['line', produce, airfield(kind) ? '起飞演示' : '出兵演示'],
     ]) {
       button.setAttribute('aria-pressed', String(study === key));
       button.textContent = study === key ? '退出演示' : label;
@@ -293,21 +312,41 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     active?.release();
     active = renderer.specimen(displayUnit(team, faction, k, spec.hp));
     display.show(active, k);
-    selectStudy((study === 'line' ? k === 'factory' : !mobile(k)) ? study : null);
+    selectStudy((study === 'line' ? productionLine(k) : !mobile(k)) ? study : null);
     const [title, description] = catalogText[faction][k];
     el('model-title').textContent = title;
     el('model-copy').textContent = description;
     const origin =
-      sourceLabel(faction, k) +
+      sourceLabel(game.catalog[faction], k) +
       (spec.requires ? '　需' + catalogText[faction][spec.requires][0] : '') +
       (spec.requiresTech ? ' · ' + projectName(spec.requiresTech, faction) : '');
-    el('model-code').textContent =
-      (mobile(k) ? (flying(k) ? '空中单位' : '地面单位') : '建筑') + '　/　' + k.toUpperCase();
+    el('model-code').textContent = layers[spec.layer] + '　/　' + spec.role;
     el('model-source').textContent =
       origin +
       (spec.price
         ? '　' + spec.price + ' 材料 · ' + spec.rare + ' 精材 · ' + spec.time / 10 + ' 秒'
         : '');
+    el('specs').scrollTop = 0;
+    const relatedTech = related(game.catalog[faction], faction, k);
+    el('model-tech').replaceChildren(
+      ...relatedTech.map((t) => {
+        const p = game.projects[t],
+          host = game.catalog[faction][p.byFaction[faction]];
+        const node = document.createElement('details');
+        node.append(
+          make('summary', projectName(t, faction)),
+          make(
+            'div',
+            [host.name, p.time / 10 + ' 秒', p.price + ' 材料', p.rare + ' 精材', projectGate(p, faction)]
+              .filter(Boolean)
+              .join(' · '),
+          ),
+          make('p', projectEffect(t, faction)),
+        );
+        return node;
+      }),
+    );
+    el('model-tech').hidden = !relatedTech.length;
     el('model-stats').replaceChildren(
       ...stats(faction, k, spec).map(([k, v]) => {
         const div = document.createElement('div');
@@ -324,15 +363,22 @@ export function guide(game, renderer, onOpen, onClose, subject) {
     for (const button of el('races').children)
       button.setAttribute('aria-pressed', String(f === button.dataset.race));
     el('catalog').replaceChildren(
-      ...Object.entries(catalogText[f]).map(([k, [name]]) => {
-        const b = make('button', name);
-        b.dataset.kind = k;
-        b.onclick = () => update(k);
-        return b;
-      }),
+      ...Object.entries(layers).flatMap(([layer, label]) => [
+        make('small', label),
+        ...Object.keys(catalogText[f])
+          .filter((k) => game.catalog[f][k].layer === layer)
+          .map((k) => {
+            const spec = game.catalog[f][k],
+              b = make('button', spec.name);
+            b.dataset.kind = k;
+            b.title = spec.role;
+            b.onclick = () => update(k);
+            return b;
+          }),
+      ]),
     );
     el('catalog').scrollLeft = 0;
-    update(entry ?? Object.keys(catalogText[faction])[0]);
+    update(entry ?? 'tank');
     if (entry)
       el('catalog')
         .querySelector('[aria-pressed=true]')
@@ -375,7 +421,7 @@ export function guide(game, renderer, onOpen, onClose, subject) {
           pauseDemo(true);
         }
         const v = line ? seconds / buildSeconds : siteProgress(seconds),
-          phase = (line ? linePhase : sitePhase)(faction, v),
+          phase = (line ? linePhase : sitePhase)(faction, v, kind),
           position = Math.round(v * 1000),
           percent = Math.floor(position / 10) + '%';
         if (progress.valueAsNumber !== position) progress.value = position;
@@ -387,7 +433,11 @@ export function guide(game, renderer, onOpen, onClose, subject) {
         }
         active.pose(seconds, study, v);
       } else active.pose(ts / 1000, 'action');
-      display.draw(ts, study === 'build', line ? seconds / buildSeconds : null);
+      display.draw(
+        ts,
+        study === 'build',
+        line ? seconds / buildSeconds : !study && airfield(kind) ? siteProgress(ts / 1000) : null,
+      );
       frame = requestAnimationFrame(loop);
     }
     loop(performance.now());

@@ -3,6 +3,7 @@ import { resinStreams } from './resin.js';
 import * as T from 'three';
 import { clamp, ease } from './kinematics.js';
 
+import { kinds } from '../roster.js';
 import { HZ } from '../engine.js';
 import { munition, heavyShot, barrage } from './weapon.js';
 
@@ -80,7 +81,10 @@ export function ordnance(scene) {
         snap: 0.314,
         grind: 0.288,
         shear: 0.196,
-        resin: shot.k === 26 ? 0.367 : 0.19,
+        resin: shot.burst || shot.k === 26 ? 0.367 : 0.19,
+        bomb: 0.267,
+        missile: 0.191,
+        canister: 0.099,
         spine: 0.095,
       }[type] ?? (barrage(shot.k) ? 0.16 : 0.054));
     const delta = b.clone().sub(a);
@@ -94,8 +98,10 @@ export function ordnance(scene) {
       time,
       duration,
       jump,
-      burst: shot.k === 26,
-      sticky: shot.k === 30,
+      blast: shot.burst,
+      burst: !!shot.burst || shot.k === 26,
+      sticky: shot.k === 30 || ['slug', 'medusa', 'wasp'].includes(kinds[shot.k]),
+      acid: kinds[shot.k] === 'geyser' || kinds[shot.k] === 'medusa',
       mount: type === 'pulse' ? shot : null,
       trail: Math.min(
         0.25,
@@ -130,6 +136,20 @@ export function ordnance(scene) {
         p.lerpVectors(a, b, t);
         q.copy(p).addScaledVector(side, sign * 0.132 * fade);
         ray.segment(p, q, 0.63 * size, hue);
+      }
+      if (e.blast) {
+        // A focused shock wave exists only if both observers were locked.
+        const radius = (0.06 + 0.78 * ease(t)) * e.blast.range;
+        for (let j = 0; j < 12; j++) {
+          const phi = (j * Math.PI) / 6 + seed;
+          p.set(b.x + Math.sin(phi) * radius, b.y + 0.062 * t, b.z + Math.cos(phi) * radius);
+          q.set(
+            b.x + Math.sin(phi + 0.41) * radius,
+            b.y + 0.062 * t,
+            b.z + Math.cos(phi + 0.41) * radius,
+          );
+          ray.segment(p, q, 0.018 * fade, hue, 1.17 * fade);
+        }
       }
       if (e.jump) {
         // The second contact is resolved by the simulation at the same
@@ -215,6 +235,19 @@ export function ordnance(scene) {
         shard.segment(p, q, size, 0xffe9b1, 1.4);
         pathPoint(e, h - e.span * 0.63, q);
         solid.segment(p, q, size * 0.82, 0x864927);
+      } else if (e.acid) {
+        // Free droplets separate from the pressure sac. The largest
+        // bead arrives at the exact impact time used for the HP bar.
+        for (let j = 0; j < 5; j++) {
+          const u = h - 0.039 * j;
+          if (u <= 0 || u >= 1) continue;
+          pathPoint(e, u, p);
+          pathPoint(e, u - 0.043, q);
+          const drift = 0.033 * Math.sin(seed + j * 2.399) * j;
+          p.addScaledVector(side, drift);
+          q.addScaledVector(side, drift);
+          solid.segment(q, p, (1 - 0.164 * j) * 0.131, j ? 0x8aa64b : 0xc4de76);
+        }
       } else liquid.strand(e, h, size);
       // Detached beads peel away from the string; they neither lead
       // the projectile nor remain attached to the moving attacker.
@@ -247,6 +280,55 @@ export function ordnance(scene) {
           j % 4 ? (e.sticky ? 0x75b6ab : 0xcbde64) : 0x88452a,
           1.3,
         );
+      }
+      return;
+    }
+    if (type === 'bomb' || type === 'missile') {
+      const f = e.arrival ? t / e.arrival : 1;
+      if (f >= 1) return;
+      const guided = type === 'missile',
+        radius = guided ? 0.047 : 0.079;
+      pathPoint(e, f, p);
+      pathPoint(e, f - 0.022, q);
+      d.subVectors(p, q).normalize();
+      const length = Math.min(guided ? 0.394 : 0.336, p.distanceTo(a));
+      r.copy(p).addScaledVector(d, -length);
+      q.copy(p).addScaledVector(d, -0.29 * length);
+      solid.segment(r, q, radius, 0xb2a597);
+      shard.segment(q, p, radius, 0xe0c8a8);
+      for (const sign of [-1, 1]) {
+        q.copy(r).addScaledVector(d, length * (guided ? 0.216 : 0.456));
+        s.copy(r).addScaledVector(side, sign * radius * (guided ? 1.5 : 2.13));
+        shard.segment(s, q, radius * 0.605, 0x756355);
+      }
+      if (guided) {
+        q.copy(r).addScaledVector(d, -0.091);
+        ray.segment(q, r, 0.042, 0xffac71, 1.46);
+        for (let j = 0; j < 6; j++) {
+          const t = f - e.trail * (0.418 + j * 0.192);
+          if (t < 0) break;
+          pathPoint(e, t, q);
+          pathPoint(e, t - 0.033, r);
+          ray.segment(r, q, 0.022 - j * 0.002, 0xff9445, (0.74 - 0.091 * j) * fade);
+        }
+      }
+      return;
+    }
+    if (type === 'canister') {
+      const f = e.arrival ? t / e.arrival : 1;
+      for (let j = -3; j <= 3; j++) {
+        const h = f * (1 - 0.031 * Math.abs(j));
+        if (h > 1.06) continue;
+        pathPoint(e, h, p);
+        pathPoint(e, h - 0.083, q);
+        const spread = 0.059 * j * ease(h);
+        p.addScaledVector(side, spread);
+        q.addScaledVector(side, 0.92 * spread);
+        const off = Math.sin(j * 2.37) * 0.091 * h;
+        p.y += off;
+        q.y += 0.86 * off;
+        shard.segment(q, p, 0.021, 0xfcc37d);
+        ray.segment(q, p, 0.013, 0xff952a, 1.25 * fade);
       }
       return;
     }

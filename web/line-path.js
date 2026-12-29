@@ -1,6 +1,6 @@
 // A stage prop is part of a paid factory order, never a combatant.
 // Only the open spectator sees its final roll onto a cleared apron.
-import { flying, radius } from '../roster.js';
+import { flying, radius, airfield } from '../roster.js';
 import { ease, mix } from './kinematics.js';
 
 export function exitRun(e, tick, lookup) {
@@ -10,6 +10,16 @@ export function exitRun(e, tick, lookup) {
     const units = lookup(t).frame.units;
     const line = units.find((u) => u.id === e.producer);
     if (!line || line.queue[0] !== e.kind || line.blocked) break;
+    if (airfield(line.kind)) {
+      if (
+        units.some(
+          (u) => flying(u.kind) && Math.hypot(u.x - line.x, u.y - line.y) < radius[u.kind] + r + 0.04,
+        )
+      )
+        break;
+      from = t;
+      continue;
+    }
     // Check the corridor all the way to the exit disc, not just its
     // centre. A crossing hauler gets the right of way until it leaves.
     const c = Math.cos(line.face),
@@ -48,6 +58,22 @@ export function loadingPose(u, prior, tick, ratio, departure) {
 }
 
 export function rampPose(u, kind, p, run, departure) {
+  if (airfield(u.kind)) {
+    // A vertical release never owns space on the apron. The deck stays
+    // below the flight layer until a legal take-off has been recorded.
+    const lift = ease((p - 0.41) / 0.337);
+    if (!lift) return;
+    return {
+      x: 0,
+      z: 0,
+      kind,
+      run,
+      depth: 0,
+      lift,
+      height: -0.853 + 1.397 * lift + 0.125 * ease((p - 0.77) / 0.19),
+      vertical: true,
+    };
+  }
   const shell = !!u.brood,
     array = u.faction === 'array',
     hq = u.kind === 'hq';

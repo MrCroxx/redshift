@@ -1,4 +1,5 @@
 mod construction;
+mod detachments;
 use construction::{BUILD, RESUME};
 mod industry;
 mod mining;
@@ -37,7 +38,7 @@ pub fn home(t: usize) -> P {
     }
 }
 fn size(k: usize) -> i32 {
-    if k <= FACTORY {
+    if k <= FACTORY || airfield(k) {
         1
     } else {
         0
@@ -63,7 +64,7 @@ pub struct Entity {
     job: Job,
     project: usize,
     study: u32,
-    tech: u8,
+    tech: u16,
     left: u32,
     rally: Option<P>,
     order: u8,
@@ -274,7 +275,7 @@ pub struct Game {
     next: Vec<u32>,
     active: u8,
     rescue: Vec<u32>,
-    tech: Vec<u8>,
+    tech: Vec<u16>,
 }
 impl Default for Game {
     fn default() -> Self {
@@ -373,11 +374,7 @@ impl Game {
             still: 0,
             sources: [0; 2],
             relays: [0; 2],
-            crew_hp: if faction == SHELL
-                && matches!(
-                    k,
-                    TRUCK | GUARD | TANK | BULWARK | WARDEN | SKITTER | SPITTER | URCHIN | BORER
-                ) {
+            crew_hp: if faction == SHELL && (k == TRUCK || crewed(k)) {
                 profile(SHELL, PILOT).hp
             } else {
                 0
@@ -622,13 +619,7 @@ impl Game {
             return 14;
         }
         if op == 5 {
-            if (!self.expedition && k > DRONE)
-                || !allowed(faction, k)
-                || !((kind == HQ && matches!(k, TRUCK | PILOT))
-                    || (kind == FACTORY
-                        && ((GUARD..=LANCE).contains(&k)
-                            || (OUTRIDER..=ARC).contains(&k)
-                            || (MORTAR..=DRIVER).contains(&k))))
+            if (!self.expedition && k > DRONE) || !allowed(faction, k) || producer(k) != Some(kind)
             {
                 return 1;
             }
@@ -668,7 +659,7 @@ impl Game {
             }
             return 1;
         }
-        if op == 10 && kind == FACTORY {
+        if op == 10 && (kind == FACTORY || airfield(kind)) {
             self.units[i].rally = Some(p);
             return 0;
         }
@@ -803,6 +794,7 @@ impl Game {
         let mut patch = vec![0; snapshot.len()];
         let mut coated = vec![0u32; snapshot.len()];
         let mut repairs = vec![];
+        let cover = detachments::shell_cover(&snapshot, &self.map);
         let mut births = vec![];
         let mut paid = [false; 3];
         for (index, u) in self.units.iter_mut().enumerate() {
@@ -821,6 +813,12 @@ impl Game {
                 let part = |n| spec.hp * 3 * n / (4 * TIME[k] as i32);
                 u.hp += part(u.build as i32) - part(u.build as i32 - 1);
                 u.build -= 1;
+                // Expose the handoff on the very tick resume becomes
+                // invalid, even when the seed carrier dies on that tick.
+                if u.faction == SHELL && u.autonomous() {
+                    u.growing = true;
+                    u.builder = 0;
+                }
                 if u.build == 0 {
                     self.events.push(Event::new(Change::Built, u, 0));
                 }
@@ -885,6 +883,13 @@ impl Game {
                 }
                 continue;
             }
+            if k == TENDER && self.tick.is_multiple_of(HZ) && self.mats[t] > 0 {
+                if let Some((patient, id)) = u.maintenance(&snapshot, &self.map, &patch) {
+                    self.mats[t] -= 1;
+                    patch[patient] += if u.adapted() { 13 } else { 8 };
+                    u.sources[0] = id;
+                }
+            }
             if k == REEF && self.tick.is_multiple_of(10) && self.mats[t] > 0 {
                 if let Some((index, target)) = u.restoration(&snapshot, &self.map) {
                     self.mats[t] -= 1;
@@ -944,7 +949,7 @@ impl Game {
             let mut chosen = None;
             let mut min = f32::MAX;
             let range = if u.siege { 9.5 } else { spec.range };
-            let aa = anti_air(k);
+            let aa = u.anti_air();
             let mut lock = None;
             if !u.silent && range > 0. && (u.order != MOVE || moves_firing(u.faction, k)) {
                 for (i, e) in snapshot.iter().enumerate() {
@@ -956,8 +961,7 @@ impl Game {
                         u.goal = e.p;
                     }
                     // Indirect fire can use a spotter on the other side of a ridge.
-                    let cross = if (matches!(k, LANCE | LENS | DRIVER)
-                        || (k == TANK && u.faction == ARRAY))
+                    let cross = if (coordinated(k) || (k == TANK && u.faction == ARRAY))
                         && d <= range + u.fix_bonus()
                     {
                         u.crossfix(e, &snapshot, &self.map)
@@ -975,7 +979,7 @@ impl Game {
                         || d < min_range(k)
                         || u.siege && d < 2.5
                         || !u.siege
-                            && k != MORTAR
+                            && !indirect(k)
                             && !flying(k)
                             && !flying(e.kind)
                             && !self.map.los(u.p, e.p)
@@ -1046,32 +1050,18 @@ impl Game {
                     } else {
                         0
                     };
-                    let calibrated = if k == DRIVER && lock.is_some() {
-                        DRIVER_LOCK
-                    } else {
-                        0
-                    };
-                    let dealt = hit(e, amount + u.strike() + bonus + calibrated);
+                    let calibrated = if lock.is_some() { lock_damage(k) } else { 0 };
+                    let dealt =
+                        (hit(e, amount + u.strike() + bonus + calibrated) - cover[i]).max(1);
                     dmg[i][t] += dealt;
+                    if k == LEECH && mobile(e.kind) && !e.vacant() && !e.down {
+                        patch[index] += dealt.min(e.hp).min(if u.adapted() { 9 } else { 5 });
+                    }
                     if k == BORER && !mobile(e.kind) {
                         patch[index] += BORER_PATCH.min(e.hp).min(dealt);
                     }
                     let mut bounce = None;
-                    if k == SPITTER {
-                        // The cyst fragments on contact. Cover stops the burst.
-                        // The scatter is physical, never an extra optical report.
-                        for (j, v) in snapshot.iter().enumerate() {
-                            if i != j
-                                && v.team != t
-                                && !flying(v.kind)
-                                && dist(v.p, e.p) < BURST_RADIUS
-                                && self.map.los(e.p, v.p)
-                            {
-                                dmg[j][t] += hit(v, BURST_DAMAGE);
-                            }
-                        }
-                    }
-                    if k == ARC {
+                    if let Some((reach, secondary)) = chain(k) {
                         // A single targeted discharge can only hop to another
                         // visible ground contact. Keep the exact endpoint on
                         // the spectator tape even if both targets die.
@@ -1083,17 +1073,17 @@ impl Game {
                                     && v.team != t
                                     && !flying(v.kind)
                                     && self.fog[t][cell(v.p)] == 2
-                                    && dist(v.p, e.p) <= ARC_RADIUS
+                                    && dist(v.p, e.p) <= reach
                                     && self.map.los(e.p, v.p)
                             })
                             .min_by(|(_, a), (_, b)| dist(a.p, e.p).total_cmp(&dist(b.p, e.p)))
                         {
-                            dmg[j][t] += hit(v, ARC_DAMAGE);
+                            dmg[j][t] += v.splash(hit(v, secondary));
                             bounce = Some((v.id, v.p));
                         }
                     }
-                    if k == SNARE && mobile(e.kind) {
-                        coated[i] = coated[i].max(SNARE_TICKS);
+                    if mobile(e.kind) && (flying(e.kind) == (k == WASP)) {
+                        coated[i] = coated[i].max(coating(k));
                     }
                     // A direct hit from a coiled shell gums up ground locomotion.
                     // Apply it after both sides move, so turn order cannot
@@ -1106,15 +1096,23 @@ impl Game {
                     {
                         coated[i] = coated[i].max(u.resin_ticks());
                     }
-                    if u.siege || k == MORTAR {
-                        let (radius, splash) = if u.siege {
-                            (1.8, 25)
-                        } else {
-                            (MORTAR_RADIUS, MORTAR_DAMAGE)
-                        };
+                    // An unguided tower round has no secondary effect. Physical
+                    // splash cannot be used to identify unseen targets.
+                    let area = if u.siege {
+                        Some((1.8, 25, true))
+                    } else if k == OBELISK && lock.is_none() {
+                        None
+                    } else {
+                        burst(k)
+                    };
+                    if let Some((radius, splash, friendly)) = area {
                         for (j, v) in snapshot.iter().enumerate() {
-                            if j != i && !flying(v.kind) && dist(v.p, e.p) < radius {
-                                dmg[j][t] += hit(v, splash);
+                            if j != i
+                                && !flying(v.kind)
+                                && dist(v.p, e.p) < radius
+                                && (friendly || (v.team != t && self.map.los(e.p, v.p)))
+                            {
+                                dmg[j][t] += v.splash(hit(v, splash));
                             }
                         }
                     }
@@ -1160,8 +1158,10 @@ impl Game {
                 snapshot
                     .iter()
                     .filter(|v| {
-                        matches!(v.kind, LISTENER | MICROPHONE | AUGUR | WELL | PILOT | SNARE)
-                            && v.build == 0
+                        matches!(
+                            v.kind,
+                            LISTENER | MICROPHONE | AUGUR | WELL | PILOT | SNARE | HOLLOW
+                        ) && v.build == 0
                             && !v.down
                     })
                     .map(|v| Pickup {
@@ -1234,7 +1234,10 @@ impl Game {
             u.hp =
                 (u.hp + patch[i]).min(profile(u.faction, u.kind).hp) - damage.iter().sum::<i32>();
             if u.hp <= 0 {
-                if matches!(u.kind, TANK | BREAKER | FLAK) && u.faction == HUMAN && !u.saved {
+                if matches!(u.kind, TANK | BREAKER | FLAK | RAM | HOWLER)
+                    && u.faction == HUMAN
+                    && !u.saved
+                {
                     u.down = true;
                     u.silent = false;
                     u.saved = true;

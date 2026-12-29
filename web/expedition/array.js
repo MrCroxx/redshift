@@ -21,6 +21,8 @@ const graphite = [0x282a2d, 0.79, 0.36],
   silver = [0xb2aaa1, 0.86, 0.34],
   alloy = [0x595a5d, 0.7, 0.39];
 const hardpoint = [0x181820, 0.48, 0.68];
+import { instrument } from './instrument.js';
+import { refraction } from './refraction.js';
 export function array(kind, team, high) {
   const c = craft(team, high);
   const { body, paint, light, group, keel, box, ball, rod, disc, ring, beam, tube, sheet } = c;
@@ -916,7 +918,10 @@ export function array(kind, team, high) {
       group(turret, 'muzzle', [0, 0.088, 0.615]);
     }
   }
-  if (['driver', 'kite', 'ring'].includes(kind))
+  if (['tripod', 'halo', 'veil', 'matrix'].includes(kind)) instrument(kind, c, { lens, lattice, pin });
+  else if (['dart', 'fuse', 'weaver', 'obelisk'].includes(kind))
+    refraction(kind, c, { legs, pin, lens, lattice, bearing });
+  else if (['driver', 'kite', 'ring'].includes(kind))
     interferometry(kind, c, { legs, pin, lens, lattice, bearing, foundation });
   else if (['needle', 'arc', 'lens'].includes(kind))
     optics(kind, c, { legs, lens, pin, lattice, foundation });

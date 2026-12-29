@@ -7,7 +7,19 @@ import { statusOf, seconds, etaText, jobLabels, percent } from './common.js';
 
 const abilities = {
   human: {
-    armory: '榴弹车 · 研发矢量升力',
+    picket: '留空截收 · 主动扫描',
+    falcon: '机动截击 · 对空优先',
+    condor: '对地轰炸 · 有友伤',
+    marksman: '打击后勤 · 近距盲区',
+    ram: '装甲突击 · 近距破片',
+    tender: '随队维修 · 消耗材料',
+    howler: '越障攻坚 · 近距盲区',
+    hangar: '垂直升降 · 飞行研发',
+    spectrum: '截获生产信号',
+    flakpost: '长程拦截 · 近防自卫',
+    depot: '卸矿 · 后勤研发',
+    works: '攻坚与装甲研发',
+    armory: '迫击炮车 · 研发突击炮艇',
     mortar: '越障曲射 · 近距盲区 · 有友伤',
     gunship: '空中突袭 · 仅对地 · 破坏建筑',
     outrider: '移动射击 · 近程扫描 · 追踪',
@@ -20,14 +32,26 @@ const abilities = {
     tank: '电磁钳炮 · 曲射部署 · 战地抢修',
     flak: '双炮轮射 · 防空优先 · 对空 8.5 格',
     truck: '采运 · 装配 · 抢修 · 回收',
-    lab: '攻防 · 机动 · 矿石分选 · 分段加速',
+    lab: '攻防 · 机动 · 高效采掘 · 穿甲弹芯',
     drone: '主动扫描 · 模拟重车',
     listener: '被动听音 · 静默行驶',
     microphone: '固定听音 · 双站判重',
     jammer: '扫描干扰 · 回波模糊',
   },
   shell: {
-    spire: '棘冠壳 · 研发矿质回流',
+    manta: '飞行尾流 · 侦察',
+    wasp: '空中树脂 · 减速截击',
+    medusa: '对地蚀液 · 区域减速',
+    leech: '近战 · 回收组织',
+    slug: '钙针减速 · 近距盲区',
+    aegis: '甲裙掩护 · 不叠加',
+    geyser: '越障抛射 · 群体腐蚀',
+    roost: '空中孵育 · 飞行研发',
+    hollow: '地层施工与采掘探测',
+    anemone: '对空刺雨 · 地表自卫',
+    mantle: '抑制地振 · 后勤研发',
+    vent: '甲裙与压力研发',
+    spire: '棘冠虫 · 研发攻城螺',
     urchin: '远程防空 · 近距护卫 · 离壳',
     borer: '贴身破城 · 攻击建筑恢复耐久 · 离壳',
     skitter: '贴身切割 · 反采集与侦察 · 静默',
@@ -40,7 +64,7 @@ const abilities = {
     tank: '黏液减速 · 展开抛射 · 离壳',
     bulwark: '合壳震击 · 正面盾甲 · 离壳',
     truck: '采运 · 培植 · 改装 · 扎根',
-    lab: '攻防 · 机动 · 矿石分选 · 层状矿化',
+    lab: '攻防 · 机动 · 高效采掘 · 硬化树脂',
     warden: '棘刺护卫 · 卸甲复工 · 离壳',
     pilot: '接管空壳 · 静止听振',
     drone: '主动扫描 · 模拟重车',
@@ -49,20 +73,32 @@ const abilities = {
     reef: '修补壳体 · 空壳加速',
   },
   array: {
-    ring: '悬翼架 · 研发脉冲同步',
+    iris: '主动测绘 · 空中继传',
+    razor: '机动截击 · 连续脉冲',
+    eclipse: '空对地穿刺 · 交叉观测',
+    dart: '高速侧切 · 移动射击',
+    fuse: '近距跳弧 · 二次打击',
+    weaver: '移动中继 · 光学基线',
+    obelisk: '交叉观测 · 次生震荡',
+    gantry: '飞行组装 · 航空研发',
+    tripod: '主动测绘 · 交叉基线',
+    halo: '优先拦截空中编队',
+    veil: '干扰回波 · 后勤研发',
+    matrix: '相位与投射研发',
+    ring: '测距翼 · 研发攻城轨炮',
     kite: '空中拦截 · 悬停测距',
     driver: '远程穿甲 · 交叉观测增伤',
     needle: '移动观测 · 被动测距 · 对空',
     arc: '近距跳弧 · 次级伤害 10',
     lens: '交叉观测 · 远距目视 · 对空',
-    hq: '矿料回收 · 制造节点 · 光束防御',
-    factory: '部队制造 · 采集节点加速',
+    hq: '矿料回收 · 制造采集机 · 光束防御',
+    factory: '部队制造 · 采集机加速',
     turret: '短轨束流 · 对空警戒',
     guard: '移动射击 · 驻停观测 · 静默',
     tank: '双臂投射 · 交叉观测增程',
     lance: '远程贯穿 · 交叉观测增程',
     truck: '采运 · 贴靠装配 · 接入 · 观测',
-    lab: '攻防 · 机动 · 矿石分选 · 长基线校准',
+    lab: '攻防 · 机动 · 高效采掘 · 协同测距',
     fan: '展开观测 · 主动扫描',
     drone: '中继视线 · 扫描 · 模拟重车',
     prism: '主动扫描 · 揭示静默移动',
@@ -100,7 +136,7 @@ export function unitInfo(game, side, u) {
   ];
   const more = [];
   const speed =
-    rule.speed *
+    (u.cargo && rule.loadedSpeed ? rule.loadedSpeed : rule.speed) *
     (hidden
       ? 1
       : u.siege || u.station || u.deploy || u.refit || u.down || u.vacant
@@ -142,6 +178,22 @@ export function unitInfo(game, side, u) {
   } else if (rule.speed) stats.push(['移速', round(speed)]);
   if (!hidden && k === 'truck')
     stats.push(['货舱', u.cargo + ' 材料' + (u.concentrate ? ' · 富矿' : '')]);
+  if (rule.maintenance)
+    more.push('每秒修复 ' + rule.maintenance.heal + ' · 消耗 ' + rule.maintenance.materials + ' 材料');
+  if (rule.cover) more.push('掩护 ' + rule.cover.range + ' 格 · 直击减伤 ' + rule.cover.reduction);
+  if (rule.drain) more.push('撕咬回收 ' + rule.drain);
+  if (rule.splashFactor) more.push('溅射减伤 1/3');
+  const sense = rule.sensors || {};
+  for (const [key, name] of Object.entries({
+    spectrum: '截收',
+    work: '作业地振',
+    wake: '尾流',
+    cartography: '测绘',
+    damping: '隔震',
+    jamming: '干扰',
+  })) {
+    if (sense[key]) more.push(name + ' ' + sense[key] + (key === 'work' ? ' 基准' : ' 格'));
+  }
   if (hidden)
     return {
       title: abilities[f][k],
@@ -153,17 +205,20 @@ export function unitInfo(game, side, u) {
       reach: 0,
       airReach: 0,
     };
-  const job = side.jobs.find((j) => j.u.id === u.id);
+  const jobs = side.jobs.filter((j) => j.u.id === u.id);
   let progress = null,
     alarm = false;
   const lines = [];
   if (u.resin) {
     lines.push('黏液减速 ' + seconds(u.resin));
-    if (f === 'array' && ['guard', 'needle', 'fan', 'truck', 'kite'].includes(k))
+    if (
+      f === 'array' &&
+      ['guard', 'needle', 'fan', 'truck', 'kite', 'weaver', 'iris', 'tripod'].includes(k)
+    )
       lines.push('测距中断 · 仍可目视');
     alarm = true;
   }
-  if (job) {
+  for (const job of jobs) {
     const name =
       job.type === 'research'
         ? projectName(u.project, f)
@@ -187,7 +242,7 @@ export function unitInfo(game, side, u) {
     if (u.expedited) more.push('赶工中 · 本单每步多完成 1 工时');
     if (job.helpers) more.push(job.helpers + ' 台接入加速');
     if (job.reduced) more.push('已接续预育进度');
-    progress = job.progress;
+    progress ??= job.progress;
   }
   if (k === 'truck' && u.order === 'build' && u.site) {
     const target = side.units.find((v) => v.id === u.site);
@@ -203,7 +258,7 @@ export function unitInfo(game, side, u) {
     alarm = true;
   } else if (u.vacant) lines.push('等待乘员接管');
   else if (u.deploy) lines.push((u.siege || u.station ? '收拢' : '展开') + ' ' + seconds(u.deploy));
-  else if (!job) {
+  else if (!jobs.length) {
     if (u.silent) lines.push('静默 · 武器关闭');
     if (locked) lines.push(u.relays?.some(Boolean) ? '空中中继增程' : '交叉观测增程');
     if (k === 'truck') {
@@ -217,13 +272,13 @@ export function unitInfo(game, side, u) {
         progress = u.work / ticks;
         lines.push('剩余 ' + seconds(ticks - u.work));
       } else if (u.order === 'link')
-        lines.push(u.sources?.[0] ? '已接入 #' + u.sources[0] : '前往制造台');
+        lines.push(u.sources?.[0] ? '已接入 #' + u.sources[0] : '前往装配厂');
       else if (u.order === 'build') lines.push('施工 · #' + u.site);
       else if (u.order === 'salvage') lines.push('等候回收 · 4 格');
       else if (u.cargo) lines.push('载矿 ' + u.cargo + ' · 返航');
       else if (!u.station) lines.push('货舱空载');
     }
-    if (k === 'lab') lines.push('研究空闲');
+    if (rule.projects?.length) lines.push('研究空闲');
     if (k === 'beacon' && u.sources?.[0]) lines.push('卸矿在线 · #' + u.sources[0]);
     if (large(u)) lines.push('产线空闲');
     if (damage && ready(u)) {

@@ -11,8 +11,8 @@ module.exports = async function openings(page, dir) {
       encoding: 'utf8',
       env: {
         ...process.env,
-        FACTIONS: 'array,shell',
-        BATTLEFIELD: 'rift',
+        FACTIONS: 'shell,shell',
+        BATTLEFIELD: 'basin',
         REPLAY: 'Openings',
         REPLAY_CUE: 'incursion',
       },
@@ -77,8 +77,9 @@ module.exports = async function openings(page, dir) {
   await switchTo(3);
   assert.match(await active.textContent(), /抢矿 \/ 固守/);
   assert(await $('#mobilize').isHidden());
-  assert(!third.advanced);
-  assert(await $('#advanced').isHidden());
+  assert(third.advanced);
+  await chapter('advanced');
+  assert(Math.abs(Number(await $('#progress').inputValue()) - third.advanced.tick) < 25);
   await switchTo(4);
   assert.match(await active.textContent(), /抢矿 \/ 抢矿/);
   await chapter('advanced');
@@ -89,7 +90,7 @@ module.exports = async function openings(page, dir) {
     el.dispatchEvent(new Event('change'));
   });
   await $('#result').waitFor({ state: 'visible' });
-  assert.match(await $('#result span').textContent(), /橙方 · 阵列 获胜/);
+  assert.match(await $('#result span').textContent(), /蓝方 · 寄居种 获胜/);
   await page.goto('about:blank');
   await page.goto(file + '#research');
   await loaded(matches.findIndex((m) => m.research) + 1);

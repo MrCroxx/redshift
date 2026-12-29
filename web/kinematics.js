@@ -138,6 +138,7 @@ function fabrication(last, u) {
   const turn = { start, end: start + clamp(delta, -0.056, 0.056) };
   return {
     turn,
+    door: stroke(ease((main - 0.14) / 0.276), last?.door),
     advance: stroke(press, last?.advance),
     power: stroke(power, last?.power),
     ...(u.brood && { left: stroke(left, last?.left), right: stroke(right, last?.right) }),
@@ -145,10 +146,11 @@ function fabrication(last, u) {
 }
 function sampleLine(m, ratio) {
   if (!m.line) return;
-  const { turn, advance, power, left, right } = m.line;
+  const { turn, advance, power, left, right, door } = m.line;
   const sample = (v) => mix(v.start, v.end, ratio);
   return {
     fraction: sample(turn),
+    door: sample(door),
     advance: sample(advance),
     power: sample(power),
     ...(left && { chambers: [sample(left), sample(right)] }),
@@ -405,8 +407,12 @@ export function sampleFormation(actors, ratio, tail = 0, land) {
     const pose = sampleMotion(motion, ratio, tail);
     samples.set(u.id, pose);
     const r = radius[u.kind];
-    if (r) mobile.push({ pose, r, travel, end: u, air: flying(u.kind) });
-    else buildings.push(u);
+    // The shutter opens at the firing pose. A neighbouring smoothed
+    // path may yield to it, but cannot shift the recorded muzzle.
+    if (r) {
+      const firing = ratio === 0 && motion.shot?.tick === motion.tick;
+      mobile.push({ pose, r, travel: firing ? 0 : travel, end: u, air: flying(u.kind) });
+    } else buildings.push(u);
   }
   for (const a of mobile) if (a.travel) constrain(a, buildings, land);
   for (let pass = 0; pass < 10; pass++) {

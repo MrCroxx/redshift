@@ -21,6 +21,12 @@ function section(u, name, box) {
   const side = x < 0 ? '-1' : '1';
   const { faction, kind } = u;
   if (faction === 'human') {
+    if (kind === 'hangar') {
+      if (name.startsWith('tower')) return name;
+      if (name.startsWith('leaf')) return name;
+      if (name.startsWith('sill')) return name;
+      return name === 'elevator' ? 'press' : y < 0.225 ? 'pad' : z < -0.7 ? 'bulkhead' : 'cover' + side;
+    }
     if (kind === 'factory') {
       if (name.startsWith('bow')) return name;
       if (name.startsWith('gantry') || name === 'saddle') return 'bridge';
@@ -50,6 +56,7 @@ function section(u, name, box) {
     return name.startsWith('vise') ? 'cover' + side : 'mount';
   }
   if (faction === 'shell') {
+    if (name.startsWith('sepal')) return 'vault' + name.at(-1);
     if (name.startsWith('vault') || name.startsWith('hatch')) return name;
     if (kind === 'factory') return 'spine';
     if (name.startsWith('valve') || name.startsWith('frond')) return name;
@@ -65,6 +72,11 @@ function section(u, name, box) {
     if (name.startsWith('pier')) return max.y < 0.44 ? 'pad' : name;
     if (name === 'cradle') return 'grip';
     return 'truss';
+  }
+  if (kind === 'gantry') {
+    if (name.startsWith('pier')) return name;
+    if (name.startsWith('stator')) return 'pier' + name.at(-1);
+    return name === 'elevator' ? 'grip' : 'pad';
   }
   if (name.startsWith('buttress')) return 'shoe';
   if (name.startsWith('anvil')) return name;
@@ -160,7 +172,15 @@ function industry(g, p, u) {
   const plant = u.kind === 'factory',
     hub = u.kind === 'hq';
   if (k === 'pad') return;
-  if (k.startsWith('bow') || k === 'bridge') {
+  if (k.startsWith('tower')) {
+    const folded = 1 - lift(p, s === 1 ? 0.329 : 0.417, s === 1 ? 0.715 : 0.836);
+    g.rotation.x = 1.31 * folded;
+    pivot(g, 1.401 * s, 0.12, -1.502, 0, 0.1 * folded);
+  } else if (k.startsWith('leaf')) {
+    const folded = 1 - lift(p, 0.652, 0.927);
+    g.rotation.z = -s * 0.972 * folded;
+    pivot(g, s * 1.21, 0.297, 0, -s * 0.126 * folded);
+  } else if (k.startsWith('bow') || k === 'bridge') {
     const rail = k === 'bridge',
       side = k.includes('-1') ? -1 : 1;
     const q = p - (rail ? 0.16 : 0.04 * Number(k.at(-1)));

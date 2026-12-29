@@ -148,6 +148,26 @@ impl Entity {
         map: &Map,
     ) -> Option<Release> {
         let r = radius(kind);
+        // A flight deck rises vertically. Ground traffic, cliffs and
+        // parked trucks cannot seal an otherwise free aircraft slot.
+        if airfield(self.kind) {
+            let free = |k, p| !flying(k) || dist(p, self.p) >= radius(k) + r + 0.04;
+            if !snapshot.iter().all(|v| free(v.kind, v.p))
+                || !births.iter().all(|v| free(v.kind, v.pos))
+            {
+                return None;
+            }
+            let (s, c) = self.face.sin_cos();
+            let clear = (self.p.0 + 3.35 * c, self.p.1 + 3.35 * s);
+            return Some(Release {
+                producer: self.id,
+                team: self.team,
+                kind,
+                pos: self.p,
+                face: self.face,
+                rally: Some(self.rally.unwrap_or(clear)),
+            });
+        }
         // An incubator has two separate mouths. Its occupant cannot
         // escape through the other one. A ramp admits a single file.
         let side = if self.chamber() {

@@ -76,11 +76,12 @@ impl Game {
 
 impl Entity {
     pub fn sight(&self) -> f32 {
-        match (self.kind, self.station) {
-            (FAN, true) => 10.,
-            (TRUCK, true) => 8.,
-            _ => profile(self.faction, self.kind).sight,
-        }
+        self.optics()
+            + match (self.kind, self.station) {
+                (FAN, true) => 10.,
+                (TRUCK, true) => 8.,
+                _ => profile(self.faction, self.kind).sight,
+            }
     }
     pub(super) fn connected(&self, f: &Entity, map: &Map) -> bool {
         self.order == LINK
@@ -128,8 +129,8 @@ impl Entity {
                 || v.deploy > 0
                 || v.build > 0
                 || !(v.station
-                    || matches!(v.kind, BEACON | NEEDLE | LENS)
-                    || (matches!(v.kind, GUARD | KITE) && v.still >= 10))
+                    || spotter(v.kind)
+                    || (matches!(v.kind, GUARD | KITE | WEAVER) && (v.still >= 10 || v.adapted())))
             {
                 return None;
             }
@@ -147,7 +148,10 @@ impl Entity {
             units
                 .iter()
                 .find(|d| {
-                    d.kind == DRONE
+                    matches!(d.kind, DRONE | IRIS | WEAVER)
+                        && d.id != v.id
+                        && (d.kind != WEAVER
+                            || (d.resin == 0 && map.los(v.p, d.p) && map.los(d.p, self.p)))
                         && d.team == self.team
                         && dist(v.p, d.p) <= 11.
                         && dist(d.p, self.p) <= 11.

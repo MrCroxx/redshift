@@ -3,23 +3,39 @@ import { clamp, ease } from '../kinematics.js';
 import { aimSocket } from '../motion.js';
 import { aimPoint } from '../damage.js';
 import { thrustPose } from './aerospace.js';
-import { radius, flying } from '../../roster.js';
+import { industrialPose } from './outposts.js';
+import { convoyPose } from './convoy.js';
+import { aircraft, flightPose } from './flight.js';
+import { flightDeck, deckPose } from './decks.js';
+import { radius, flying, carrierWing, airfield } from '../../roster.js';
 import { HZ } from '../../engine.js';
 import { baselinePose } from './interferometry.js';
 import { opticsPose } from './optics.js';
+import { instrumentPose } from './instrument.js';
+import { refractionPose } from './refraction.js';
 import { array } from './array.js';
 import { calcitePose } from './calcites.js';
 import { broodPose } from './brood.js';
+import { organPose } from './organ.js';
+import { adaptedPose } from './adapted.js';
 import { shell } from './shell.js';
 import { armour, driveArmour } from './armour.js';
 import { human } from './human.js';
 
 import { laboratory, studyPose } from './labs.js';
 const builders = { array, shell, human };
+const convoy = (k) => ['marksman', 'tender', 'ram', 'howler'].includes(k);
 export const special = (u) =>
+  airfield(u.kind) ||
+  convoy(u.kind) ||
+  carrierWing(u.kind) ||
   u.faction === 'array' ||
   u.faction === 'shell' ||
   [
+    'spectrum',
+    'flakpost',
+    'depot',
+    'works',
     'listener',
     'flak',
     'jammer',
@@ -34,7 +50,23 @@ export const special = (u) =>
     'gunship',
   ].includes(u.kind);
 export function buildBody(u, high) {
-  if (['outrider', 'breaker', 'bastion', 'armory', 'mortar', 'gunship'].includes(u.kind))
+  if (airfield(u.kind)) return flightDeck(u, high);
+  if (carrierWing(u.kind)) return aircraft(u, high);
+  if (
+    convoy(u.kind) ||
+    [
+      'outrider',
+      'breaker',
+      'bastion',
+      'armory',
+      'mortar',
+      'gunship',
+      'spectrum',
+      'flakpost',
+      'depot',
+      'works',
+    ].includes(u.kind)
+  )
     return armour(u.kind, u.team, high);
   if (u.kind === 'lab') return laboratory(u, high);
   return builders[u.faction ?? 'human'](u.kind, u.team, high);
@@ -107,6 +139,7 @@ export function animate(a, p, height) {
     k = u.kind;
   const { parts: b, legs, arms, wings, eggs, blades } = custom;
   const { time, run, kick, scan, hull } = p;
+  if (airfield(k)) return deckPose(b, u, p);
   if (k === 'lab') return studyPose(b, u, time);
   const beat = time * 2.65 + u.id * 1.681;
   if (flying(k)) {
@@ -213,6 +246,7 @@ export function animate(a, p, height) {
     }
   }
   if (b.Turret) {
+    if (b.Turret.userData.lift) b.Turret.position.y = b.Turret.userData.rest.p.y;
     const target = p.aim - body.rotation.y;
     b.Turret.rotation.y =
       k === 'fan'
@@ -222,23 +256,35 @@ export function animate(a, p, height) {
           : target;
     if (k === 'tank' || k === 'lance') b.Turret.rotation.x = -0.094 * p.deploy - 0.028 * kick;
   }
-  if (k === 'outrider' || k === 'needle' || (u.faction === 'array' && k === 'guard')) {
+  if (carrierWing(k)) flightPose(b, p, u, beat);
+  if (
+    (carrierWing(k) && b.Turret) ||
+    k === 'outrider' ||
+    k === 'needle' ||
+    (u.faction === 'array' && (k === 'guard' || b.Turret?.userData.lift))
+  ) {
     // The survey heads share a stabilised bearing with their gun.
     // Keep the optical plane horizontal above uneven ground.
     b.Turret.quaternion.copy(body.quaternion).invert().multiply(axisYaw.setFromAxisAngle(up, p.aim));
   }
   if (k === 'mortar' || k === 'armory' || k === 'gunship') thrustPose(b, u, p);
-  if (k === 'outrider' || k === 'breaker' || k === 'bastion' || k === 'mortar')
+  if (b.receiver || b.punch || b.hopper1) industrialPose(b, p, u);
+  if (convoy(k)) convoyPose(b, p, u, body.scale.x);
+  if (convoy(k) || k === 'outrider' || k === 'breaker' || k === 'bastion' || k === 'mortar')
     driveArmour(b, p, body.scale.x);
   if (u.faction === 'shell') {
+    if (b.ossicle || b.reservoir || b.tissue || b.barb0) organPose(b, p, beat);
+    if (b.collarValve) adaptedPose(b, p, beat);
     broodPose(b, p, beat);
     calcitePose(b, u, p, beat);
   }
   if (u.faction === 'array') {
+    if (b.gimbal || b.screen0 || b.surveyHead || b.sweep1) instrumentPose(b, u, p, beat);
+    if (b.Turret?.userData.lift && radius[k]) refractionPose(b, p, beat, u.sources?.[1] ? 1 : 0);
     opticsPose(b, p, beat);
     baselinePose(b, u, p);
   }
-  if (b.valve1 || b.scute1) {
+  if (b.valve1 || b.scute1 || b.collarValve) {
     // Let the feet conform to the slope while the flexible collar holds
     // the heavy shield above the centre of support. Tilting the whole
     // assembly around the ground contact made the high rim cross its disk.

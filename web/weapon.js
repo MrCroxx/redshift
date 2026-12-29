@@ -1,12 +1,18 @@
 import { kinds } from '../roster.js';
 
-export const barrage = (k) => k === 8 || kinds[k] === 'mortar';
-export const melee = (k) => k === 11 || k === 25 || kinds[k] === 'borer';
+export const barrage = (k) => k === 8 || ['mortar', 'howler', 'geyser'].includes(kinds[k]);
+export const melee = (k) => k === 11 || k === 25 || ['borer', 'leech'].includes(kinds[k]);
 // Visual residue only. Hits, loss and debuffs are already resolved in the
 // source tick. None of these short-lived meshes can acquire or hit a target.
 export function munition(shot) {
   if (shot.faction === 'array') return 'pulse';
-  if (kinds[shot.k] === 'borer') return 'grind';
+  const k = kinds[shot.k];
+  if (['wasp', 'slug', 'anemone'].includes(k)) return 'spine';
+  if (['falcon', 'flakpost'].includes(k)) return 'flak';
+  if (k === 'howler') return 'missile';
+  if (k === 'condor') return 'bomb';
+  if (k === 'ram') return 'canister';
+  if (k === 'borer' || k === 'leech') return 'grind';
   if (kinds[shot.k] === 'urchin') return 'spine';
   if (shot.k === 25) return 'shear';
   if (shot.faction === 'shell')
@@ -19,12 +25,26 @@ export function munition(shot) {
 // put the round in the air before that tick so shell, impact, damage and
 // destruction agree, even on a moving target. Light beams and shell strikes are instant.
 export const heavyShot = (k) =>
-  [6, 8, 13, 24, 26, 28, 29].includes(k) || ['borer', 'mortar', 'driver', 'gunship'].includes(kinds[k]);
+  [6, 8, 13, 24, 26, 28, 29].includes(k) ||
+  [
+    'borer',
+    'mortar',
+    'driver',
+    'gunship',
+    'condor',
+    'medusa',
+    'eclipse',
+    'ram',
+    'howler',
+    'geyser',
+    'obelisk',
+  ].includes(kinds[k]);
 export const longestFlight = 4;
 export function flightTicks(shot) {
   const type = munition(shot);
   if (melee(shot.k) || type === 'pulse') return 0;
   if (barrage(shot.k)) return longestFlight;
+  if (type === 'bomb') return longestFlight;
   if (type === 'resin') return 3;
   if (type === 'spine' || type === 'sabot') return 2;
   return 1;

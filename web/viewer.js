@@ -14,7 +14,7 @@ import { unitName } from '../lexicon.js';
 import { tacticalLayers, legend } from './expedition/layers.js';
 import { sampleNames } from './expedition/probe.js';
 import { minimap } from './cast/minimap.js';
-import { overlay, perspective, reportLine, media, sectorLine, label } from './intel.js';
+import { overlay, focusReport, perspective, reportLine, media, sectorLine, label } from './intel.js';
 import { engine, HZ, W, H } from '../engine.js';
 import { playback } from './playback.js';
 import { renderer } from './render.js';
@@ -243,7 +243,9 @@ const nav = navigation({
     dirty = true;
   },
 });
-function inspectArea(p, team) {
+let evidencePoint;
+function inspectArea(p, team, instant = false) {
+  evidencePoint = focusReport(observed?.teams[pov], p);
   nav.clear();
   // An engagement can be decided well before the reserves come into
   // weapon range. Frame the approach too, using only this commander's
@@ -251,7 +253,8 @@ function inspectArea(p, team) {
   const friendly = views[team]?.own.filter(
     (u) => fighter(u.kind) && !u.down && !u.vacant && Math.hypot(u.x - p.x, u.y - p.y) < 19,
   );
-  nav.survey(p, 7.1, friendly);
+  nav.survey(p, 7.1, friendly, instant);
+  if (instant) direct(0);
 }
 const boards = board({
   game,
@@ -259,6 +262,14 @@ const boards = board({
   tape,
   locate: nav.locate,
   inspectArea,
+  reviewEvidence(point, team) {
+    if ((pov !== -1 && pov !== team) || point.tick > now.tick) return;
+    if (pov !== team) $('#eyes [data-team="' + team + '"]').click();
+    markReturn(point.tick);
+    jump(point.tick, true);
+    boards.open('army', team);
+    inspectArea(point, team, true);
+  },
   revisit,
   selection: () => nav.chosen,
 });
@@ -285,7 +296,7 @@ const summary = report({
 });
 function markReturn(t) {
   if (now.tick <= t || (bookmark && now.tick < bookmark.tick)) return;
-  bookmark = { tick: now.tick, wide, close, camera: nav.active ? { ...nav.pose } : null };
+  bookmark = { tick: now.tick, wide, close, evidencePoint, camera: nav.active ? { ...nav.pose } : null };
   $('#backmark').hidden = false;
   $('#backmark').textContent = '返回 ' + stamp(bookmark.tick);
 }
@@ -301,6 +312,7 @@ $('#backmark').onclick = () => {
   if (saved.camera) nav.recall(saved.camera);
   $('#toast').hidden = true;
   jump(saved.tick, true);
+  evidencePoint = saved.evidencePoint;
   if (now.result >= 0) finish();
 };
 function revisit(e) {
@@ -348,6 +360,7 @@ for (const el of document.querySelectorAll('#eyes button')) {
     $('#toast').hidden = true;
     $('#toast').textContent = '';
     $('#end-stats tbody').replaceChildren();
+    evidencePoint = null;
     pov = Number(el.dataset.team);
     labelMatches(pov);
     nav.switchPins();
@@ -703,7 +716,8 @@ function hud() {
           : now.tick < end
             ? '失能'
             : '击毁';
-    $('#subject').textContent = teamLabel(team) + ' · 直射车 ' + id + '　' + phase;
+    $('#subject').textContent =
+      teamLabel(team) + ' · ' + unitName({ kind: 'tank', faction: 'human' }) + ' ' + id + '　' + phase;
   }
   $('#brief').hidden = !intel;
   if (!intel) updateText($('#brief'), '');
@@ -733,7 +747,15 @@ function draw() {
   const visible = perspective(now, intel);
   paintMap(visible, intel, selected, acc);
   card.paint(visible.units, width, !!inspection || layer !== 'plain', now.tick + acc, pov);
-  paint(intel, scene.project, (now.tick + acc) / HZ, intel && inspection?.cue);
+  const mark =
+    evidencePoint &&
+    nav.active &&
+    selected == null &&
+    now.tick - evidencePoint.tick < 3 * HZ &&
+    !page.classList.contains('clean')
+      ? evidencePoint
+      : null;
+  paint(intel, scene.project, (now.tick + acc) / HZ, intel && (inspection?.cue || mark));
   layers(layer, now, intel, shotMark(inspection?.kind) ? inspection.cue : null, probeTile, sample.value);
   if (!intel && inspection?.kind === 'tactics') markOrders(inspection.cue, now, acc, width);
 }
@@ -750,6 +772,7 @@ function restore(tick) {
   }
 }
 function resetControls() {
+  evidencePoint = null;
   probeTile = null;
   tail = acc = 0;
   finished = false;
@@ -810,7 +833,9 @@ function endInspection() {
   $('#subject').textContent = '';
   $('#close').classList.toggle('on', close);
 }
+const discoveries = ['signature', 'discovery', 'response'];
 const landmarks = [
+  'airbattle',
   'crossfire',
   ...strategyChapters,
   'expansion',
@@ -832,6 +857,7 @@ function showBookmarks() {
     }
   }
   $('#decision').hidden = !log?.decision || pov !== -1;
+  for (const k of discoveries) $('#' + k).hidden = !log?.[k] || pov !== -1;
   for (const kind of landmarks) $('#' + kind).hidden = !log?.[kind] || pov !== -1;
   if (log) $('#moments').hidden = !log.combat || pov !== -1;
   else updateMarks();
@@ -884,22 +910,22 @@ function jump(tick, hold) {
   hud();
   if (hold && now.result >= 0) finish();
 }
-$('#decision').onclick = decision;
-function decision() {
-  const cue = log?.decision;
+for (const kind of ['decision', ...discoveries]) $('#' + kind).onclick = () => decision(kind);
+function decision(kind = 'decision') {
+  const cue = log?.[kind];
   if (!cue || !game.teams.includes(cue.team)) return;
   view(false);
   $('#eyes [data-team="' + cue.team + '"]').click();
   jump(cue.tick, true);
   boards.open('army', cue.team);
-  inspectArea(cue, cue.team);
+  inspectArea(cue, cue.team, true);
 }
 for (const kind of landmarks) $('#' + kind).onclick = () => landmark(kind);
 function landmark(kind) {
   const cue = log?.[kind];
   if (!cue || pov !== -1) return;
   view(false, false);
-  const industry = !['crossfire', 'incursion', 'advanced'].includes(kind);
+  const industry = !['crossfire', 'incursion', 'advanced', 'airbattle'].includes(kind);
   const compare = kind === 'research';
   const lead = compare ? 0 : kind === 'mobilize' ? 2 : industry ? 22 : 12;
   jump(Math.max(0, cue.tick - lead), compare);
@@ -1121,7 +1147,7 @@ if (!log && !setup) {
     } else restart();
   }
 }
-if (incident === 'decision' && log?.decision) decision();
+if (['decision', ...discoveries].includes(incident) && log?.[incident]) decision(incident);
 else if (incident === 'mining' && firstHaul) inspect('mining');
 else if (['damage', 'repair', 'tactics', ...highlights].includes(incident) && log?.[incident])
   inspect(incident);

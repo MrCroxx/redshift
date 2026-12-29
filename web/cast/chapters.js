@@ -52,12 +52,32 @@ export function chapters(log, highlights) {
     // Two cues seconds apart can be nearly coincident on a phone.
     // Place neighbours on separate rows so neither drifts in time.
     const ends = [];
-    for (const { el, tick } of shown) {
+    // Keep every cue in the accessible list. On narrow screens, reserve
+    // the filmstrip for combat and scouting before placing craft studies.
+    // Otherwise a stack of simultaneous build orders covers the minimap.
+    const compact = window.matchMedia('(max-width:700px)').matches;
+    const primary = [
+      'crossfire',
+      'discovery',
+      'response',
+      'airbattle',
+      'signature',
+      'moments',
+      'expansion',
+      'rebuild',
+      'advanced',
+    ];
+    const rank = ({ el }) => (primary.includes(el.id) ? primary.indexOf(el.id) : primary.length);
+    for (const { el, tick } of [...shown].sort((a, b) => rank(a) - rank(b) || a.tick - b.tick)) {
       const position = tick / Math.max(1, log.tick);
       const x = width * position;
-      let lane = ends.findIndex((end) => end + 18 <= x);
-      if (lane === -1) lane = ends.length;
-      ends[lane] = x;
+      let lane = ends.findIndex((xs) => xs.every((other) => Math.abs(x - other) >= 18));
+      if (lane < 0) lane = ends.length;
+      // Too close to the edge or another active pin. Its exact timestamp
+      // is still clickable in the menu and safe to open via the URL.
+      el.style.display = lane >= (compact ? 2 : 5) || x < 4 || width - x < 4 ? 'none' : '';
+      if (el.style.display) continue;
+      (ends[lane] ??= []).push(x);
       el.style.left = position * 100 + '%';
       el.style.bottom = lane * 14 + 'px';
       const half = Math.min(76, width / 2);

@@ -1,3 +1,4 @@
+import { response, directResponse } from './scouting.js';
 import { openings } from './openings.js';
 import { perSecond } from '../field-guide.js';
 import { mobile, flying, doctrine, specialty } from '../roster.js';
@@ -162,6 +163,8 @@ export function expedition(start, style, origin, mid, belts) {
   function decide({ view, board, home, sites, known, reports, checkedAt, estimate }, force) {
     const { tick, own } = view;
     const opening = readOpening({ view, known, reports, home }, force);
+    const reaction = response(view, home, force);
+    directResponse(view, reaction, opening);
     const bases = own.filter((u) => u.kind === 'hq' && !u.build);
     const { alerts, screens } = protection(view, board, sites, known, force);
     const threats = alerts.flatMap((a) => a.hostiles);
@@ -252,7 +255,18 @@ export function expedition(start, style, origin, mid, belts) {
       !support &&
       view.materials < 40 &&
       tick > 1000;
+    // A lab is a short window: once its defenders regroup, the next
+    // sighting may describe a fortified position rather than an opening.
+    const opportunity =
+      (!alert &&
+        !boxed &&
+        !opening.allIn &&
+        !opening.withdraw &&
+        ((reaction.raid && assembled >= 3.25 && reaction.base) ||
+          (reaction.exploit && assembled >= 4 && reaction.lab))) ||
+      null;
     const screen =
+      !opportunity &&
       opening.brace &&
       !closing &&
       (opening.withdraw || opening.resist || (!seenAdvantage && fit.length < 7));
@@ -263,6 +277,7 @@ export function expedition(start, style, origin, mid, belts) {
     else if (!launch)
       launch = !!(
         closing ||
+        opportunity ||
         seenAdvantage ||
         (tick >= nextReview &&
           ((ready && !boxed) ||
@@ -282,7 +297,7 @@ export function expedition(start, style, origin, mid, belts) {
         tick > 140 * hz)
     )
       consolidated = true;
-    const seize = launch && !opening.allIn && !consolidated && !seenAdvantage;
+    const seize = launch && !opening.allIn && !consolidated && !seenAdvantage && !opportunity;
     const mode = alert
       ? 'intercept'
       : launch && seenAdvantage
@@ -349,6 +364,13 @@ export function expedition(start, style, origin, mid, belts) {
       investigation = null;
     const scoutGoal = investigation?.p ?? patrol.p;
     const request = preferences(faction, known, threats);
+    if (!opening.allIn) {
+      if (reaction.needAir && (!reaction.antiAir.length || reaction.deployed)) {
+        request.air = true;
+        request.priority = { human: 'flak', shell: 'urchin', array: 'kite' }[faction];
+      } else if (reaction.siege) request.standoff = true;
+      else if (reaction.fort) request.forts = true;
+    }
     const riskAt = (p) =>
       dangers.filter((e) => dist(p, e) < 14).reduce((v, u) => v + power(u), 0) +
       reports.filter((c) => c.physical && dist(c.report, p) < 11).length;
@@ -443,6 +465,8 @@ export function expedition(start, style, origin, mid, belts) {
     };
     return {
       opening,
+      response: reaction,
+      opportunity,
       alerts,
       threats,
       screens,

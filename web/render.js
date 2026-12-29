@@ -1,4 +1,4 @@
-import { flying, radius } from '../roster.js';
+import { flying, radius, large } from '../roster.js';
 import { factoryFloor, emptyFloor } from './line.js';
 import { flightHeight } from './footprint.js';
 import { specimen as exhibit } from './expedition/demo.js';
@@ -297,6 +297,7 @@ export function renderer(canvas, land, setup, homes) {
       spark(a, big ? 0.39 : 0.18, 0xbdb554, 0.13, new V(), 0.19, shot);
       return;
     }
+    if (type === 'bomb') return;
     const optical = type === 'pulse';
     const tint = optical ? [0xff5342, 0x9adeff, 0xc2a8e9][team] : 0xffac54;
     spark(a, big ? 0.83 : 0.35, tint, 0.113, new V(), big ? 1.66 : 0.27, shot);
@@ -425,7 +426,7 @@ export function renderer(canvas, land, setup, homes) {
         const hull = units.find((v) => v.vacant && v.sources?.[0] === u.id);
         if (hull) a.motion.hatch = { x: hull.x, y: hull.y, time: tick / HZ };
       }
-      if (u.kind === 'factory' || u.kind === 'hq') a.motion.departure = departures?.get(u.id);
+      if (large(u)) a.motion.departure = departures?.get(u.id);
       if (u.kind === 'truck' && u.link && u.link === u.sources[0]) {
         if (!feeds.has(u.link)) feeds.set(u.link, []);
         feeds.get(u.link).push(u);
@@ -644,8 +645,7 @@ export function renderer(canvas, land, setup, homes) {
       const builder = u.builder && samples.get(u.builder);
       a.builder = builder ? { x: builder.x, y: builder.z, ground: height(builder.x, builder.z) } : null;
       poseActor(a, ratio, height, p);
-      if (u.kind === 'factory' || u.kind === 'hq')
-        factoryFloor(a, modelsOfMatch, ratio, height, feeds.get(u.id));
+      if (large(u)) factoryFloor(a, modelsOfMatch, ratio, height, feeds.get(u.id));
     }
     illuminate(target);
     const hz = Math.min(width >= 30 ? 12 : Infinity, quality.shadowRate);

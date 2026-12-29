@@ -449,3 +449,7 @@ nav .space{flex:1}
 @media(max-width:700px) and (max-height:555px){
  main{--shelf:calc(var(--lower) + var(--map)*70/96 + 5px)}
 }
+
+@media(max-width:700px){
+ main.recorded #map-frame{bottom:calc(var(--lower) + 22px)}
+}

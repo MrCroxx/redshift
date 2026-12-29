@@ -1,6 +1,6 @@
 import { large } from '../../roster.js';
 import { clamp } from '../kinematics.js';
-import { unitName } from '../../lexicon.js';
+import { unitName, unitRole } from '../../lexicon.js';
 import { byId, fill, icon, stamp, faction, updateText } from './common.js';
 import { portrait } from './sheet.js';
 import { sightTiles, fireTiles } from './sight.js';
@@ -129,7 +129,7 @@ export function inspectionCard({ scene, nav, game, toast }) {
         : portrait(u);
       card.innerHTML = `${art}
       <div class="traits">
-        <div class="row"><b>${unitName(u)}</b><small>${faction(u)} · #${u.id}</small><span id="unit-state"></span><span class="numbers"></span></div>
+        <div class="row"><b title="${unitRole(u)}">${unitName(u)}</b><small>${faction(u)} · #${u.id}</small><span id="unit-state"></span><span class="numbers"></span></div>
         ${fill(0)}
         <div class="parameters"></div>
         <div class="talents">${info.title}</div>

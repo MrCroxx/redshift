@@ -2,7 +2,8 @@ use super::*;
 
 impl Entity {
     pub(super) fn depot(&self) -> bool {
-        self.build == 0 && (self.kind == HQ || (self.kind == BEACON && self.sources[0] != 0))
+        self.build == 0
+            && (matches!(self.kind, HQ | DEPOT) || (self.kind == BEACON && self.sources[0] != 0))
     }
 }
 

@@ -33,7 +33,10 @@ function remember(force, prior) {
 
 // Each controller belongs to one team in one game. Only the observation
 // stream crosses this boundary, both in the browser and in a JSONL process.
-export function createPolicy(style, { micro = true, onDecision } = {}) {
+export function createPolicy(style, { micro = true, onDecision, scouting = style !== 'patrol' } = {}) {
+  // A patrol control buys the same initial scout and uses the same economy
+  // as survey. Only the long reconnaissance assignment is disabled.
+  if (style === 'patrol') style = 'survey';
   const heavy = style === 'foundry';
   let theatre, map, costs, states, raiders, attack, evacuating, sortieAt, launches;
   function support(view, board, threats, mirror, send) {
@@ -195,7 +198,7 @@ export function createPolicy(style, { micro = true, onDecision } = {}) {
 
   return function decide(view) {
     if (!view.tick) {
-      theatre = view.setup ? campaign(view, style, micro, remember, onDecision) : null;
+      theatre = view.setup ? campaign(view, style, micro, remember, onDecision, scouting) : null;
     }
     if (theatre) return theatre(view);
     const { team, tick, own, enemies } = view;

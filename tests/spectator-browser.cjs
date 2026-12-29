@@ -125,9 +125,9 @@ async function test(dir) {
       /data:image\/webp/,
     );
     await click('.job[data-unit="9"]');
-    assert.match(await text('#choice'), /装配车间.*#9/s);
+    assert.match(await text('#choice'), /军工厂.*#9/s);
     await click('#inspect-art');
-    assert.equal(await text('#model-title'), '装配车间');
+    assert.equal(await text('#model-title'), '军工厂');
     await key('Escape');
     await key('r');
     assert.equal(await $('#solo').getAttribute('aria-pressed'), 'true');
@@ -193,7 +193,7 @@ async function test(dir) {
     // Exercise cycling while at least two completed guards are in service.
     await seek(970);
     await click('#rail0 [data-cycle="guard"]');
-    assert.equal((await text('#choice b')).trim(), '警戒兵');
+    assert.equal((await text('#choice b')).trim(), '步枪兵');
     const first = await text('#choice .traits .row:first-child small');
     await click('#rail0 [data-cycle="guard"]');
     assert.notEqual(await text('#choice .traits .row:first-child small'), first);
@@ -216,7 +216,7 @@ async function test(dir) {
     assert.equal(await $('#solo').getAttribute('aria-pressed'), 'true');
     await click('#rail0 [data-cycle="tank"]');
     assert.equal(await $('#solo').getAttribute('aria-pressed'), 'false');
-    assert.equal((await text('#choice b')).trim(), '直射车');
+    assert.equal((await text('#choice b')).trim(), '野牛坦克');
     await page.waitForTimeout(760);
     await click('#deselect');
     await page.mouse.dblclick(640, 400);
@@ -224,7 +224,7 @@ async function test(dir) {
     await click('#pause');
     await page.waitForFunction(() => +document.querySelector('#progress').value > 820);
     await pause();
-    assert.match(await text('#choice'), /直射车/);
+    assert.match(await text('#choice'), /野牛坦克/);
     console.log(
       'Queue progress, portraits, unit cycling, hit testing, paused camera, pins and following passed',
     );
@@ -276,8 +276,19 @@ async function test(dir) {
     await check(300);
     await click('#backmark');
     await key('z');
-    await seek(1117);
-    await check(1117, 0);
+    // Find an observed enemy from this tape, independent of path timing.
+    // Leave seven ticks between the decision and the displayed frame.
+    let contact = 0;
+    for (let t = 607; t < Math.min(log.tick, 2600); t += 10) {
+      tape.seek(t);
+      if (tape.stats(0).teams[1].units.length) {
+        contact = t;
+        break;
+      }
+    }
+    assert(contact > 0);
+    await seek(contact);
+    await check(contact, 0);
     const enemy = $('#rail1 [data-cycle]').first();
     assert(await enemy.isVisible());
     await enemy.click();

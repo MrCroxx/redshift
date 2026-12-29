@@ -9,12 +9,20 @@ export function evidence(view, point) {
   const channels = new Set(reports.map((c) => c.channel));
   const seen = view.enemies.filter((u) => sector(u) === key);
   const classes = [
-    ...new Set(reports.filter((c) => c.channel === 'scan' && c.quality === 'class').map((c) => c.band)),
+    ...new Set(
+      reports
+        .filter((c) => c.channel === 'scan' && (c.quality === 'class' || c.quality === 'layer'))
+        .map((c) => c.band),
+    ),
   ];
   const physical =
-    channels.has('tremor') || classes.some((b) => b === 'foot' || b === 'vehicle' || b === 'mixed');
+    channels.has('tremor') ||
+    channels.has('work') ||
+    classes.some((b) => b === 'foot' || b === 'ground' || b === 'vehicle' || b === 'mixed');
   const suggested = channels.has('sound') || channels.has('ground');
   const possibleFeint =
-    suggested && !physical && (classes.includes('air') || (channels.has('sound') && channels.has('ground')));
+    suggested &&
+    !physical &&
+    (classes.includes('air') || (channels.has('sound') && channels.has('ground')));
   return { seen, classes, channels, physical, possibleFeint };
 }

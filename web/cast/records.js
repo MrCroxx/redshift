@@ -1,7 +1,7 @@
 // Scorekeeping lives on the playback side of the observation boundary.
 // Each displayed tick has its own cursor. Pre-reading a volley must never
 // reveal a casualty, an unloading truck or a queue completion early.
-import { fighter, mobile, industry } from '../../roster.js';
+import { fighter, mobile, airfield } from '../../roster.js';
 import { HZ, INTERVAL } from '../../engine.js';
 
 export function material(rule, kind) {
@@ -86,7 +86,7 @@ export function workTicks(left, helpers, tick, expedited = false) {
   return lo;
 }
 
-export function production(u, rule, tick, meta, helpers = 0, projects) {
+export function production(u, rule, tick, meta, helpers = 0, projects, line = false) {
   let kind = u.kind,
     type,
     duration,
@@ -97,7 +97,7 @@ export function production(u, rule, tick, meta, helpers = 0, projects) {
     type = 'build';
     duration = rule[kind].time;
     remaining = u.build;
-  } else if (u.project) {
+  } else if (u.project && !line) {
     type = 'research';
     duration = projects[u.project].time;
     remaining = u.study;
@@ -267,12 +267,15 @@ export function scorebook(game) {
           if (
             u.kind === 'hq' ||
             u.kind === 'factory' ||
-            u.kind === 'lab' ||
-            u.kind === industry[u.faction]?.site
+            airfield(u.kind) ||
+            rule[u.kind].projects?.length
           )
             facilities.push(u);
           const job = production(u, rule, tick, lines.get(u.id), helpers, game.projects);
           if (job) jobs.push(job);
+          // Flight operations and design work have independent clocks.
+          if (job?.type === 'research' && u.queue.length)
+            jobs.push(production(u, rule, tick, lines.get(u.id), helpers, game.projects, true));
         }
         jobs.sort((a, b) => Number(a.type !== 'train') - Number(b.type !== 'train') || a.u.id - b.u.id);
         const masked = view

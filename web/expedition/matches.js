@@ -19,9 +19,13 @@ export function chooseMatch(record, select, initialCue) {
   }
   const hasStyle = (style) => Object.hasOwn(openingNames, style);
   function title({ setup, names: players }, i, pov) {
-    if (!setup) return '人类 · 经典规则';
+    if (!setup) return names.human + ' · 经典规则';
     const number = record ? String(i + 1).padStart(2, '0') + '　' : '';
-    if (players?.every(hasStyle) && pov === -1)
+    if (
+      players?.every(hasStyle) &&
+      pov === -1 &&
+      players.every((k) => ['rush', 'hold', 'expand'].includes(k))
+    )
       return number + players.map((k) => openingNames[k]).join(' / ');
     const sides = setup.factions.map((f, t) => {
       const style = players?.[t];

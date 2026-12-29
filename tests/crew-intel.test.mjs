@@ -150,8 +150,8 @@ test('signal interpretation and the replay use only contemporaneous evidence fro
   assert.match(sectorLine(mixed, mark), /飞行器/);
   const jam = { ...v, contacts: [{ ...scan, quality: 'presence', band: null }] };
   assert.match(sectorLine(jam, mark), /受扰/);
-  assert.doesNotMatch(sectorLine({ ...v, enemies: [{ kind: 'tank', x: 7.5, y: 5 }] }, mark), /直射车/);
-  assert.match(sectorLine({ ...v, enemies: [{ kind: 'tank', x: 7.49, y: 5 }] }, mark), /直射车/);
+  assert.doesNotMatch(sectorLine({ ...v, enemies: [{ kind: 'tank', x: 7.5, y: 5 }] }, mark), /野牛坦克/);
+  assert.match(sectorLine({ ...v, enemies: [{ kind: 'tank', x: 7.49, y: 5 }] }, mark), /野牛坦克/);
   const rejected = signalReplay(),
     follow = signalReplay();
   const act = { id: 12, op: 'scan', evidence: sound };

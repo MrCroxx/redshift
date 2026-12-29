@@ -23,8 +23,13 @@ export const signature = {
 export const acoustics = {
   signature,
   air: { listener: 18, microphone: 22 },
-  seismic: { augur: 19, well: 24, pilot: 13, snare: 16 },
-  scan: { drone: 14, fan: 16, prism: 18, outrider: 11 },
+  seismic: { augur: 19, well: 24, pilot: 13, snare: 16, hollow: 25 },
+  scan: { drone: 14, fan: 16, prism: 18, outrider: 11, picket: 14, iris: 16, tripod: 18 },
+  spectrum: { listener: 16, outrider: 12, microphone: 18, picket: 19, spectrum: 24 },
+  work: { augur: 18, well: 20, hollow: 23, skitter: 13 },
+  cartography: { iris: 18, tripod: 22, prism: 19, fan: 17 },
+  wake: 18,
+  damping: 8,
   jamming: 8,
   exposure: 20,
 };

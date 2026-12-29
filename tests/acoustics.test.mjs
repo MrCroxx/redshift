@@ -113,11 +113,15 @@ test('mining vibration and transient artillery impulses survive sampling, hidden
   const cut = hear([...own, miner], { previous: [miner] });
   assert.deepEqual(
     cut.map((c) => c.channel),
-    ['sound', 'tremor'],
+    ['sound', 'tremor', 'work'],
   );
   const shot = { x: tank.x, y: tank.y, k: 8, team: 1 };
   const bang = hear(own, { impulses: [shot, shot] });
-  assert.deepEqual(bang, cut);
+  assert.deepEqual(
+    bang,
+    cut.filter((c) => c.channel !== 'work'),
+  );
+  assert.equal(cut.find((c) => c.channel === 'work').band, 'mining');
   // The microphones may have been destroyed or completed after this shot.
   assert.deepEqual(hear([], { impulses: [{ ...shot, listeners: own }] }), bang);
   assert.deepEqual(hear(own, { impulses: [{ ...shot, listeners: [] }] }), []);
@@ -184,7 +188,8 @@ test('six terrain probes match actual reports for every cell and specialist chan
         const source = { ...tank, ...p };
         if (sample === 'foot') source.kind = 'guard';
         if (sample === 'quiet') source.silent = true;
-        if (sample === 'cutting') Object.assign(source, { kind: 'truck', order: 'mine', work: 10, cargo: 0 });
+        if (sample === 'cutting')
+          Object.assign(source, { kind: 'truck', order: 'mine', work: 10, cargo: 0 });
         if (sample === 'mimic') Object.assign(source, { kind: 'drone', mimic: 5 });
         const before = { ...source };
         if (!['cutting', 'siege', 'mimic'].includes(sample)) before.x -= 0.35;

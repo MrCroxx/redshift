@@ -1,5 +1,6 @@
 import {
   mobile,
+  airfield,
   flying,
   fighter,
   radius as footprints,
@@ -11,7 +12,7 @@ export { large, gap };
 // The footprint is solid. Reserve the narrow strip just outside a
 // production exit for moving traffic, including both nursery mouths.
 export function runway(g, p, r = 0, far = 3.33) {
-  if (!large(g) || !Number.isFinite(g.face)) return false;
+  if (!large(g) || airfield(g.kind) || !Number.isFinite(g.face)) return false;
   const dx = p.x - g.x,
     dy = p.y - g.y,
     c = Math.cos(g.face),
@@ -93,10 +94,13 @@ export function field(map, { own, enemies }) {
       !u.resin &&
       !u.deploy &&
       (u.station ||
-        ['beacon', 'needle', 'lens'].includes(u.kind) ||
-        ((u.kind === 'guard' || u.kind === 'kite') && u.still >= 10)),
+        ['beacon', 'needle', 'lens', 'iris', 'tripod'].includes(u.kind) ||
+        (['guard', 'kite', 'weaver'].includes(u.kind) &&
+          (u.still >= 10 || u.stats?.sensors?.bearing === 'always'))),
   );
-  const drones = own.filter((u) => u.kind === 'drone');
+  const drones = own.filter(
+    (u) => u.kind === 'drone' || u.kind === 'iris' || (u.kind === 'weaver' && !u.resin),
+  );
   function bearingPair(p, e, shooter = p, candidate) {
     if (flying(e.kind)) return null;
     const seen = [];
@@ -111,7 +115,14 @@ export function field(map, { own, enemies }) {
       if (a > reach || (!flying(v.kind) && !clear(v, e, 0))) continue;
       if (
         (dist(v, p) > 7 || !clear(v, p, 0)) &&
-        !drones.some((d) => dist(d, p) <= 11 && dist(d, v) <= 11)
+        !drones.some(
+          (d) =>
+            d !== v &&
+            (v.id == null || d.id !== v.id) &&
+            dist(d, p) <= 11 &&
+            dist(d, v) <= 11 &&
+            (d.kind !== 'weaver' || (clear(d, v, 0) && clear(d, p, 0))),
+        )
       )
         continue;
       for (const peer of seen) {
@@ -135,7 +146,7 @@ export function field(map, { own, enemies }) {
       d > reach + pad &&
       d <= reach + pad + (u.stats?.fix ?? 3) &&
       u.faction === 'array' &&
-      ['lance', 'tank', 'lens', 'driver'].includes(u.kind) &&
+      ['lance', 'tank', 'lens', 'driver', 'eclipse', 'obelisk'].includes(u.kind) &&
       u.team === own[0]?.team &&
       bearingPair(p, e, u);
     return (

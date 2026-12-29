@@ -123,7 +123,7 @@ export function shellColumn(plan, force, target, threat) {
   const gun =
     near(
       target,
-      line.filter((u) => u.kind === 'tank' || u.kind === 'spitter'),
+      line.filter((u) => ['tank', 'spitter', 'slug', 'geyser'].includes(u.kind)),
     ) ||
     near(
       target,
@@ -137,19 +137,19 @@ export function shellColumn(plan, force, target, threat) {
   for (const u of line) {
     if (
       u === gun ||
-      !['guard', 'skitter', 'warden', 'bulwark'].includes(u.kind) ||
+      !['guard', 'skitter', 'warden', 'bulwark', 'leech', 'aegis'].includes(u.kind) ||
       (plan.firstScout === u && (plan.raid || plan.clue)) ||
       dist(gun, u) > 18
     )
       continue;
     const shield = u.kind === 'bulwark',
-      flanker = u.kind === 'skitter';
+      flanker = ['skitter', 'leech'].includes(u.kind);
     const side = (u.y - gun.y) * Math.cos(heading) - (u.x - gun.x) * Math.sin(heading);
     const lane = (Math.sign(side) || 1) * (shield ? 0.12 : flanker ? 0.79 : 0.66);
     if (enemy && dist(enemy, gun) < 7.3) {
       if (flanker || shield) orders.set(u.id, enemy);
     } else if (dist(goal, gun) > 7.3) {
-      const spread = shield ? 3.26 : flanker ? 4.86 : 2.46;
+      const spread = u.kind === 'aegis' ? 1.62 : shield ? 3.26 : flanker ? 4.86 : 2.46;
       orders.set(u.id, step(gun, heading + lane, spread));
     }
   }

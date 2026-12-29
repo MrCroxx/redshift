@@ -35,7 +35,7 @@ test('each faction advertises its actual research hosts, costs and counter optio
     assert.deepEqual(r[site].projects, ['mastery']);
     assert.deepEqual(
       r.lab.projects,
-      technology.filter((k) => k !== 'mastery'),
+      technology.filter((k) => projects[k].byFaction[faction] === 'lab'),
     );
     assert.equal(r[line].production.requires, site);
     assert.deepEqual(r[apex].production, {
@@ -167,7 +167,7 @@ test('private intent, active damage and delivery clocks stay on the correct side
   assert.equal(unitInfo(g, { jobs: [], tech: [] }, truck).progress, 1 / 3);
 });
 test('the same early attack can break a greedy opening and fall behind a surviving defender', () => {
-  const setup = { map: 'rift', factions: ['array', 'shell'] };
+  const setup = { map: 'rift', factions: ['human', 'shell'] };
   const [race, held] = ['expand', 'hold'].map((style) => runOpening(setup, ['rush', style]));
   for (const g of [race, held]) {
     assert.deepEqual(g.failures, []);
@@ -193,10 +193,10 @@ test('the same early attack can break a greedy opening and fall behind a survivi
 });
 
 test('the opening audit credits the first shot to its team after the actual delivery', () => {
-  const game = runOpening({ map: 'rift', factions: ['array', 'shell'] }, ['expand', 'expand']);
-  const [array, shell] = game.teams;
+  const game = runOpening({ map: 'basin', factions: ['array', 'human'] }, ['expand', 'expand']);
+  const [array, human] = game.teams;
   assert(array.at.apexShot > array.at.apex);
   assert(array.at.apexShot <= game.tick);
-  assert(!shell.at.apexShot || shell.at.apexShot > shell.at.apex);
+  assert(!human.at.apexShot || human.at.apexShot > human.at.apex);
   for (const { at } of game.teams) if (at.lineShot) assert(at.lineShot >= at.line);
 });

@@ -1,5 +1,5 @@
 import { HZ } from '../../engine.js';
-import { radius } from '../../roster.js';
+import { radius, airfield, branches } from '../../roster.js';
 import { releaseActor } from '../actors.js';
 import { advanceMotion, sampleMotion, ease } from '../kinematics.js';
 import { connections, emptyFloor, workpiece } from '../line.js';
@@ -11,10 +11,11 @@ const floor = () => 0;
 const opening = 90 / 113;
 const stages = {
   human: ['工装就位', '压合装甲', '驶出坡道'],
-  shell: ['双腔育壳', '重壳出腔', '锥壳出腔'],
-  array: ['节点接入', '吊装机体', '直射架离台'],
+  shell: ['双腔育壳', '鹦鹉螺出腔', '刺螺出腔'],
+  array: ['节点接入', '吊装机体', '脉冲机甲离台'],
 };
-export function linePhase(faction, v) {
+export function linePhase(faction, v, kind = 'factory') {
+  if (airfield(kind)) return v >= 1 ? '升空' : v < 0.28 ? '准备起飞' : v < 0.73 ? '打开舱口' : '垂直起飞';
   const cut = faction === 'shell' ? [0.646, opening] : [0.303, 0.793];
   return v >= 1 ? '交付' : stages[faction][v < cut[0] ? 0 : v < cut[1] ? 1 : 2];
 }
@@ -28,6 +29,14 @@ export function lineStudy(a, models, template) {
   const second = { root: a.root, high: a.high };
   let node;
   function pose(time, v) {
+    if (airfield(template.kind)) {
+      const kind = branches[faction].bomber;
+      const u = { ...template, build: 0, progress: v, queue: [kind] };
+      a.motion = advanceMotion(null, u, time * HZ);
+      poseActor(a, 0, floor);
+      workpiece(a, models, 0, floor, rampPose(u, kind, v, ease((v - 0.738) / 0.255)));
+      return;
+    }
     // A heavy hull occupies the first mould for 90 steps. A prepaid
     // guard can accrue 22 of its 45 steps while the first one grows.
     const t = v * (shell ? 113 : 90);

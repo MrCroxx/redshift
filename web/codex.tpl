@@ -16,8 +16,9 @@
 <section class="library" aria-label="兵种和建筑">
   <div class="query">
    <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="9" r="6.5"/><path d="m14 14 7 7"/></svg>
-   <input id="find" type="search" aria-label="搜索图鉴" placeholder="搜索三族" autocomplete="off"><kbd>/</kbd>
+   <input id="find" type="search" aria-label="搜索图鉴" placeholder="名称、职责、科技" autocomplete="off"><kbd>/</kbd>
   </div>
+  <div id="categories" role="group" aria-label="筛选条目"></div>
   <div id="shelf"></div>
 </section>
 <section class="plate" aria-label="动态模型">
@@ -39,13 +40,13 @@
    <div id="scrub" hidden><span id="phase"></span><input id="time" type="range" min="0" max="1000" value="0" aria-label="施工进度"><output id="percent"></output></div>
   </div>
 </section>
-<article>
+<article id="detail">
  <div id="origin"></div>
  <h1 id="name"></h1>
  <p id="profile"></p>
- <div class="block"><h2>部署</h2><div id="source"></div><p id="note"></p></div>
+ <div class="block"><h2>部署</h2><div id="source"></div><div id="ties"></div><p id="note"></p></div>
  <div class="block"><h2>性能 <span id="basis"></span></h2><dl id="facts"></dl></div>
- <div class="block"><h2>研究 <span id="lab"></span></h2><div id="projects"></div>
+ <div class="block"><h2>相关研究 <button id="all-projects">全部</button></h2><span id="lab"></span><div id="projects"></div>
  <div id="experiment"></div></div>
 </article>
 <footer><span id="trait"></span><span>拖动旋转　滚轮缩放　← → 切换条目</span></footer>

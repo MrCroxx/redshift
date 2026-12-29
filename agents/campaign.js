@@ -1,5 +1,7 @@
+import { surveyRoutes } from './scouting.js';
+import { planning, firstProduction } from './branches.js';
 import { studies } from './openings.js';
-import { mobile, specialty, doctrine, industry } from '../roster.js';
+import { mobile, flying, specialty, doctrine, industry } from '../roster.js';
 import { createAssessment } from './assessment.js';
 import { expedition } from './expedition.js';
 import { manoeuvre, recruit, reconnaissanceOrders } from './manoeuvre.js';
@@ -21,7 +23,7 @@ import {
 
 // One policy per faction and per match. Only the JSONL observation and
 // remembered public sightings feed these decisions, including in duels.
-export function campaign(start, style, micro, remember, onDecision) {
+export function campaign(start, style, micro, remember, onDecision, scouting = true) {
   const { team, faction, map, roster, projects, limit } = start;
   const human = faction === 'human',
     shell = faction === 'shell',
@@ -44,6 +46,7 @@ export function campaign(start, style, micro, remember, onDecision) {
   const anchorages = expansionSites(map, team, start.deposits);
   const assess = createAssessment(start);
   const theatre = expedition(start, style, origin, mid, anchorages);
+  const routes = scouting ? surveyRoutes(start, style) : null;
   const targetBelts = bases.flatMap((_, i) => (i === team ? [] : expansionSites(map, i, start.deposits)));
   const key = (p) => Math.round(p.x) + Math.round(p.y) * map.width;
   const heritage = human
@@ -56,6 +59,7 @@ export function campaign(start, style, micro, remember, onDecision) {
     unsafe = new Map(),
     meetings = new Map();
   const blockedUntil = new Map();
+  const prototype = firstProduction(start);
   const relay = array ? network(mid, flank) : null;
   for (const [i, p] of bases.entries())
     if (i !== team) hostiles.set(key(p), { ...p, team: i, kind: 'hq', known: false });
@@ -73,7 +77,8 @@ export function campaign(start, style, micro, remember, onDecision) {
       if (view.fog[i] === 2 || view.active?.[p.team] === false) hostiles.delete(i);
     }
     for (const e of view.enemies) {
-      if (large(e)) hostiles.set(key(e), { ...e, team: e.team ?? 1 - team, known: true });
+      if (e.kind === 'hq' || e.kind === 'factory')
+        hostiles.set(key(e), { ...e, team: e.team ?? 1 - team, known: true });
       if (combat(e)) for (const p of anchorages) if (dist(e, p) < 8) unsafe.set(key(p), view.tick + 260);
     }
     for (const p of targetBelts) if (view.fog[key(p)] === 2) meetings.set(key(p), view.tick);
@@ -130,7 +135,7 @@ export function campaign(start, style, micro, remember, onDecision) {
       return true;
     }
     const depots = own.filter(
-      (u) => !u.build && (u.kind === 'hq' || (u.kind === 'beacon' && u.sources[0])),
+      (u) => !u.build && (u.kind === 'hq' || u.kind === 'depot' || (u.kind === 'beacon' && u.sources[0])),
     );
     const available = (rebuilding = false) =>
       trucks.filter(
@@ -252,7 +257,44 @@ export function campaign(start, style, micro, remember, onDecision) {
       workers.length >= 3;
     const lab = of('lab').find((u) => !u.build);
     const shop = of(tree.site).find((u) => !u.build);
-    const { next, host, pursue, upgrade, investing } = studies(
+    const industryPlan = planning({
+      view,
+      plan,
+      style,
+      projects,
+      force,
+      miners: paying.length,
+      home,
+      mid,
+      limit,
+      has,
+      count,
+    });
+    const { branch, deck, aircraft } = industryPlan;
+    const trial = prototype({
+      view,
+      has,
+      train,
+      slots,
+      fine,
+      safe:
+        !emergency &&
+        !allIn &&
+        !pioneer &&
+        force.length >= 2 &&
+        !plan.response.atRisk &&
+        paying.length >= 2,
+    });
+    const proposal = industryPlan.build;
+    let branchHold = trial;
+    if (proposal && ((!pioneer && !trial) || proposal.intent === 'cover-air')) {
+      const { kind, goal, intent } = proposal;
+      const ready = budget >= rules[kind].price + (proposal.reserve ? 0 : 74);
+      if (ready && can(rules[kind]))
+        build(kind, goal, undefined, branch.airfield === kind ? 7 : 4, intent);
+      else if (proposal.reserve && fine >= rules[kind].rare) branchHold = rules[kind];
+    }
+    const basePlan = studies(
       view,
       plan,
       style,
@@ -265,9 +307,24 @@ export function campaign(start, style, micro, remember, onDecision) {
       paying.length,
       force,
     );
+    // A paid air strike needs metal as well as a blueprint. Delay
+    // optional research for the first heavy hull.
+    const finisher =
+      style === 'airwing' && aircraft === branch.bomber && !has(aircraft) && fine >= rules[aircraft].rare;
+    const alternate = !finisher && industryPlan.study;
+    const { next, host, pursue, upgrade, investing } = alternate
+      ? {
+          next: alternate,
+          host: industryPlan.host,
+          pursue: true,
+          upgrade: false,
+          investing: true,
+        }
+      : basePlan;
     const direction = bearing(home, mid);
     const flankAngle = team === 1 ? -1 : 1;
-    const needWorkshop = upgrade && !count(tree.site) && !pioneer;
+    const needWorkshop =
+      upgrade && !finisher && !count(tree.site) && !pioneer && !industryPlan.siegeFirst && !branchHold;
     const wantLab =
       (!brace || force.length >= 5) &&
       !count('lab') &&
@@ -277,26 +334,61 @@ export function campaign(start, style, micro, remember, onDecision) {
       !emergency &&
       !bunker &&
       tick >= 370 &&
-      (comfortable || budget >= 180 || (plan.request.hard && force.length >= 3)) &&
+      !branchHold &&
+      !alternate &&
+      !finisher &&
+      (comfortable ||
+        budget >= 180 ||
+        (plan.request.hard && force.length >= 3) ||
+        (style === 'siege' && force.length >= 3)) &&
       pursue;
     const wantStudy =
       host &&
+      !finisher &&
       pursue &&
       investing &&
       !pioneer &&
       (!fastBase || bases.length >= 2 || tick > 990) &&
       !bunker &&
-      (comfortable || force.length >= 3 || budget > 220 || (depots.length >= 2 && paying.length >= 6));
+      !branchHold &&
+      (alternate ||
+        comfortable ||
+        force.length >= 3 ||
+        budget > 220 ||
+        (depots.length >= 2 && paying.length >= 6));
     // Once the first laboratory project is funded, build the tooling during
     // the study. Do not burn its components on a second general upgrade.
     if (wantLab) build('lab', step(home, direction + flankAngle * 1.33, 4.8));
     if (needWorkshop)
       build(tree.site, step(home, direction - flankAngle * 1.52, 5), undefined, 5, 'tooling');
     const saveForDesign =
-      tech.length && !tech.includes('mastery') && (needWorkshop || (count(tree.site) && !shop));
+      !alternate &&
+      industryPlan.readyLab &&
+      !tech.includes('mastery') &&
+      (needWorkshop || (count(tree.site) && !shop));
     if (wantStudy && !saveForDesign && can(projects[next], force.length < 4 ? 45 : 0)) {
-      send(host, 'research', { tech: next });
+      send(host, 'research', { tech: next, ...(alternate && { intent: 'specialize' }) });
       pay(projects[next]);
+    }
+    if (
+      deck &&
+      aircraft &&
+      !commands.some((a) => a.id === deck.id && a.op === 'train') &&
+      (!pioneer || plan.response.atRisk) &&
+      !branchHold
+    ) {
+      const cost = rules[aircraft];
+      const reserving = !!(wantStudy && !saveForDesign && !used.has(host.id));
+      if (!reserving || plan.response.atRisk) {
+        if (
+          !train(deck, aircraft) &&
+          industryPlan.reserve &&
+          slots > 0 &&
+          fine >= cost.rare &&
+          !emergency
+        )
+          branchHold = cost;
+      }
     }
     const secured = (p) => depots.some((u) => dist(u, p) < 7.9);
     const options = anchorages.filter(
@@ -336,6 +428,7 @@ export function campaign(start, style, micro, remember, onDecision) {
       }
     }
     const expand =
+      !branchHold &&
       !pioneer &&
       (!brace || fastBase) &&
       !allIn &&
@@ -395,7 +488,10 @@ export function campaign(start, style, micro, remember, onDecision) {
       paying.length >= (emergency || tick < 175 ? 3 : 6) &&
       // A militia shell costs an entire ore route. Replace losses only
       // from a surplus or against an attack on the mineral line.
-      (tick < 175 || emergency || (bases.length >= 2 && paying.length >= 6)) &&
+      (tick < 175 ||
+        (emergency &&
+          paying.length >= 4 &&
+          threats.some((e) => !flying(e.kind) && dist(e, home) < 10))) &&
       can(rules.warden) &&
       (force.length || tick < 175) &&
       !pioneer
@@ -422,7 +518,7 @@ export function campaign(start, style, micro, remember, onDecision) {
       budget -= assignment.paid || 0;
       salvager = assignment.id ? assignment : null;
     }
-    const saving = !!pioneer || expand || (needWorkshop && !count(tree.site));
+    const saving = !!branchHold || !!pioneer || expand || (needWorkshop && !count(tree.site));
     if (
       !allIn &&
       !brace &&
@@ -432,7 +528,9 @@ export function campaign(start, style, micro, remember, onDecision) {
       !built &&
       can(rules[native.post]) &&
       !emergency &&
-      ((!count(native.post) && force.length >= 2) ||
+      ((!count(native.post) &&
+        force.length >= 2 &&
+        (style !== 'survey' || force.length >= 4 || !has('drone'))) ||
         (bases.length > 1 &&
           count(native.post) < 2 &&
           paying.length >= 4 &&
@@ -491,13 +589,15 @@ export function campaign(start, style, micro, remember, onDecision) {
     // on a single escort. Release that saving when the apron is threatened.
     const wantKit = needWorkshop && !count(tree.site);
     const waiting = wantStudy && !saveForDesign && !used.has(host.id) && force.length >= 3;
-    const priority = wantKit
-      ? rules[tree.site]
-      : waiting
-        ? projects[next]
-        : wantLab && !count('lab')
-          ? rules.lab
-          : null;
+    const priority =
+      branchHold ??
+      (wantKit
+        ? rules[tree.site]
+        : waiting
+          ? projects[next]
+          : wantLab && !count('lab')
+            ? rules.lab
+            : null);
     const hold =
       emergency || allIn
         ? 0
@@ -519,14 +619,25 @@ export function campaign(start, style, micro, remember, onDecision) {
           );
     const earmark = !emergency && priority ? priority.rare : 0;
     for (const f of barracks) {
-      if (f.blocked || f.queue.length >= (shell ? 2 : 1) || slots <= 0) continue;
+      if (used.has(f.id) || f.blocked || f.queue.length >= (shell ? 2 : 1) || slots <= 0) continue;
       const target = recruit(view, plan, has, lab, style);
       // Save the next delivery for a heavier gun, but never waste a clear
       // production line while there is surplus ore and no precision stock.
       let k = target;
-      if (fine - earmark < rules[target].rare || (emergency && !brace && budget < rules[target].price)) {
+      if (
+        fine - earmark < rules[target].rare ||
+        (emergency && !brace && budget < rules[target].price && has('guard') < 2)
+      ) {
         k = 'guard';
-        if (budget >= hold + 120 && has('guard') >= 3) {
+        if (shell && lab && has('guard') && fine - earmark >= rules.slug.rare && !has('slug')) k = 'slug';
+        else if (
+          !shell &&
+          has('guard') >= 2 &&
+          rules[branch.light].rare <= fine - earmark &&
+          has(branch.light) * 2 < has('guard')
+        ) {
+          k = branch.light;
+        } else if (budget >= hold + 120 && has('guard') >= 3) {
           k =
             [native.fighter, d.scout].find(
               (k) => rules[k].rare <= fine - earmark && has(k) < has('guard') / 2,
@@ -633,23 +744,41 @@ export function campaign(start, style, micro, remember, onDecision) {
           (meetings.get(key(a)) ?? -1) - (meetings.get(key(b)) ?? -1) || dist(a, army) - dist(b, army),
       )[0];
     const search = contacts.find((c) => c.at === tick && c.channel !== 'emission' && c.band !== 'air');
-    const target = objective || search || patrol || mid;
+    const target = plan.opportunity || objective || search || patrol || mid;
     const destination = plan.seize ? theatre.crossing(home, target, board, plan) : target;
     const note = { ...plan.note };
     if (plan.launch && !plan.alerts.length && !plan.seenAdvantage) {
       const p = plan.seize ? destination : target;
       note.goal = { x: Math.round(p.x), y: Math.round(p.y) };
     }
-    reconnaissanceOrders(view, plan, board, force, home, destination, patrol, send);
+    const mission = routes?.(view, plan, board, force, used, send);
+    const reserved = mission?.reserved;
+    plan.reserved = reserved;
+    const line = reserved ? force.filter((u) => !reserved.has(u.id)) : force;
+    reconnaissanceOrders(view, plan, board, line, home, destination, patrol, send);
+    // A field workshop follows a damaged column, but never drives through
+    // the front rank in order to reach a fallen or isolated chassis.
+    for (const bay of of('tender')) {
+      if (used.has(bay.id)) continue;
+      const choices = line.filter((v) => bay.stats.maintenance.targets.includes(v.kind) && v.hp > 0);
+      const target =
+        near(
+          bay,
+          choices.filter((v) => v.hp < v.max),
+        ) || near(bay, choices);
+      const behind = target ? step(target, bearing(target, home), 1.65) : plan.stage;
+      if (dist(bay, behind) > 1.35 && (bay.order !== 'move' || dist(behind, at(bay)) > 1.3))
+        send(bay, 'move', { x: behind.x, y: behind.y, intent: 'maintenance' });
+    }
     states = remember(force, states);
     const free = micro
-      ? tactics(view, board, states, force, home, send)
-      : force.filter((u) => !u.deploy && !u.siege);
-    manoeuvre(view, plan, board, free, force, states, home, destination, send);
+      ? tactics(view, board, states, line, home, send)
+      : line.filter((u) => !u.deploy && !u.siege);
+    manoeuvre(view, plan, board, free, line, states, home, destination, send);
     // A displayed patrol waypoint must be a real destination. A scout
     // receiving a local retreat or firing order can depart the patrol.
     delete note.scout;
-    const scout = plan.firstScout;
+    const scout = mission?.scout || plan.firstScout;
     if (scout) {
       const order = commands.findLast((a) => a.id === scout.id && a.op !== 'scan');
       const op = order?.op ?? scout.order;
@@ -657,6 +786,25 @@ export function campaign(start, style, micro, remember, onDecision) {
         const p = order ?? at(scout);
         note.scout = { x: Math.round(p.x), y: Math.round(p.y) };
       }
+    }
+    if (mission) note.mission = mission.intent;
+    const r = plan.response;
+    if (r.witness && !allIn) {
+      const { type, source, side, level, x, y, at, until, kind, band, count } = r.witness;
+      note.intel = {
+        type,
+        source,
+        side,
+        level,
+        x,
+        y,
+        at,
+        until,
+        action: r.action,
+        ...(kind && { kind }),
+        ...(band && { band }),
+        ...(count && { count }),
+      };
     }
     onDecision?.({ ...note, tick, team });
     // Notes ride an accepted order, never an extra no-op or a hidden info
@@ -667,10 +815,21 @@ export function campaign(start, style, micro, remember, onDecision) {
         note.mode !== published.mode ||
         note.reason !== published.reason ||
         note.opening !== published.opening ||
+        note.intel?.type !== published.type ||
+        note.intel?.level !== published.level ||
+        note.mission !== published.mission ||
         tick - published.tick >= 10 * start.hz)
     ) {
       commands[0].decision = note;
-      published = { mode: note.mode, reason: note.reason, opening: note.opening, tick };
+      published = {
+        mode: note.mode,
+        reason: note.reason,
+        opening: note.opening,
+        tick,
+        type: note.intel?.type,
+        level: note.intel?.level,
+        mission: note.mission,
+      };
     }
     return commands.slice(0, 64);
   };

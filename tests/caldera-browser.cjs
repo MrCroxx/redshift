@@ -9,7 +9,7 @@ const { pathToFileURL } = require('node:url');
 const root = resolve(__dirname, '..');
 async function check(dir) {
   const log = JSON.parse(
-    execFileSync(process.execPath, [join(root, 'arena.mjs'), '--ffa', 'vanguard', 'vanguard', 'rush'], {
+    execFileSync(process.execPath, [join(root, 'arena.mjs'), '--ffa', 'airwing', 'foundry', 'rush'], {
       cwd: dir,
       encoding: 'utf8',
       env: { ...process.env, FACTIONS: 'human,shell,array', REPLAY: 'Caldera', REPLAY_CUE: 'opening' },
@@ -24,7 +24,21 @@ async function check(dir) {
     ],
   });
   try {
-    await verifyRigs(browser, file);
+    // Exercise all three new interceptors and bombers on the same map
+    // as the rebuild. Both files are full, independent simulations.
+    const flight = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [join(root, 'arena.mjs'), '--ffa', 'airwing', 'survey', 'vanguard'],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: { ...process.env, FACTIONS: 'array,human,shell', REPLAY: 'Air', REPLAY_CUE: 'airbattle' },
+        },
+      ),
+    );
+    assert(flight.airbattle?.tick > 0);
+    await verifyRigs(browser, file, join(dir, flight.output));
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, offline: true });
     page.setDefaultTimeout(12000);
     const issues = [];
@@ -128,7 +142,8 @@ async function check(dir) {
     assert.equal(await $('.assessment').count(), 1);
     assert(await $('#free.on').isVisible());
     await assertField();
-    await click(report + ' [data-plan="scout"]');
+    // Rush commanders may commit their scout to the column.
+    await click(report + ' [data-plan="goal"]');
     assert.equal(Number(await $('#progress').inputValue()), commit);
     await click('#eyes [data-team="' + ((commander + 1) % 3) + '"]');
     assert.equal(await $(report).count(), 0);
@@ -183,7 +198,7 @@ async function check(dir) {
         if (value === 750)
           assert.equal(
             await $('#site-phase').textContent(),
-            { human: '压合装甲', shell: '重壳出腔', array: '吊装机体' }[f],
+            { human: '压合装甲', shell: '鹦鹉螺出腔', array: '吊装机体' }[f],
           );
       }
       assert.equal(await $('#site-play').textContent(), '重播');
@@ -248,8 +263,11 @@ async function check(dir) {
     assert((await $('#chronicle .incident').count()) > 0);
     await page.keyboard.press('Escape');
     await seek(log.tick);
-    assert.equal(log.result, 2);
-    assert.equal(await $('#result span').textContent(), '紫方 · 阵列 获胜');
+    assert.equal(log.result, 1);
+    // A unique controller keeps its scoreboard name. The four opening
+    // mirrors also exercise colour + faction for duplicate names.
+    assert.equal(log.names[log.result], 'Foundry');
+    assert.equal(await $('#result span').textContent(), 'Foundry 获胜');
     assert.equal(await $('#end-stats tbody tr').count(), 3);
     await click('#eyes [data-team="2"]');
     assert.equal(await $('#end-stats tbody tr').count(), 1);
@@ -316,7 +334,7 @@ async function check(dir) {
     console.log('Three observers, expansion, crossfire, rewind and final result passed');
     await page.goto(pathToFileURL(join(root, 'codex.html')).href);
     await page.waitForSelector('.item');
-    assert.equal(await $('#name').textContent(), '装配车间');
+    assert.equal(await $('#name').textContent(), '军工厂');
     assert(await $('#scrub').isVisible());
     let count = 0,
       lines = 0,
@@ -335,11 +353,13 @@ async function check(dir) {
         assert.equal(await $('.item[aria-pressed=true]').getAttribute('data-entry'), id);
         assert((await $('#name').textContent()).length >= 2);
         assert((await $('#facts dt').count()) >= 4);
-        assert.equal(await $('[data-tech]').count(), 6);
+        assert((await $('#projects [data-tech]').count()) > 0);
+        assert.equal(await $('#all-projects').textContent(), '全部 16');
         await click('[data-mode=action]');
         await inspect();
         count++;
-        if ((await $('[data-mode=action]').textContent()) === '出兵') {
+        const production = await $('[data-mode=action]').textContent();
+        if (['出兵', '起飞'].includes(production)) {
           lines++;
           await page.setViewportSize({ width: 390, height: 844 });
           for (const v of [910, 1000, 355, 350, 0, 1000]) {
@@ -349,7 +369,8 @@ async function check(dir) {
             }, v);
             await inspect();
             assert.equal(await $('#percent').textContent(), Math.floor(v / 10) + '%');
-            if (v === 1000) assert.equal(await $('#phase').textContent(), '交付');
+            if (v === 1000)
+              assert.equal(await $('#phase').textContent(), production === '起飞' ? '升空' : '交付');
           }
           await click('#pause');
           await page.waitForFunction(() => +document.getElementById('time').value < 500);
@@ -371,26 +392,28 @@ async function check(dir) {
         }
       }
     }
-    assert.equal(count, 56);
-    assert.equal(sites, 24);
-    assert.equal(lines, 3);
+    assert.equal(count, 92);
+    assert.equal(sites, 39);
+    assert.equal(lines, 6);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.keyboard.press('/');
     await page.keyboard.type('bulwark');
     await page.keyboard.press('Enter');
-    assert.equal(await $('#name').textContent(), '盾壳');
+    assert.equal(await $('#name').textContent(), '锤头贝');
+    await click('#all-projects');
+    assert.equal(await $('#projects [data-tech]').count(), 16);
     await click('[data-tech=sorting]');
     assert.match(await $('#experiment').textContent(), /45 秒.*2 秒/);
     await click('[data-tech=mastery]');
-    assert.match(await $('#experiment').textContent(), /65 秒.*钻城壳/);
+    assert.match(await $('#experiment').textContent(), /65 秒.*攻城螺/);
     assert.match(await $('#lab').textContent(), /蜕壳巢/);
     await click('[data-tech=specialty]');
     assert.match(await $('#experiment').textContent(), /70 秒/);
     assert((await $('#facts dd.up').count()) >= 1);
     await click('#source button');
-    assert.equal(await $('#name').textContent(), '成壳间');
+    assert.equal(await $('#name').textContent(), '孵化巢');
     await inspect();
-    console.log('Offline codex, 56 entries, 24 sites and three reversible production lines passed');
+    console.log('Offline codex, 92 entries, 39 sites and six reversible production lines passed');
   } finally {
     await browser.close();
   }

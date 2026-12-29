@@ -3,7 +3,7 @@
 // statistical evidence of balance, so each opening is run only once.
 import { readFileSync } from 'node:fs';
 import { engine, INTERVAL, HZ } from '../engine.js';
-import { factions, landscapes, caldera, controllers } from '../roster.js';
+import { factions, landscapes, caldera, controllers, large } from '../roster.js';
 import { createPolicy } from '../agents/policy.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -71,7 +71,7 @@ function run(setup, styles) {
         details.locks++;
         if (u.relays.some(Boolean)) details.relayed++;
         const target = previous.units.find((v) => v.id === shot.target);
-        const margin = ['hq', 'factory'].includes(target?.kind) ? 1 : 0;
+        const margin = target && large(target) ? 1 : 0;
         const d = Math.hypot(
           Math.max(0, Math.abs(p.x - shot.bx) - margin),
           Math.max(0, Math.abs(p.y - shot.by) - margin),

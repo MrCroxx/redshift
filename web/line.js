@@ -67,7 +67,11 @@ export function workpiece(a, models, ratio, height, pose) {
   const p = sampleMotion(b.motion, ratio);
   const ramp = height(u.x + x, u.y + z) - a.root.position.y;
   const y = flying(kind)
-    ? mix(pose.height, flightHeight(p.time) - a.root.position.y, ease((run - 0.41) / 0.59))
+    ? mix(
+        pose.height,
+        flightHeight(p.time) - a.root.position.y,
+        pose.vertical ? run : ease((run - 0.41) / 0.59),
+      )
     : pose.height + ramp * run;
   p.stride = p.distance = Math.hypot(x, z);
   p.run = 4 * run * (1 - run);

@@ -279,7 +279,7 @@ function renderRail(el, side, tab, rule) {
   } else put(el, tab === 'army' ? formation(side) : loss(side, rule));
 }
 
-export function board({ game, names, tape, locate, revisit, selection, inspectArea }) {
+export function board({ game, names, tape, locate, revisit, selection, inspectArea, reviewEvidence }) {
   const tabsEl = byId('boards');
   const rails = game.teams.map((t) => byId('rail' + t)),
     headers = game.teams.map((t) => byId(['left', 'right', 'third'][t]));
@@ -364,6 +364,17 @@ export function board({ game, names, tape, locate, revisit, selection, inspectAr
       const b = event.target.closest('button');
       if (!b) return;
       const s = visible.teams[team];
+      if (b.dataset.reference) {
+        const ref = b.dataset.reference;
+        if (ref === 'evidence' && s.reaction) {
+          reviewEvidence(s.reaction.evidence, team);
+          return;
+        }
+        const point = ref === 'receipt' ? s.reaction : s.outlook?.[Number(ref)];
+        if (point) inspectArea(point);
+        if (phone.matches) open('');
+        return;
+      }
       if (b.dataset.plan) {
         const p = s.plan;
         if (!p) return;

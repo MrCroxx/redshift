@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 process.chdir(fileURLToPath(new URL('../..', import.meta.url)));
+const sheets = process.argv.includes('--sheets');
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM,
@@ -17,18 +18,23 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ offline: true });
   const bundle = await build({
-    entryPoints: ['art/source/portraits.js'],
+    entryPoints: [sheets ? 'art/source/sheets.js' : 'art/source/portraits.js'],
     bundle: true,
     loader: { '.jpg': 'dataurl', '.ao': 'binary' },
     format: 'iife',
     write: false,
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  const base64 = await page.evaluate(() => window.bake());
-  if (!base64.startsWith('data:image/webp;base64,')) throw Error('WebP is required');
-  const bytes = Buffer.from(base64.split(',')[1], 'base64');
-  writeFileSync('web/cast/portraits.webp', bytes);
-  console.log('web/cast/portraits.webp', bytes.length);
+  const outputs = sheets ? ['aircraft', 'breakthrough'] : ['portraits'];
+  for (const name of outputs) {
+    const data = await page.evaluate((id) => window.bake(id), name);
+    const format = sheets ? 'png' : 'webp';
+    if (!data.startsWith('data:image/' + format + ';base64,')) throw Error('Expected ' + format);
+    const bytes = Buffer.from(data.split(',')[1], 'base64');
+    const file = sheets ? 'docs/design/art/' + name + '.png' : 'web/cast/portraits.webp';
+    writeFileSync(file, bytes);
+    console.log(file, bytes.length);
+  }
 } finally {
   await browser.close();
 }

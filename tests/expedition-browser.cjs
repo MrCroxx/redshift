@@ -63,6 +63,7 @@ async function check(dir) {
     assert.equal(await locator('#matches option').count(), 6);
     await page.click('#guide-open');
     const stamp = await locator('#progress').inputValue();
+    const { catalogText } = await import('../lexicon.js');
     let total = 0;
     for (const race of ['human', 'shell', 'array']) {
       await page.click('[data-race="' + race + '"]');
@@ -70,7 +71,7 @@ async function check(dir) {
         const k = await item.getAttribute('data-kind');
         await item.click();
         assert.equal(await locator('#model-title').textContent(), await item.textContent());
-        assert.ok((await locator('#model-code').textContent()).endsWith(k.toUpperCase()));
+        assert.ok((await locator('#model-code').textContent()).endsWith(catalogText[race][k][2]));
         assert.ok((await locator('#model-stats dt').count()) >= 4);
         // Check the actual WebGL drawing buffer. A model can have a perfectly
         // valid transform yet wind up outside the next guide camera's frustum.
@@ -94,7 +95,7 @@ async function check(dir) {
         total++;
       }
     }
-    assert.equal(total, 56);
+    assert.equal(total, 92);
     assert.equal(await locator('#progress').inputValue(), stamp);
     await page.mouse.move(340, 275);
     await page.mouse.down();
@@ -105,7 +106,7 @@ async function check(dir) {
     await page.waitForFunction((t) => document.querySelector('#progress').value !== t, stamp);
     await paused();
     assert.deepEqual(errors, []);
-    console.log('56 high detail specimens, rotation, playback suspension and resume passed');
+    console.log('92 high detail specimens, rotation, playback suspension and resume passed');
 
     for (const [i, log] of matches.entries()) {
       if (i) {
@@ -165,7 +166,7 @@ async function check(dir) {
           {
             sound: /空气声/,
             tremor: /地振/,
-            cross: /交叉观测.*(直射架|长轨架|截光塔)/,
+            cross: /交叉观测.*(脉冲机甲|磁轨炮|瞭望塔|攻城轨炮|共振炮|日蚀炮舰)/,
             transfer: /已离壳/,
             ridge: /高地目视|友军提供目视/,
           }[k],

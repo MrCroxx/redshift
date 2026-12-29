@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>REDSHIFT · 直射车 · 造型研究</title>
+<title>REDSHIFT · 野牛坦克 · 造型研究</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:13px system-ui;color:var(--foreground,CanvasText)}
@@ -25,7 +25,7 @@ small{margin-left:auto;color:var(--muted-foreground,GrayText);font-size:12px}
 @media(max-width:825px){small{display:none}button{padding:6px 6px;font-size:12px}aside{font-size:10px}}
 </style>
 <main>
-<figure><canvas aria-label="机械哥特直射车，拖动旋转，滚轮缩放"></canvas><figcaption><i></i><i></i>REDSHIFT</figcaption>
+<figure><canvas aria-label="机械哥特野牛坦克，拖动旋转，滚轮缩放"></canvas><figcaption><i></i><i></i>REDSHIFT</figcaption>
 <aside><span id="label"></span><span id="count"></span></aside></figure>
 <nav><button data-view="0" aria-pressed="true">主视角</button><button data-view="1">侧面</button><button data-view="2">俯视</button><button data-view="3">正面</button><button data-view="4">编队</button><button id="fire">试射</button><button id="swap" aria-pressed="false">对照旧版</button><button id="wire" aria-pressed="false">线框</button><small>拖动旋转 · 滚轮缩放</small></nav>
 </main>

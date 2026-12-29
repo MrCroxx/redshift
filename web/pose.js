@@ -150,7 +150,7 @@ export function muzzle(a) {
   if (a.defence) return a.defence.port.getWorldPosition(new T.Vector3());
   if (a.custom) {
     const parts = a.custom.parts;
-    const muzzle = parts.muzzle ?? parts['port' + ((a.motion.shot?.salvo ?? 0) % 8)];
+    const muzzle = parts['port' + ((a.motion.shot?.salvo ?? 0) % 8)] ?? parts.muzzle;
     return muzzle?.getWorldPosition(new T.Vector3());
   }
   if (a.pulse) return releasePoint(a.pivot);

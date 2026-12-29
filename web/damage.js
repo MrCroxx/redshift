@@ -1,4 +1,4 @@
-import { flying, kinds } from '../roster.js';
+import { flying, kinds, airfield } from '../roster.js';
 import { heavyShot, barrage, melee } from './weapon.js';
 import { flightHeight } from './footprint.js';
 import { nearestHit } from './picking.js';
@@ -10,6 +10,42 @@ import { rng } from './geometry.js';
 // Aim at the near face of the target. A round hitting the roof of the
 // factory or an airborne scout should not end beneath it at ground level.
 const profiles = {
+  picket: [0.11, 0],
+  falcon: [0.13, 0],
+  condor: [0.22, 0],
+  manta: [0.13, 0],
+  wasp: [0.168, 0],
+  medusa: [0.32, 0],
+  iris: [0.106, 0],
+  razor: [0.099, 0],
+  eclipse: [0.152, 0],
+  marksman: [0.094, 0.367],
+  ram: [0.286, 0.258],
+  tender: [0.273, 0.245],
+  howler: [0.25, 0.36],
+  leech: [0.129, 0.189],
+  slug: [0.176, 0.313],
+  aegis: [0.333, 0.264],
+  geyser: [0.25, 0.337],
+  dart: [0.082, 0.157],
+  fuse: [0.128, 0.282],
+  weaver: [0.095, 0.351],
+  obelisk: [0.137, 0.476],
+  hangar: [0.998, 0.605],
+  roost: [0.84, 0.605],
+  gantry: [0.55, 0.549],
+  spectrum: [0.154, 0.567],
+  hollow: [0.256, 0.442],
+  tripod: [0.154, 0.535],
+  flakpost: [0.211, 0.316],
+  anemone: [0.216, 0.34],
+  halo: [0.135, 0.522],
+  depot: [0.279, 0.368],
+  mantle: [0.288, 0.302],
+  veil: [0.129, 0.413],
+  works: [0.265, 0.332],
+  vent: [0.232, 0.382],
+  matrix: [0.155, 0.435],
   armory: [0.304, 0.421],
   mortar: [0.204, 0.332],
   gunship: [0.171, 0],
@@ -52,7 +88,8 @@ const profiles = {
 };
 // Use the same world-space parabola for the 3D afterglow, the incoming
 // direction of the armour strike and the spectator's terrain diagram.
-export const arcs = (s) => barrage(s.k) || (s.faction === 'shell' && !melee(s.k));
+export const arcs = (s) =>
+  barrage(s.k) || (s.faction === 'shell' && !melee(s.k) && !['wasp', 'anemone'].includes(kinds[s.k]));
 const rise = (s) => {
   const distance = Math.hypot(s.bx - s.x, s.by - s.y);
   return barrage(s.k)
@@ -77,7 +114,7 @@ export function contact(shot, height) {
   const distance = Math.hypot(x - bx, y - by);
   const inset = barrage(shot.k)
     ? 0
-    : melee(shot.k) && (kind === 'hq' || kind === 'factory')
+    : melee(shot.k) && (kind === 'hq' || kind === 'factory' || airfield(kind))
       ? 1.21 / Math.max(1.21, Math.abs(x - bx), Math.abs(y - by))
       : Math.min(radius, Math.max(0, distance - (melee(shot.k) ? 0.6 : shot.k >= 6 ? 1.12 : 0.44))) /
         (distance || 1);
@@ -105,25 +142,19 @@ export function impact(before, u, shots, tick) {
     const x = before.x - (direct ? shot.x : shot.bx);
     const z = before.y - (direct ? shot.y : shot.by);
     const range = Math.hypot(x, z);
-    const weapon = kinds[shot.k];
-    const siege = shot.k === 8; // Siege-mode tank fire has its own shot id.
-    const splash =
-      weapon === 'mortar'
-        ? 2.1
-        : siege
-          ? 1.8
-          : weapon === 'spitter' && shot.team !== before.team
-            ? 1.85
-            : 0;
-    if (!direct && shot.bounce?.target !== before.id && (flying(before.kind) || range >= splash))
-      continue;
+    const siege = shot.k === 8;
+    // The replay copies the public blast profile from the actual shooter.
+    // Chain attacks have a named second victim, never a disk of victims.
+    const blast = shot.burst;
+    const jump = shot.bounce?.target === before.id;
+    const radial = blast && (blast.friendlyFire || shot.team !== before.team);
+    const splash = siege ? 1.8 : radial ? blast.range : 0;
+    if (!direct && !jump && (flying(before.kind) || range >= splash)) continue;
     const weight =
       (!direct
-        ? weapon === 'mortar'
-          ? 21
-          : siege
-            ? 25
-            : 10
+        ? siege
+          ? 25
+          : (blast?.damage ?? 10)
         : siege
           ? 56
           : heavyShot(shot.k)

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { airfield } from '../roster.js';
 import castAO from '../art/models/expedition.ao';
 import { fieldScale } from './footprint.js';
 import { foundry } from './expedition/foundry.js';
@@ -72,7 +73,7 @@ export function models(mat) {
       root = new T.Group();
     // Arena scale aligns the load-bearing hull with the simulation disk.
     const scale =
-      !exhibit || k === 'factory'
+      !exhibit || k === 'factory' || airfield(k)
         ? fieldScale(u, high)
         : custom
           ? u.faction === 'shell'

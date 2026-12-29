@@ -1,12 +1,48 @@
 // The first JSONL observation and the offline catalogue share names with
 // the viewer and numerical profiles with the Rust simulation. No scene or
 // private entity reference is needed to use this module.
-import { mobile, large, fighter, upgraded, flying, industry } from './roster.js';
+import { mobile, large, fighter, upgraded, flying, airfield } from './roster.js';
 import { catalogText } from './lexicon.js';
 import { acoustics } from './acoustics.js';
 import { passive } from './sensors.js';
 
 const roles = {
+  picket: ['scout', 'spectrum'],
+  falcon: ['interceptor', 'anti-air'],
+  condor: ['bomber', 'area', 'anti-building'],
+  manta: ['scout', 'wake'],
+  wasp: ['interceptor', 'anti-air', 'resin'],
+  medusa: ['bomber', 'area', 'resin'],
+  iris: ['scout', 'spotter', 'relay'],
+  razor: ['interceptor', 'anti-air'],
+  eclipse: ['bomber', 'precision', 'anti-building'],
+  marksman: ['skirmisher', 'anti-support'],
+  ram: ['assault', 'anti-group'],
+  tender: ['repair', 'escort'],
+  howler: ['siege', 'indirect', 'anti-building'],
+  leech: ['melee', 'drain'],
+  slug: ['slow', 'fire-support'],
+  aegis: ['screen', 'protection'],
+  geyser: ['siege', 'indirect', 'area'],
+  dart: ['skirmisher', 'anti-armour'],
+  fuse: ['anti-group', 'assault'],
+  weaver: ['relay', 'spotter', 'escort'],
+  obelisk: ['siege', 'precision', 'area'],
+  hangar: ['production', 'airfield'],
+  roost: ['production', 'airfield'],
+  gantry: ['production', 'airfield'],
+  spectrum: ['spectrum', 'research'],
+  hollow: ['seismic', 'research'],
+  tripod: ['spotter', 'scan', 'research'],
+  flakpost: ['defence', 'anti-air'],
+  anemone: ['defence', 'anti-air'],
+  halo: ['defence', 'anti-air'],
+  depot: ['depot', 'research'],
+  mantle: ['counter-intel', 'research'],
+  veil: ['counter-intel', 'research'],
+  works: ['research', 'arsenal'],
+  vent: ['research', 'arsenal'],
+  matrix: ['research', 'arsenal'],
   mortar: ['indirect', 'area'],
   gunship: ['assault', 'anti-building'],
   urchin: ['anti-air', 'escort'],
@@ -51,25 +87,44 @@ const roles = {
 export const supportKinds = ['truck', 'listener', 'augur', 'fan'];
 const groundSupport = new Set(supportKinds);
 const silent = new Set(['guard', 'tank', 'listener', 'augur', 'lance', 'skitter']);
-const crewed = new Set(['guard', 'tank', 'warden', 'bulwark', 'skitter', 'spitter', 'urchin', 'borer']);
-const bearings = new Set(['guard', 'needle', 'lens', 'beacon', 'fan', 'truck', 'kite']);
-const crossfire = new Set(['tank', 'lance', 'lens', 'driver']);
+const crewed = new Set([
+  'guard',
+  'tank',
+  'warden',
+  'bulwark',
+  'skitter',
+  'spitter',
+  'urchin',
+  'borer',
+  'leech',
+  'slug',
+  'aegis',
+  'geyser',
+]);
+const bearings = new Set([
+  'guard',
+  'needle',
+  'lens',
+  'beacon',
+  'fan',
+  'truck',
+  'kite',
+  'iris',
+  'weaver',
+  'tripod',
+]);
+const crossfire = new Set(['tank', 'lance', 'lens', 'driver', 'eclipse', 'obelisk']);
 const two = (n) => +n.toFixed(2);
 
-function entry(faction, kind, rule) {
-  const [name, description] = catalogText[faction][kind];
+function entry(faction, kind, rule, projects) {
+  const research = Object.keys(projects).filter((k) => projects[k].byFaction[faction] === kind);
+  const [name, description, role] = catalogText[faction][kind];
   const human = faction === 'human',
     shell = faction === 'shell',
     array = faction === 'array';
   const isMobile = mobile(kind),
     siege = kind === 'tank' && !array;
-  const source = !isMobile
-    ? 'truck'
-    : kind === 'warden'
-      ? 'truck'
-      : ['truck', 'pilot'].includes(kind)
-        ? 'hq'
-        : 'factory';
+  const source = rule.trainedBy ?? 'truck';
   const produce = !isMobile ? 'build' : kind === 'warden' ? 'refit' : 'train';
   const verbs = isMobile ? ['move', 'push', 'stop'] : [];
   if (isMobile && rule.damage) verbs.push('focus');
@@ -84,8 +139,9 @@ function entry(faction, kind, rule) {
   if (kind === 'warden') verbs.push('refit');
   if (kind === 'pilot') verbs.push('board');
   if (shell && crewed.has(kind)) verbs.push('leave');
-  if (kind === 'lab' || kind === industry[faction].site) verbs.push('research');
-  if (kind === 'hq' || kind === 'factory') verbs.push('train', 'cancel');
+  if (research.length) verbs.push('research');
+  if (kind === 'hq' || kind === 'factory' || airfield(kind)) verbs.push('train', 'cancel');
+  if (airfield(kind)) verbs.push('rally');
   if (kind === 'factory') verbs.push('rally', 'expedite');
   if (rule.scanCooldown) verbs.push('scan');
   if (kind === 'drone') verbs.push('mimic');
@@ -95,10 +151,17 @@ function entry(faction, kind, rule) {
   if (acoustics.air[kind]) sensors.sound = acoustics.air[kind];
   if (acoustics.seismic[kind]) sensors.tremor = acoustics.seismic[kind];
   if (acoustics.scan[kind]) sensors.scan = acoustics.scan[kind];
-  if (kind === 'jammer') sensors.jamming = acoustics.jamming;
+  if (kind === 'jammer' || kind === 'veil') sensors.jamming = acoustics.jamming;
+  if (['listener', 'outrider', 'picket', 'spectrum', 'microphone'].includes(kind))
+    sensors.spectrum = acoustics.spectrum[kind];
+  if (['augur', 'well', 'hollow', 'skitter'].includes(kind)) sensors.work = acoustics.work[kind];
+  if (kind === 'manta') sensors.wake = acoustics.wake;
+  if (kind === 'mantle') sensors.damping = acoustics.damping;
+  if (['iris', 'tripod', 'prism', 'fan'].includes(kind))
+    sensors.cartography = acoustics.cartography[kind];
   if (array && bearings.has(kind))
     sensors.bearing =
-      kind === 'guard' || kind === 'kite'
+      kind === 'guard' || kind === 'kite' || kind === 'weaver'
         ? 'stationary-10'
         : ['fan', 'truck'].includes(kind)
           ? 'deployed'
@@ -111,6 +174,7 @@ function entry(faction, kind, rule) {
   return {
     ...rule,
     name,
+    role,
     description,
     roles: tags,
     commands: verbs,
@@ -133,7 +197,7 @@ function entry(faction, kind, rule) {
         },
       }),
     ...(human &&
-      ['tank', 'flak', 'breaker'].includes(kind) && {
+      ['tank', 'flak', 'breaker', 'ram', 'howler'].includes(kind) && {
         recovery: {
           worker: 'truck',
           cost: 24,
@@ -144,19 +208,32 @@ function entry(faction, kind, rule) {
           limit: 1,
         },
       }),
-    ...(large({ kind }) && {
-      exit: {
-        direction: 'face',
-        clearance: 0.04,
-        offsets: shell && kind === 'factory' ? [-0.7, 0.7] : [0],
-      },
-    }),
+    ...(airfield(kind) && { exit: { direction: 'vertical', clearance: 0.04, offsets: [0] } }),
+    ...(large({ kind }) &&
+      !airfield(kind) && {
+        exit: {
+          direction: 'face',
+          clearance: 0.04,
+          offsets: shell && kind === 'factory' ? [-0.7, 0.7] : [0],
+        },
+      }),
     ...(kind === 'factory' && shell && { incubation: { position: 2, rate: 0.5, cap: 0.5 } }),
     ...(kind === 'factory' &&
       array && { couplers: { worker: 'truck', max: 2, period: 3, clearance: 0.14, docking: 3 } }),
-    ...(kind === 'mortar' && { indirect: true }),
-    ...(kind === industry[faction].site && { projects: ['mastery'] }),
-    ...(kind === 'lab' && { projects: ['weapons', 'armour', 'mobility', 'specialty', 'sorting'] }),
+    ...(research.length && { projects: research }),
+    ...(kind === 'tender' && {
+      maintenance: {
+        range: 3,
+        period: 10,
+        materials: 1,
+        heal: 8,
+        targets: ['truck', 'flak', 'tank', 'outrider', 'breaker', 'mortar', 'ram', 'howler'],
+      },
+    }),
+    ...(kind === 'aegis' && {
+      cover: { range: 3.2, reduction: 3, nonStacking: true, exclude: ['aegis', 'air', 'building'] },
+    }),
+    ...(kind === 'leech' && { drain: 5 }),
     ...(siege && {
       siegeWeapon: {
         range: 9.5,
@@ -173,13 +250,14 @@ function entry(faction, kind, rule) {
     }),
     ...(shell && kind === 'tank' && { resin: 25 }),
     ...(shell &&
-      ['tank', 'snare'].includes(kind) && {
+      ['tank', 'snare', 'slug', 'wasp', 'medusa'].includes(kind) && {
         coating: {
           directOnly: true,
-          groundUnits: true,
+          groundUnits: kind !== 'wasp',
+          ...(kind === 'wasp' && { airUnits: true }),
           interruptsBearing: true,
           speedFactor: 0.65,
-          ticks: kind === 'tank' ? 25 : 35,
+          ticks: kind === 'tank' ? 25 : rule.resin,
         },
       }),
     ...(kind === 'bulwark' && { shield: 4, arcDegrees: 120 }),
@@ -188,11 +266,11 @@ function entry(faction, kind, rule) {
     ...(rule.damage && { targets: rule.air ? ['ground', 'building', 'air'] : ['ground', 'building'] }),
   };
 }
-export function describeRoster(catalog) {
+export function describeRoster(catalog, projects) {
   return Object.fromEntries(
     Object.entries(catalog).map(([faction, rules]) => [
       faction,
-      Object.fromEntries(Object.entries(rules).map(([k, r]) => [k, entry(faction, k, r)])),
+      Object.fromEntries(Object.entries(rules).map(([k, r]) => [k, entry(faction, k, r, projects)])),
     ]),
   );
 }
@@ -226,7 +304,8 @@ export const ready = (u) =>
   !u.service &&
   u.order !== 'leave';
 export function inspectUnit(roster, u, tech = []) {
-  return { ...u, stats: upgraded(roster[u.faction][u.kind], u.kind, u.faction, tech) };
+  const stats = upgraded(roster[u.faction][u.kind], u.kind, u.faction, tech);
+  return { ...u, stats: u.cargo && stats.loadedSpeed ? { ...stats, speed: stats.loadedSpeed } : stats };
 }
 export const reference = Object.freeze({
   groundArmour: 2,

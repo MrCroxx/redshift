@@ -1,4 +1,4 @@
-import { flying } from '../roster.js';
+import { flying, large } from '../roster.js';
 import { W, H } from '../engine.js';
 import { evidence } from '../evidence.js';
 import { unitName } from '../lexicon.js';
@@ -9,6 +9,14 @@ const bands = {
   vehicle: '车辆',
   air: '飞行器',
   mixed: '混合回波',
+  assembly: '地面生产',
+  flight: '航空作业',
+  mining: '采掘',
+  foundation: '施工',
+  base: '基地轮廓',
+  research: '研发设施',
+  structure: '建筑轮廓',
+  ground: '地面目标',
 };
 export const media = {
   ground: '移动回波',
@@ -16,18 +24,24 @@ export const media = {
   sound: '空气声',
   tremor: '地振',
   emission: '辐射',
+  spectrum: '频谱截收',
+  work: '地层作业',
+  echo: '视差回波',
+  wake: '飞行尾流',
 };
-const tint = (c) =>
-  c.channel === 'sound'
-    ? '#6eead4'
-    : c.channel === 'tremor'
-      ? '#ffb378'
-      : c.channel === 'emission'
-        ? '#ff9485'
-        : c.channel === 'scan'
-          ? '#80e5ff'
-          : '#ffce80';
+const hues = {
+  sound: '#6eead4',
+  tremor: '#ffb378',
+  emission: '#ff9485',
+  scan: '#80e5ff',
+  spectrum: '#b8ceda',
+  work: '#e6ad83',
+  echo: '#8fc3bb',
+  wake: '#d3bfdd',
+};
+const tint = (c) => hues[c.channel] ?? '#ffce80';
 export function label(c, expedition = false) {
+  if (['spectrum', 'echo'].includes(c.channel) && c.quality === 'presence') return '受扰未分类';
   if (c.channel === 'emission') return expedition ? '辐射源' : '扫描源';
   if (expedition && c.channel === 'scan' && c.quality === 'presence') return '扫描受扰';
   if (expedition && c.band === 'foot') return '步行单位';
@@ -88,6 +102,35 @@ export function perspective(frame, view) {
     observer: team,
   };
 }
+// The marker is derived from the current player's report. Never snap
+// the position to a hidden actor, even if a stale observation has a kind.
+export function focusReport(side, p) {
+  if (!side || side.hidden || !side.outlook) return;
+  const at = (q) => q && q.x === p.x && q.y === p.y;
+  const order = side.reaction;
+  const base = { team: side.team, tick: side.tick, x: p.x, y: p.y };
+  if (at(order) && (!p.type || p.op)) {
+    const text = order.kind
+      ? unitName({ faction: side.faction, kind: order.kind }) + ' · ' + order.status
+      : order.report.type === 'research'
+        ? '压制研发区'
+        : '袭扰分矿';
+    return { ...base, text, extent: large(order) ? 1.5 : 0.65 };
+  }
+  const report = side.outlook.find((w) => at(w) && (!p.source || p.source === w.source));
+  if (!report) return;
+  if (report.side === null) return { ...base, channel: report.source };
+  const name =
+    report.count && report.kind !== 'factory'
+      ? '地面部队'
+      : unitName({ faction: side.factions[report.side], kind: report.kind });
+  return {
+    ...base,
+    text: name + (report.at === side.tick ? ' · 目视' : ' · 上次目视'),
+    extent: large(report) ? 1.5 : 0.83,
+    air: flying(report.kind),
+  };
+}
 export function overlay(canvas, expedition = false) {
   const g = canvas.getContext('2d');
   const fog = document.createElement('canvas');
@@ -139,20 +182,23 @@ export function overlay(canvas, expedition = false) {
     // follow-up, even if an actual unit in that area moves out of sight.
     if (mark && mark.team === view.team && view.tick >= mark.tick) {
       const lo = (n) => Math.floor((n + 0.5) / 4) * 4 - 0.5;
-      const x0 = lo(mark.x),
-        y0 = lo(mark.y);
-      const x1 = Math.min(W - 0.5, x0 + 4),
-        y1 = Math.min(H - 0.5, y0 + 4);
+      const x0 = mark.extent ? mark.x - mark.extent : lo(mark.x),
+        y0 = mark.extent ? mark.y - mark.extent : lo(mark.y);
+      const span = mark.extent ? 2 * mark.extent : 4;
+      const x1 = Math.min(W - 0.5, x0 + span),
+        y1 = Math.min(H - 0.5, y0 + span);
+      const edge = Math.min(0.68, span * 0.24);
+      const corner = (x, y) => project(x, y, mark.air ? 1.6 : 0);
       g.save();
-      g.strokeStyle = tint(mark);
+      g.strokeStyle = mark.text ? '#ecd4aa' : tint(mark);
       g.globalAlpha = view.tick - mark.tick < 40 ? 0.93 : 0.46;
       g.lineWidth = 2.2;
       g.beginPath();
       for (const i of [x0, x1])
         for (const j of [y0, y1]) {
-          g.moveTo(...project(i + (i === x0 ? 0.68 : -0.68), j));
-          g.lineTo(...project(i, j));
-          g.lineTo(...project(i, j + (j === y0 ? 0.68 : -0.68)));
+          g.moveTo(...corner(i + (i === x0 ? edge : -edge), j));
+          g.lineTo(...corner(i, j));
+          g.lineTo(...corner(i, j + (j === y0 ? edge : -edge)));
         }
       g.stroke();
       g.restore();
@@ -212,6 +258,20 @@ export function overlay(canvas, expedition = false) {
       g.fillRect(x - l / 2, y - 12, l, 24);
       g.fillStyle = color;
       g.fillText(text, x, y + 4);
+    }
+    if (mark?.text && view.team === mark.team && view.tick >= mark.tick) {
+      // Keep the name below the footprint and out of the firing line.
+      const [px, py] = project(mark.x, mark.y, mark.air ? 1.6 : 0);
+      const bottom = py + Math.hypot(v - y, b - y) * mark.extent * 1.34 + 20;
+      g.save();
+      g.font = '12px system-ui,sans-serif';
+      g.textAlign = 'center';
+      const l = Math.ceil(g.measureText(mark.text).width) + 18;
+      g.fillStyle = '#0c1014ea';
+      g.fillRect(px - l / 2, bottom - 12, l, 24);
+      g.fillStyle = '#ead8b8';
+      g.fillText(mark.text, px, bottom + 4);
+      g.restore();
     }
   };
 }

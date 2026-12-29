@@ -69,7 +69,7 @@ const { tmpdir } = require('node:os');
         await page.click('#pause');
         let previous = 0;
         for (const [report, pattern] of [
-          ['sight', /目视 1.*警戒兵/],
+          ['sight', /目视 1.*步枪兵/],
           ['trace', /移动回波.*未知动静/],
           ['scan', /主动扫描.*(?:步兵.*车辆|车辆.*步兵)/],
         ]) {
@@ -174,12 +174,12 @@ const { tmpdir } = require('node:os');
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'showroom.html')).href);
     for (const [i, label] of [
       '登陆场',
-      '登陆工厂',
-      '直射车',
-      '生产车间',
+      '指挥中心',
+      '野牛坦克',
+      '军工厂',
       '战术俯视',
-      '警戒兵',
-      '侦察机',
+      '步枪兵',
+      '无人机',
       '工程车',
     ].entries()) {
       await page.click('[data-view="' + i + '"]');

@@ -46,6 +46,19 @@ const priority = {
   spire: 6,
   ring: 6,
 };
+// For types without a specific priority use the public tactical roles.
+function threatPriority(e) {
+  const roles = e.stats?.roles || [];
+  if (roles.includes('bomber') || roles.includes('siege')) return 15;
+  if (roles.includes('anti-support')) return 13;
+  if (roles.includes('interceptor') || roles.includes('protection')) return 12;
+  if (roles.includes('slow') || roles.includes('anti-group')) return 11;
+  if (roles.includes('relay') || roles.includes('skirmisher')) return 10;
+  if (roles.includes('repair') || roles.includes('defence')) return 9;
+  if (roles.includes('scout') || roles.includes('airfield')) return 7;
+  if (roles.includes('arsenal')) return 6;
+  return e.stats?.damage ? 8 : roles.includes('research') ? 4 : 1;
+}
 const expectedHit = (u, e) =>
   u.stats ? hit(u, e) : u.kind === 'guard' ? 8 - armor[e.kind] : 34 - Math.max(0, armor[e.kind] - 2);
 const harm = (u) =>
@@ -247,7 +260,7 @@ export function tactics(view, field, states, force, home, order) {
     for (const u of available) {
       const min = u.stats?.minRange || 0;
       const secondary = u.stats?.secondary;
-      const air = u.kind === 'gunship';
+      const air = flying(u.kind) && !u.stats?.air;
       if (!min && !air) continue;
       const targets = reachable.get(u);
       const opensFire =
@@ -434,7 +447,7 @@ export function tactics(view, field, states, force, home, order) {
             ? -12
             : (u.stats?.antiAir || u.kind === 'flak') && flying(e.kind)
               ? 16
-              : (priority[e.kind] ?? 1)) +
+              : (priority[e.kind] ?? threatPriority(e))) +
           (remaining <= 0 ? -30 : remaining <= expectedHit(u, e) ? 8 : 5 * (1 - remaining / e.max)) -
           gap(u, e) * 0.45 +
           (m.focus === e.id ? 0.5 : 0) +

@@ -169,6 +169,7 @@ function alignment(a, event, height, label) {
 // close and distant rigs use different pivots and must both clear.
 export function verifyBattles(bytes, matches) {
   const actors = models(materials());
+  const fired = new Set();
   let ranged = 0,
     snaps = 0,
     flak = 0;
@@ -218,6 +219,7 @@ export function verifyBattles(bytes, matches) {
           a.pulse?.dispose();
         }
         if (!onContact) return;
+        fired.add(u.kind);
         if (u.kind === 'bulwark') snaps++;
         else ranged++;
         if (u.kind === 'flak') flak++;
@@ -232,7 +234,7 @@ export function verifyBattles(bytes, matches) {
       ({ frame } = tape.advance());
     }
   }
-  return { ranged, snaps, flak };
+  return { ranged, snaps, flak, fired: [...fired] };
 }
 
 // Compare the actual indexed meshes in the guide and field. Counting the

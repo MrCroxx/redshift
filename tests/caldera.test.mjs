@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { engine, INTERVAL, tileSight } from '../engine.js';
-import { caldera, config, controllers, large, radius } from '../roster.js';
+import { caldera, config, controllers, large, radius, kinds } from '../roster.js';
 import { playback } from '../web/playback.js';
 import { perspective } from '../web/intel.js';
 import { framing, volleyDirector } from '../web/director.js';
@@ -95,7 +95,7 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
   // This seating produces both a three-way exchange and an actual
   // emergency rebuild. Neither chapter is mandatory in a general match.
   const featured = caldera;
-  const styles = ['vanguard', 'vanguard', 'rush'];
+  const styles = ['airwing', 'foundry', 'rush'];
   const dir = mkdtempSync(join(tmpdir(), 'redshift-ffa-'));
   try {
     const summary = JSON.parse(
@@ -128,7 +128,8 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       sites = new Set(),
       tech = new Set(),
       builders = new Set();
-    assert.deepEqual(log.names, ['Vanguard', 'Vanguard', 'rush']);
+    assert.deepEqual(log.names, ['airwing', 'Foundry', 'rush']);
+    assert(log.airbattle?.tick > 0);
     const policies = styles.map((style) => createPolicy(style));
     let latest = tape.reset(),
       feedback = [[], [], []],
@@ -143,7 +144,7 @@ test('the three JSONL teams reconstruct every decision, factory site, tech and e
       for (const [i, s] of f.shots.entries())
         if (s.bounce) {
           chains++;
-          assert.equal(s.k, 28);
+          assert(['arc', 'fuse'].includes(kinds[s.k]));
           assert.notEqual(s.bounce.target, s.target);
           const { kind, ...actual } = latest.frame.shots[i].bounce;
           assert(kind);

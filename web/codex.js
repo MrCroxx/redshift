@@ -8,7 +8,7 @@ import {
   technology,
   upgraded,
   large,
-  industry,
+  airfield,
 } from '../roster.js';
 import { portrait, portraits } from './cast/sheet.js';
 import { icon } from './cast/common.js';
@@ -16,10 +16,21 @@ import { materials } from './geometry.js';
 import { models, releaseActor } from './actors.js';
 import { hasDetail } from './pbr.js';
 import { special } from './expedition/rig.js';
-import { turntable, displayUnit, stats, madeBy, sourceLabel } from './expedition/guide.js';
+import { turntable, displayUnit, stats } from './expedition/guide.js';
 import { linePhase } from './expedition/line-study.js';
 import { specimen, buildSeconds, siteProgress, sitePhase } from './expedition/demo.js';
-import { catalogText, projectName, projectKey, projectEffects, unitName } from '../lexicon.js';
+import {
+  sourceLabel,
+  options,
+  shelves,
+  layers,
+  related,
+  projectGate,
+  previewKind,
+  productionLine,
+  searchTerms,
+} from './expedition/handbook.js';
+import { catalogText, projectName, projectEffect, unitName } from '../lexicon.js';
 
 const $ = (id) => document.getElementById(id);
 const exportTime = document.title.match(/ · \d{4}-.* UTC\+8$/)?.[0] ?? '';
@@ -34,13 +45,13 @@ const number = (n) => String(n).padStart(2, '0');
 const mission = {
   human: '驻场装配　 /　前线抢修　 /　残骸回收',
   shell: '基床自生长　 /　离壳与接管　 /　扎根扩张',
-  array: '折叠构架　 /　采集节点联网　 /　交叉观测',
+  array: '折叠构架　 /　采集机联网　 /　交叉观测',
 };
-const codes = { human: 'HUMAN INDUSTRY', shell: 'SHELL COLONIES', array: 'THE ARRAY' };
+const codes = { human: 'HUMAN', shell: 'SYMBIOTE', array: 'ARRAY' };
 const production = {
-  human: '采矿车运送预付的建材，贴近地基组装。车辆离场会停工，另一台空车可以免费接手。',
-  shell: '采集壳铺设基床，完成 35% 后就能离开。其余部分会自行生长。',
-  array: '采集节点运来折叠构架，停靠基座，竖起支架后扣合顶梁。节点离场会停工，其他节点可接替。',
+  human: '工程车运送预付的建材，贴近地基组装。车辆离场会停工，另一台空车可以免费接手。',
+  shell: '工螺铺设基床，完成 35% 后就能离开。其余部分会自行生长。',
+  array: '采集机运来折叠构架，停靠基座，竖起支架后扣合顶梁。中途离场会停工，其他采集机可接替。',
 };
 const lookup = (f, k) => entries.find((e) => e.faction === f && e.kind === k);
 const link = (entry, label) =>
@@ -68,46 +79,119 @@ const format = (price) =>
 $('factions').innerHTML = factions
   .map((f) => '<button data-faction="' + f + '">' + icon(f) + names[f] + '</button>')
   .join('');
+let category = 'all',
+  techList = false;
+const selectedLayer = (u) => core.catalog[u.faction][u.kind].layer;
+const filters = $('categories');
+filters.innerHTML = Object.entries(shelves)
+  .map(([id, name]) => '<button data-category="' + id + '">' + name + '</button>')
+  .join('');
 function list() {
   const q = $('find').value.toLowerCase().trim();
-  const matches = entries.filter((u) =>
-    q
-      ? [names[u.faction], u.kind, ...catalogText[u.faction][u.kind]].some((s) =>
-          s.toLowerCase().includes(q),
-        )
-      : u.faction === entry.faction,
-  );
+  for (const b of filters.children) pressed(b, !q && b.dataset.category === category);
+  const words = q.split(/\s+/);
+  const lookupText = (row) =>
+    !q || words.every((word) => row.some((s) => s.toLowerCase().includes(word)));
   let html = '';
-  for (const f of factions)
-    for (const m of [true, false]) {
-      const row = matches.filter((u) => u.faction === f && mobile(u.kind) === m);
-      if (!row.length) continue;
-      html +=
-        '<div class="partition"><span>' +
-        (q ? names[f] + ' · ' : '') +
-        (m ? '机动单位' : '建筑') +
-        '</span><span>' +
-        number(row.length) +
-        '</span></div>';
-      for (const u of row)
-        html +=
-          '<button data-entry="' +
-          entries.indexOf(u) +
-          '" class="item" aria-pressed="' +
-          (u === entry) +
-          '">' +
-          portrait(u) +
-          unitName(u) +
-          '<span class="serial">' +
-          number(entries.indexOf(u) + 1) +
-          '</span></button>';
+  function section(label, rows) {
+    if (!rows.length) return;
+    html +=
+      '<div class="partition"><span>' +
+      label +
+      '</span><span>' +
+      number(rows.length) +
+      '</span></div>' +
+      rows.join('');
+  }
+  for (const f of factions) {
+    if (!q && f !== entry.faction) continue;
+    const lead = q ? names[f] + ' · ' : '';
+    for (const [layer, label] of Object.entries(layers)) {
+      if (!q && category !== 'all' && category !== layer) continue;
+      section(
+        lead + label,
+        entries
+          .filter(
+            (u) =>
+              f === u.faction &&
+              selectedLayer(u) === layer &&
+              lookupText([names[f], ...searchTerms(u, core.catalog[f][u.kind])]),
+          )
+          .map(
+            (u) =>
+              '<button class="item" data-entry="' +
+              entries.indexOf(u) +
+              '" aria-pressed="' +
+              (u === entry) +
+              '" title="' +
+              core.catalog[f][u.kind].role +
+              '">' +
+              portrait(u) +
+              unitName(u) +
+              '<span class="serial">' +
+              number(entries.indexOf(u) + 1) +
+              '</span></button>',
+          ),
+      );
     }
+    if (!q && category !== 'research') continue;
+    for (const [k, s] of Object.entries(core.catalog[f])) {
+      if (!s.projects) continue;
+      const host = lookup(f, k);
+      section(
+        lead + s.name,
+        s.projects
+          .filter((t) => {
+            const target = entries.find(
+              (u) => u.faction === f && core.catalog[f][u.kind].requiresTech === t,
+            );
+            return lookupText([
+              names[f],
+              t,
+              projectName(t, f),
+              s.name,
+              ...(target ? searchTerms(target, core.catalog[f][target.kind]) : []),
+            ]);
+          })
+          .map(
+            (t) =>
+              '<button class="item study" data-project="' +
+              t +
+              '" data-side="' +
+              f +
+              '" aria-pressed="' +
+              (chosen === t && f === entry.faction) +
+              '" title="' +
+              projectEffect(t, f) +
+              '">' +
+              portrait(host) +
+              projectName(t, f) +
+              '<span class="serial">' +
+              core.projects[t].time / HZ +
+              's</span></button>',
+          ),
+      );
+    }
+  }
   $('shelf').innerHTML = html || '<span class="empty">没有匹配的条目</span>';
-  if (!q)
-    $('shelf')
-      .querySelector('[aria-pressed=true]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (!q) revealEntry();
 }
+// Only move the shelf. Resizing between the vertical and horizontal
+// layouts must not pull a reader away from the research notes below.
+function revealEntry() {
+  const shelf = $('shelf');
+  const current = shelf.querySelector('[aria-pressed=true]');
+  if (!current) return;
+  const r = current.getBoundingClientRect(),
+    box = shelf.getBoundingClientRect();
+  if (shelf.scrollWidth > shelf.clientWidth) {
+    const pad = parseFloat(getComputedStyle(shelf).scrollPaddingLeft) || 0;
+    if (r.left < box.left + pad || r.right > box.right)
+      shelf.scrollLeft += (r.left + r.right - box.left - box.right - pad) / 2;
+  } else if (r.top < box.top) shelf.scrollTop += r.top - box.top;
+  else if (r.bottom > box.bottom) shelf.scrollTop += r.bottom - box.bottom;
+}
+new ResizeObserver(revealEntry).observe($('shelf'));
 function attributes(f, k, s) {
   const out = stats(f, k, s);
   if (k === 'bulwark') out.push(['正面装甲', s.armour + (s.shield ?? 4)]);
@@ -115,11 +199,16 @@ function attributes(f, k, s) {
   if (s.fix) out.push(['交叉射程', +(s.range + s.fix).toFixed(2)]);
   return out;
 }
-function research(key) {
+function research(key, save = true) {
   chosen = key;
   const { faction: f, kind: k } = entry,
+    roster = core.catalog[f],
     base = access();
-  $('projects').innerHTML = technology
+  const relevant = related(roster, f, k);
+  const keys = techList ? technology : relevant;
+  $('all-projects').textContent = techList ? '只看相关' : '全部 ' + technology.length;
+  pressed($('all-projects'), techList);
+  $('projects').innerHTML = keys
     .map(
       (t) =>
         '<button data-tech="' +
@@ -131,31 +220,39 @@ function research(key) {
         '</button>',
     )
     .join('');
-  const initial = attributes(f, k, base),
+  const initial = new Map(attributes(f, k, base)),
     next = attributes(f, k, upgraded(base, k, f, key ? [key] : []));
   $('facts').innerHTML = next
-    .map(([label, val], i) => {
-      const prev = initial[i][1];
-      const changed = val !== prev;
+    .map(([label, val]) => {
+      const prev = initial.get(label),
+        changed = String(prev) !== String(val);
       return (
         '<div><dt>' +
         label +
         '</dt><dd' +
         (changed ? ' class="up"' : '') +
         '>' +
-        (changed ? prev + ' → ' : '') +
+        (changed && prev !== undefined ? prev + ' → ' : '') +
         val +
         '</dd></div>'
       );
     })
     .join('');
-  $('basis').textContent = key ? '单项预览' : '基础数值';
-  const host = key === 'mastery' ? industry[f].site : 'lab';
-  $('lab').innerHTML = k === host ? '本建筑研发' : link(lookup(f, host), unitName(lookup(f, host)));
+  $('basis').textContent = key ? projectName(key, f) + ' · 单项预览' : '基础数值';
+  const host = key ? core.projects[key].byFaction[f] : null;
+  $('lab').innerHTML = host ? (k === host ? '本建筑研发' : link(lookup(f, host), roster[host].name)) : '';
   if (!key) {
-    $('experiment').textContent = '每方同时研究一项。完成任一基础研究，才能在专属建筑研发进阶兵种。';
+    $('experiment').textContent = '每方同时研究一项。选择研究可预览对当前单位的影响。';
   } else {
-    const p = core.projects[key];
+    const p = core.projects[key],
+      gate = projectGate(p, f);
+    const example = previewKind(roster, f, key, k);
+    const depends =
+      p.requiresAny?.length === 1
+        ? '<button data-project="' + p.requiresAny[0] + '" data-side="' + f + '">' + gate + ' ↗</button>'
+        : gate
+          ? link(lookup(f, 'lab'), gate)
+          : '';
     $('experiment').innerHTML =
       '<strong>' +
       p.price +
@@ -164,13 +261,34 @@ function research(key) {
       ' 精材　' +
       p.time / HZ +
       ' 秒</strong><p>' +
-      projectEffects[projectKey(key, f)] +
-      (key === 'mastery' ? ' 需要已完成至少一项基础研究。' : '') +
-      '</p>';
+      projectEffect(key, f) +
+      '</p>' +
+      '<div class="requires">' +
+      depends +
+      (example && example !== k
+        ? '<button data-preview="' + example + '">查看' + roster[example].name + ' ↗</button>'
+        : '') +
+      '</div>';
   }
+  // The same URL can be copied whether opened from the unit or research shelf.
+  if (save) history.replaceState(null, '', '#' + f + '/' + k + (key ? '/' + key : ''));
+  for (const t of $('shelf').querySelectorAll('[data-project]'))
+    pressed(t, t.dataset.side === f && t.dataset.project === key);
 }
+function showTech(f, t, pick) {
+  const preferred = pick ?? previewKind(core.catalog[f], f, t, entry.kind);
+  show(lookup(f, preferred), true, t);
+}
+$('all-projects').onclick = () => {
+  techList = !techList;
+  research(
+    techList || related(core.catalog[entry.faction], entry.faction, entry.kind).includes(chosen)
+      ? chosen
+      : null,
+  );
+};
 function lineMode() {
-  return entry.kind === 'factory' && mode === 'action';
+  return productionLine(entry.kind) && mode === 'action';
 }
 function pause(value) {
   if (!value && lineMode() && elapsed >= buildSeconds) elapsed = 0;
@@ -186,44 +304,77 @@ function switchMode(m) {
   elapsed = 0;
   pause(false);
 }
-function show(u, push = true) {
+function show(u, push = true, tech = null) {
   if (!u) return;
   const { faction: f, kind: k, team } = u;
   const [name, desc] = catalogText[f][k];
   entry = u;
   const spec = access();
-  if (push) history.replaceState(null, '', '#' + f + '/' + k);
+  techList = false;
+  $('detail').scrollTop = 0;
   document.body.dataset.faction = f;
   document.title = name + ' · ' + names[f] + '　/　REDSHIFT' + exportTime;
   for (const el of $('factions').children) pressed(el, el.dataset.faction === f);
   const category = mobile(k) ? (flying(k) ? '空中单位' : '地面单位') : '建筑';
   $('count').textContent = 'INDEX　' + number(entries.indexOf(u) + 1) + '　/　' + entries.length;
-  $('origin').textContent = codes[f] + '　·　' + number(entries.indexOf(u) + 1);
+  $('origin').textContent = codes[f] + '　/　' + spec.role;
   $('class').textContent = names[f] + '　 /　' + category;
-  $('code').textContent = k.toUpperCase();
+  $('code').textContent = spec.damage
+    ? spec.air
+      ? '对地　对空'
+      : '仅对地'
+    : spec.layer === 'building'
+      ? '设施'
+      : '非战斗';
   $('trait').textContent = mission[f];
   $('name').textContent = name;
   $('profile').textContent = desc;
   $('source').innerHTML =
-    link(lookup(f, madeBy(k)), sourceLabel(f, k)) +
-    (spec.requires ? '　需' + link(lookup(f, spec.requires), catalogText[f][spec.requires][0]) : '') +
-    (spec.requiresTech ? ' · ' + projectName(spec.requiresTech, f) : '') +
-    format(spec);
+    link(lookup(f, spec.production.by), sourceLabel(core.catalog[f], k)) +
+    (spec.requires ? '需 ' + link(lookup(f, spec.requires), core.catalog[f][spec.requires].name) : '') +
+    (spec.requiresTech
+      ? '<button data-tech-link="' +
+        spec.requiresTech +
+        '">研究 · ' +
+        projectName(spec.requiresTech, f) +
+        ' ↗</button>'
+      : '') +
+    '<div class="cost">' +
+    format(spec) +
+    '</div>';
+  const { product, unlocks } = options(core.catalog[f], k);
+  const ties = $('ties');
+  ties.innerHTML = [
+    ['出产', product],
+    ['解锁', unlocks],
+  ]
+    .filter(([, v]) => v.length)
+    .map(
+      ([label, keys]) =>
+        '<div>' +
+        label +
+        '　' +
+        keys.map((kind) => link(lookup(f, kind), core.catalog[f][kind].name)).join('') +
+        '</div>',
+    )
+    .join('');
+  ties.hidden = !ties.innerHTML;
   $('note').textContent = mobile(k)
     ? {
-        warden: '改装需空载，沿用原采集壳的耐久。',
+        warden: '改装需空载，沿用原工螺的耐久。',
         pilot: '也可从己方作战壳脱离。',
         truck: '每支队伍开局配有三个采集单位。',
       }[k] || ''
     : (large(u) ? '占地 3 × 3。' : '占地 1 × 1。') +
       production[f] +
-      (f === 'shell' && k === 'hq' ? '也可消耗采集壳与 105 材料原地扎根。' : '');
+      (f === 'shell' && k === 'hq' ? '也可消耗工螺与 105 材料原地扎根。' : '');
   $('note').hidden = !$('note').textContent;
   const action = document.querySelector('[data-mode=action]');
-  action.textContent =
-    k === 'factory'
+  action.textContent = airfield(k)
+    ? '起飞'
+    : k === 'factory'
       ? '出兵'
-      : k === 'lab' || k === industry[f].site
+      : spec.projects?.length
         ? '研发'
         : k === 'truck'
           ? '采掘'
@@ -231,8 +382,8 @@ function show(u, push = true) {
             ? '攻击'
             : '运作';
   document.querySelector('[data-mode=build]').hidden = mobile(k);
+  research(tech, push);
   list();
-  research(null);
   active?.release();
   const model = { ...displayUnit(team, f, k, spec.hp), duration: spec.time };
   const a = modelsHere.create(model, hasDetail(k) || special(model), true);
@@ -241,23 +392,55 @@ function show(u, push = true) {
   switchMode(mode === 'build' && mobile(k) ? 'action' : mode);
 }
 function change(delta) {
-  const matches = Array.from($('shelf').querySelectorAll('.item'), (el) => entries[+el.dataset.entry]);
-  if (matches.length)
-    show(matches[(Math.max(0, matches.indexOf(entry)) + delta + matches.length) % matches.length]);
+  const items = Array.from($('shelf').querySelectorAll('.item'));
+  const i = items.findIndex((b) => b.getAttribute('aria-pressed') === 'true');
+  if (items.length) items[(Math.max(0, i) + delta + items.length) % items.length].click();
 }
 $('find').oninput = list;
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  const { faction, entry: id, mode: m, tech } = b.dataset;
-  if (faction) {
+  const { faction, entry: id, mode: m, tech, category: tab, project, side, preview } = b.dataset;
+  if (b.dataset.techLink) {
+    research(b.dataset.techLink);
+    $('experiment').scrollIntoView({ block: 'nearest' });
+  } else if (tab) {
     $('find').value = '';
-    show(lookup(faction, entry.kind) || lookup(faction, 'tank'));
+    category = tab;
+    if (tab === 'research') showTech(entry.faction, chosen || 'weapons');
+    else if (tab !== 'all' && selectedLayer(entry) !== tab)
+      show(entries.find((x) => x.faction === entry.faction && selectedLayer(x) === tab));
+    else list();
+  } else if (faction) {
+    $('find').value = '';
+    if (category === 'research') showTech(faction, chosen || 'weapons');
+    else {
+      const kin = lookup(faction, entry.kind);
+      show(
+        kin ||
+          entries.find((x) => x.faction === faction && selectedLayer(x) === category) ||
+          lookup(faction, 'tank'),
+      );
+    }
   } else if (id !== undefined) {
     $('find').value = '';
-    show(entries[+id]);
+    const target = entries[+id];
+    if (category !== 'all' && category !== selectedLayer(target)) category = selectedLayer(target);
+    const preserve = b.closest('#lab') && chosen;
+    show(target, true, preserve || null);
+  } else if (project) {
+    $('find').value = '';
+    category = 'research';
+    showTech(side, project);
+  } else if (preview) {
+    category = core.catalog[entry.faction][preview].layer;
+    showTech(entry.faction, chosen, preview);
   } else if (m) switchMode(m);
-  else if (tech) research(tech === chosen ? null : tech);
+  else if (tech) {
+    if (category === 'research') {
+      if (chosen !== tech) showTech(entry.faction, tech);
+    } else research(tech === chosen ? null : tech);
+  }
 });
 $('pause').onclick = () => pause(!paused);
 $('rotate').onclick = () => {
@@ -297,7 +480,14 @@ document.addEventListener('keydown', (e) => {
   }
   if (document.activeElement === $('find')) {
     if (e.key === 'Enter') {
-      $('shelf').querySelector('.item')?.click();
+      const q = $('find').value.trim();
+      const results = Array.from($('shelf').querySelectorAll('.item'));
+      const exact = results.find((b) =>
+        b.dataset.project
+          ? projectName(b.dataset.project, b.dataset.side) === q
+          : unitName(entries[+b.dataset.entry]) === q,
+      );
+      (exact ?? results[0])?.click();
       $('find').blur();
     }
     return;
@@ -326,7 +516,7 @@ function render(ts) {
     if (mode === 'build' || line) {
       $('time').value = Math.round(v * 1000);
       $('percent').textContent = Math.floor($('time').valueAsNumber / 10) + '%';
-      const phase = (line ? linePhase : sitePhase)(entry.faction, v);
+      const phase = (line ? linePhase : sitePhase)(entry.faction, v, entry.kind);
       $('phase').textContent = phase;
       $('time').setAttribute('aria-valuetext', phase + ' ' + $('percent').textContent);
     }
@@ -337,8 +527,14 @@ function render(ts) {
   }
   requestAnimationFrame(render);
 }
-const route = () =>
-  show(lookup(...location.hash.slice(1).split('/')) || lookup('human', 'factory'), false);
+const route = () => {
+  const [f, k, tech] = location.hash.slice(1).split('/');
+  const u = lookup(f, k) ?? lookup('human', 'factory');
+  const project = related(core.catalog[u.faction], u.faction, u.kind).includes(tech) ? tech : null;
+  category = 'all';
+  $('find').value = '';
+  show(u, false, project);
+};
 window.addEventListener('hashchange', route);
 route();
 render(performance.now());

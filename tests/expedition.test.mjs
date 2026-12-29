@@ -7,7 +7,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { engine, W, H, INTERVAL, tileSight } from '../engine.js';
-import { flying, formations, factions, specialty, radius } from '../roster.js';
+import { large, flying, formations, factions, specialty, radius } from '../roster.js';
 import { createPolicy } from '../agents/policy.js';
 import { field } from '../agents/field.js';
 import { playback } from '../web/playback.js';
@@ -141,7 +141,7 @@ function checkPositions(frame, land, poses) {
       }
     for (const v of frame.units)
       if (!radius[v.kind]) {
-        const gap = ['hq', 'factory'].includes(v.kind) ? 1.5 : 0.5;
+        const gap = large(v) ? 1.5 : 0.5;
         assert(
           Math.max(Math.abs(u.x - v.x), Math.abs(u.y - v.y)) >= r + gap - 0.0001,
           'building collision ' + u.id + ' at ' + frame.tick,
@@ -278,7 +278,7 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
         ],
         {
           cwd: dir,
-          env: { ...process.env, FACTIONS: 'shell,array', BATTLEFIELD: 'basin', REPLAY: 'Relay' },
+          env: { ...process.env, FACTIONS: 'shell,array', BATTLEFIELD: 'rift', REPLAY: 'Relay' },
           encoding: 'utf8',
         },
       ),
@@ -408,7 +408,11 @@ test('all six recorded matches exactly reproduce live orders, intelligence, book
             assert.equal(at(eye).team, gun.team);
             if (eye.relay) {
               effects.add('relay');
-              assert.equal(at(eye.relay).kind, 'drone');
+              const relay = at(eye.relay);
+              assert(['drone', 'iris', 'weaver'].includes(relay.kind));
+              assert.notEqual(relay.id, eye.id);
+              if (relay.kind === 'weaver')
+                assert(!relay.resin && g.clear(eye, relay) && g.clear(relay, log.cross));
               assert.equal(at(eye.relay).team, gun.team);
             }
           }

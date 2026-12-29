@@ -1,6 +1,6 @@
 import { lineStudy } from './line-study.js';
 import { HZ } from '../../engine.js';
-import { fighter, mobile, industry } from '../../roster.js';
+import { fighter, mobile, industry, airfield } from '../../roster.js';
 import { advanceMotion, ease, recoil, sampleMotion } from '../kinematics.js';
 import { poseActor } from '../pose.js';
 
@@ -25,9 +25,9 @@ export function specimen(a, u, remove, models) {
   const still = advanceMotion(null, u, 0);
   const k = u.kind;
   function pose(time, mode = 'idle', completion = 1) {
-    if (mode === 'line' && k === 'factory') {
+    if ((mode === 'line' && k === 'factory') || (airfield(k) && (mode === 'action' || mode === 'line'))) {
       production ??= lineStudy(a, models, u);
-      production.pose(time, completion);
+      production.pose(time, mode === 'action' ? siteProgress(time) : completion);
       return;
     }
     if (production) {
@@ -75,7 +75,10 @@ export function specimen(a, u, remove, models) {
       const age = phase - 1.83;
       // Keep the trajectory continuous through the loop boundary.
       const sway = Math.sin(time * 1.17);
-      if (fighter(k) || ['turret', 'bastion', 'lens', 'snare', 'hq'].includes(k)) {
+      if (
+        fighter(k) ||
+        ['turret', 'bastion', 'lens', 'snare', 'hq', 'halo', 'anemone', 'flakpost'].includes(k)
+      ) {
         const flak = k === 'flak';
         const shot = flak ? (time % 0.33) - 0.17 : age;
         p.aim = p.hull + sway * (k === 'bulwark' ? 0.09 : 0.42);

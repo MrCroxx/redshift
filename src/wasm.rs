@@ -250,8 +250,11 @@ pub extern "C" fn projects() -> *const f32 {
     OUT.with(|o| {
         let mut a = o.borrow_mut();
         a.clear();
-        for (cost, rare, time) in research::PROJECTS {
+        for (index, (cost, rare, time)) in research::PROJECTS.into_iter().enumerate() {
             a.extend([cost as f32, rare as f32, time as f32]);
+            for f in [HUMAN, SHELL, ARRAY] {
+                a.push(research::host(f, index + 1) as f32);
+            }
         }
         a.as_ptr()
     })
@@ -264,6 +267,10 @@ pub extern "C" fn catalog(f: usize) -> *const f32 {
         a.clear();
         for k in 0..COUNT {
             let d = profile(f, k);
+            let (radius2, damage, friendly) = burst(k)
+                .or_else(|| chain(k).map(|(r, d)| (r, d, false)))
+                .unwrap_or_default();
+            let design = research::required_design(k);
             a.extend([
                 allowed(f, k) as u8 as f32,
                 d.hp as f32,
@@ -285,25 +292,28 @@ pub extern "C" fn catalog(f: usize) -> *const f32 {
                 scans(k) as f32,
                 impact_bonus(k, HQ) as f32,
                 impact_bonus(k, TRUCK) as f32,
-                match k {
-                    ARC => ARC_RADIUS,
-                    SPITTER => BURST_RADIUS,
-                    MORTAR => MORTAR_RADIUS,
-                    _ => 0.,
+                radius2,
+                damage as f32,
+                coating(k) as f32,
+                if design == 0 {
+                    0.
+                } else {
+                    (design.trailing_zeros() + 1) as f32
                 },
-                match k {
-                    ARC => ARC_DAMAGE,
-                    SPITTER => BURST_DAMAGE,
-                    MORTAR => MORTAR_DAMAGE,
-                    _ => 0,
-                } as f32,
-                if k == SNARE { SNARE_TICKS as f32 } else { 0. },
-                final_design(k) as u8 as f32,
                 if k == BORER { BORER_PATCH as f32 } else { 0. },
-                if k == DRIVER { DRIVER_LOCK as f32 } else { 0. },
+                lock_damage(k) as f32,
             ]);
             let (range, hit, pen, cycle) = anti_air(k).unwrap_or_default();
-            a.extend([range, hit as f32, pen as f32, cycle as f32]);
+            a.extend([
+                range,
+                hit as f32,
+                pen as f32,
+                cycle as f32,
+                friendly as u8 as f32,
+                indirect(k) as u8 as f32,
+                chain(k).is_some() as u8 as f32,
+                producer(k).map_or(-1., |p| p as f32),
+            ]);
         }
         a.as_ptr()
     })

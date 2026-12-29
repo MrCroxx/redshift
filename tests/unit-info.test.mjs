@@ -73,7 +73,7 @@ test('every field guide entry has a live card, and identified opponents disclose
       assert.deepEqual(enemy, unitInfo(g, { hidden: true }, u));
       n++;
     }
-  assert.equal(n, 56);
+  assert.equal(n, 92);
 });
 
 test('the card follows the paid construction clock, debuffs, cross-fixes and actual weapon modes', () => {

@@ -1,4 +1,6 @@
 import { describeRoster, forceReport, reference } from './field-guide.js';
+import { projectName, projectEffect } from './lexicon.js';
+import { scoutBook } from './intelligence.js';
 import { signals, passive, sweep } from './sensors.js';
 import { acoustics, propagation } from './acoustics.js';
 import {
@@ -8,6 +10,7 @@ import {
   factions,
   technology,
   industry,
+  branches,
   flying as airborne,
 } from './roster.js';
 export { kinds };
@@ -129,17 +132,29 @@ export function engine(bytes, options, { compactFog = false } = {}) {
       sortedCut: w.sorted_cut_ticks(),
     }),
   };
-  const catalog = describeRoster(readCatalog(w));
   const projectPtr = w.projects();
-  const projectStats = new Float32Array(w.memory.buffer, projectPtr, technology.length * 3);
+  const projectStats = new Float32Array(w.memory.buffer, projectPtr, technology.length * 6);
   const projects = Object.fromEntries(
     technology.map((name, i) => {
-      const [price, rare, time] = projectStats.subarray(i * 3, i * 3 + 3);
-      return [name, { price, rare, time }];
+      const [price, rare, time, ...hosts] = projectStats.subarray(i * 6, i * 6 + 6);
+      const byFaction = Object.fromEntries(factions.map((f, j) => [f, kinds[hosts[j]]]));
+      const requiresAny = ['mastery', 'ballistics'].includes(name)
+        ? technology.slice(0, 5)
+        : name === 'dispersion'
+          ? ['armour']
+          : null;
+      const notesByFaction = Object.fromEntries(
+        factions.map((f) => [f, { name: projectName(name, f), effect: projectEffect(name, f) }]),
+      );
+      return [
+        name,
+        { price, rare, time, byFaction, notesByFaction, ...(requiresAny && { requiresAny }) },
+      ];
     }),
   );
+  const catalog = describeRoster(readCatalog(w), projects);
   const guideRules = {
-    version: 3,
+    version: 4,
     capacity: w.capacity(),
     units: { time: 'tick', distance: 'tile', speed: 'tile/s' },
     reference,
@@ -152,8 +167,30 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     vision: { highGround: 2.5, uphill: -1.75 },
     crossfire: { spacing: 3, angle: 30, uplink: 7, relay: 11 },
     industry,
+    branches,
+    flightDeck: {
+      exit: 'vertical',
+      separateQueue: true,
+      capacity: 5,
+      requiresGroundBaseForSurvival: true,
+    },
     expedite: { by: 'factory', precision: w.expedite_price(), extraWork: 1, refundable: false },
     research: {
+      serial: true,
+      avionics: { airSpeed: 1.1 },
+      payload: { unlocks: Object.fromEntries(factions.map((f) => [f, branches[f].bomber])) },
+      survey: { scoutSight: 1.5, signalRange: 3 },
+      filter: { rejectMimic: true, jammedScan: 'layer' },
+      ballistics: { unlocks: Object.fromEntries(factions.map((f) => [f, branches[f].siege])) },
+      composite: { buildingArmour: 1 },
+      logistics: { loadedSpeed: 1.18 },
+      interception: { antiAirRange: 0.85, antiAirDamage: 2 },
+      adaptation: {
+        human: { repair: 13 },
+        shell: { coverRange: 4.2, drain: 9 },
+        array: { mobileBearing: ['guard', 'kite', 'weaver'] },
+      },
+      dispersion: { secondaryFactor: 2 / 3 },
       sorting: { cut: mining.sortedCut },
       mastery: {
         requiresCompleted: 1,
@@ -381,6 +418,10 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     return [hq.x, hq.y];
   });
   const impulses = [];
+  const makeBooks = () =>
+    teams.map((team) => scoutBook({ team, hz: HZ, map: { width: W, height: H, bases: homes } }));
+  let scouts = makeBooks();
+  let outlook = teams.map(() => []);
   // A visible host ID would reveal how many unseen units were manufactured
   // before it. Assign a stable local identifier on first optical contact.
   // Advance these books even when replaying orders without calling observe().
@@ -420,6 +461,8 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     prev = state();
     startBooks();
     intel = teams.map(() => []);
+    scouts = makeBooks();
+    outlook = teams.map(() => []);
   }
   function step() {
     w.step();
@@ -457,16 +500,25 @@ export function engine(bytes, options, { compactFog = false } = {}) {
     });
     impulses.length = 0;
     prev = frame;
+    // Only redacted public contacts enter the analysis. Advance even when
+    // a replay viewer skips observations or prefetches several turns.
+    if (setup)
+      outlook = teams.map((team) => {
+        const fog = grid(w.fog(team));
+        return scouts[team]({
+          tick,
+          contacts: intel[team],
+          enemies: visibleEnemies(team, frame.units, fog),
+          fog,
+          active: freeForAll ? frame.active : undefined,
+        });
+      });
   }
-  function observe(team, frame, feedback = []) {
+  function visibleEnemies(team, units, fog) {
     if (!teams.includes(team)) throw new RangeError('Invalid team');
-    const { tick, units, mats, fine } = frame,
-      fog = grid(w.fog(team));
-    const own = units.filter((u) => u.team === team);
-    // Non-decision inspection (debug frame or final score) must never
-    // allocate a permanent identifier in a later decision snapshot.
+    // Keep a stable book for non-decision inspection as well.
     let preview = firstTrack + books[team].size;
-    const enemies = sightings(team, units, fog).map(
+    return sightings(team, units, fog).map(
       ({
         id,
         kind,
@@ -501,6 +553,13 @@ export function engine(bytes, options, { compactFog = false } = {}) {
         ...(faction === 'shell' && { vacant }),
       }),
     );
+  }
+  function observe(team, frame, feedback = []) {
+    if (!teams.includes(team)) throw new RangeError('Invalid team');
+    const { tick, units, mats, fine } = frame,
+      fog = grid(w.fog(team));
+    const own = units.filter((u) => u.team === team);
+    const enemies = visibleEnemies(team, units, fog);
     return {
       team,
       faction: sides[team],
@@ -508,6 +567,7 @@ export function engine(bytes, options, { compactFog = false } = {}) {
       ...(setup && {
         rescue: frame.rescue[team],
         tech: [...frame.tech[team]],
+        outlook: outlook[team].map((r) => ({ ...r })),
         strength: forceReport(catalog, team, frame.tech[team], own, enemies),
       }),
       tick,
