@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Redshift · 兵种与建筑</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
+main{max-width:880px;margin:auto;--r:var(--radius,9px);--line:var(--border,GrayText);--muted:color-mix(in srgb,var(--foreground,CanvasText) 74%,var(--background,Canvas));font-variant-numeric:tabular-nums}
+button{font:inherit;cursor:pointer;color:inherit;background:transparent;padding:0;border:0}
+button:focus-visible{outline:2px solid var(--ring,Highlight);outline-offset:2px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;border-bottom:1px solid var(--line)}
+nav button{padding:8px;color:var(--muted);border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{border-color:var(--ink);color:inherit;font-weight:650}
+#catalog{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:13px 0}
+#catalog button{border-radius:var(--r);border:1px solid var(--line);overflow:hidden;line-height:2;font-size:13px;white-space:nowrap}
+#catalog button:hover{background:var(--secondary,ButtonFace)}
+#catalog button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink);font-weight:650}
+.crop{display:block;position:relative;overflow:hidden;aspect-ratio:3/2;background:var(--secondary,ButtonFace)}
+.crop img{position:absolute;width:var(--size);height:auto;max-width:none;left:var(--x);top:var(--y);pointer-events:none}
+article{display:grid;grid-template-columns:48% 1fr;gap:17px;align-items:center}
+#hero{border-radius:var(--r)}
+h2{margin:2px 0;font-size:21px;letter-spacing:.02em;line-height:1.4}
+small,footer{font-size:12px;color:var(--muted)}
+#tag{letter-spacing:.05em}
+#stats{display:flex;gap:9px 15px;flex-wrap:wrap;font-size:13px;margin:7px 0 9px}
+#stats strong{font-family:var(--font-mono,monospace);font-size:14px}
+#stats span{white-space:nowrap}
+p{margin:5px 0}
+#answer{font-size:13px;color:var(--muted)}
+footer{border-top:1px solid var(--line);margin-top:14px;padding-top:9px;display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap}
+@media(max-width:600px){article{grid-template-columns:1fr;gap:9px}#catalog{grid-template-columns:repeat(3,1fr);gap:7px}#hero{width:100%;max-width:405px;margin:auto}h2{font-size:19px}#stats{margin:4px 0 6px}}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="选择文明"></nav>
+<div id="catalog" role="group" aria-label="选择兵种或建筑"></div>
+<article aria-live="polite">
+<div id="hero"></div>
+<div>
+<small id="tag"></small><h2 id="name"></h2>
+<div id="stats"></div>
+<p id="action"></p>
+<p id="answer"></p>
+</div>
+</article>
+<footer><span>概念设定 0.1　·　点击缩略图切换，切换文明保留栏位</span><span>造价按组计，工时不含行军</span></footer>
+</main>
+<template id="photos"><img src="art/roster-01.png" alt=""><img src="art/roster-02.png" alt=""><img src="art/direct-fire.png" alt="直射车"></template>
+<script>
+// 图号、行号、名称、定位、材料、精材、秒、解锁、特性、应对
+const roster=[
+ [
+ [3,0,'直射车','装甲 · 反重甲',60,0,'20','基础','常规滑膛炮，炮塔可独立跟踪，停车开火。穿透 2 点护甲。研究支撑架后可花 6 秒架设，改用有友伤的范围炮击。','贴近它的射击死角，逼它收起支腿。'],
+ [1,2,'警戒班','步兵 · 对地对空',60,0,'20','基础','四人按一组指挥。沿坡步行时可开火，连射适合拦截轻装目标和低空飞行器。每发独立扣甲。','让重甲单位顶住火力，迫使步兵撤出坡口。'],
+ [2,1,'工程车','运输 · 抢修',60,0,'20','基础','近矿每 15 秒交付 15 材料。也可带 24 材料的备件，停车 8 秒，让一辆失能战车以 60% 耐久归队。','趁吊臂展开切入，或先彻底摧毁失能底盘。'],
+ [2,2,'校射机','空中 · 目标指示',75,15,'25','火力 II','无武装。持续观察背坡目标，供已架设的火炮越岭曲射。机组转移后，炮车仍能使用自己的直接射界。','开火前驱离校射机，已出膛的炮弹仍会命中。'],
+ [1,0,'采区平台','建筑 · 资源',180,20,'30','扩张','建在陆上矿带，处理主矿与精材。吊车下的装卸口负责接收两条次脉的货物。每座平台最多配两条线。','盯住卸货口前的最后一个弯道，截击满载车。'],
+ [2,0,'装配车间','建筑 · 生产',120,10,'30','采区内增建','14 秒造底盘，再用 6 秒装炮。看到对方空军后，装配前还能把这单改为同价近防车。','等对方锁定模块，再转移主攻方向。']
+ ],
+ [
+ [1,1,'重壳','装甲 · 正面掩护',120,15,'35','筑防 I','展开后壳板挡住正面直射，侧后仍暴露。筑防 II 可花 8 秒卸下壳板作掩体，内架随队撤离。','让它先展开，再从侧翼切入或越岭炮击。'],
+ [1,2,'锥壳射手','轻装 · 对地对空',60,0,'20','基础','锥壳收拢时移动，停步探出射具。乘员能用 3 秒弃壳，另一名乘员花 5 秒接手，旧伤保留。','卡住空壳，切断换乘路线。'],
+ [2,1,'采集壳','采集 · 近战护卫',60,0,'20','基础','在次脉每秒增产 1 材料。花 18 材料和 6 秒改作近战护卫。改装立即停采，回工坊卸装需 8 秒。','佯攻逼出护卫，再去另一处矿区。'],
+ [2,2,'运壳翼','空中 · 短程转运',75,15,'25','迁移 II','无武装。一次跨岭转运两名乘员或一副空轻壳。先在背坡留好壳，再把乘员送过去。','控制降落区，击破尚未有人接管的壳。'],
+ [1,0,'潮池','建筑 · 资源',180,20,'30','扩张','在陆地建循环池，用矿粉培育壳板。两侧连接采集壳工作区。矿区被袭时，采集者可以直接在原地改装。','守住回工坊的路线，让离矿的护卫延迟复产。'],
+ [2,0,'育壳工坊','建筑 · 生产',120,10,'30','采区内增建','育壳槽与轮值室同时准备，封舱口另需 5 秒。普通射手首组 20 秒，材料充足后每 15 秒一组。','在重壳占用育壳槽的 30 秒里压上。']
+ ],
+ [
+ [1,1,'扇形观测站','移动支援 · 远距观测',90,10,'25','观测 I · 试验','无武装。展开后可沿扇面提供一个观测角，让一台前线节点回矿。多个薄片仍只算一个角度。','从背坡逼近，让它收拢天线重新部署。'],
+ [2,1,'导轨炮','远射 · 对地对空',60,0,'12–20','基础','近距离可独立直瞄，远射需停车校准。两处观测方向相差至少 45° 时，校准从 6 秒缩至 3 秒。','利用岩壁挡掉一侧观测，或贴近集火。'],
+ [1,2,'测量节点','增产 · 制造 · 前哨',60,0,'20','基础','每台独立调度。留矿每秒增产 1 材料，进厂每秒加 1 制造进度，上山展开可参与交叉观测。','节点调往高地时，抢它失去增产的窗口。'],
+ [2,2,'中继翼','空中 · 通信',75,15,'25','观测 I','无武装。跨过断崖转发观测信号，自己不算第二视角。山体依旧能挡住直射。','切断回传，迫使远射阵地恢复单点瞄准。'],
+ [2,0,'基准站','建筑 · 资源',180,20,'30','扩张','圆盘下方接入主矿和精材井。两个近矿插位与第一座制造台相邻，节点可以就地换接。','逼节点离开矿区，再拖长交战。'],
+ [1,0,'制造台','建筑 · 生产',120,10,'30','采区内增建','标准订单需 60 进度。每秒基础 3 点，最多接两台节点，单组依次需 20、15、12 秒。','等对手把存料用完，再发动第二次进攻。']
+ ]
+];
+const labels=['人类','寄居种','阵列'],tones=['var(--chart-1,#bd6542)','var(--chart-2,#368e8a)','var(--chart-3,#b88d39)'];
+const by=id=>document.getElementById(id);
+const nav=document.querySelector('nav'), list=by('catalog');
+let faction=0,slot=0;
+function crop(item){
+ const cell=document.createElement('span');
+ cell.className='crop';
+ // Frame each concept independently; the two source sheets stay untouched.
+ const frames=[
+   [[257,164,506],[768,175,503],[1281,167,500]],
+   [[260,501,514],[763,488,502],[1269,482,534]],
+   [[261,843,522],[765,838,536],[1269,844,534]],
+   [[258,161,497],[757,160,495],[1290,157,492]],
+   [[243,488,485],[728,488,520],[1287,484,510]],
+   [[239,820,478],[757,835,561],[1300,813,472]]
+ ];
+ const [x,y,w]=item[0]===3 ? [768,512,1536] : frames[(item[0]-1)*3+item[1]][faction];
+ cell.style.setProperty('--size',153600/w+'%');
+ cell.style.setProperty('--x',(50-100*x/w)+'%');
+ cell.style.setProperty('--y',(50-150*y/w)+'%');
+ cell.append(by('photos').content.children[item[0]-1].cloneNode());
+ return cell;
+}
+function choose(i){
+ slot=i;
+ const item=roster[faction][slot];
+ const [,,name,role,m,p,seconds,unlock,action,answer]=item;
+ [...list.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',String(j===slot)));
+ by('hero').replaceChildren(crop(item));
+ by('hero').style.overflow='hidden';
+ by('tag').textContent=role+'　/　'+unlock;
+ by('name').textContent=name;
+ by('stats').innerHTML='<span><strong>'+m+'</strong> 材料</span><span><strong>'+p+'</strong> 精材</span><span><strong>'+seconds+'</strong> 秒</span>';
+ by('action').textContent=action;
+ by('answer').textContent='应对　'+answer;
+}
+function switchTo(i){
+ faction=i;
+ document.querySelector('main').style.setProperty('--ink',tones[i]);
+ [...nav.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',String(j===i)));
+ list.replaceChildren();
+ roster[faction].forEach((item,j)=>{
+   const btn=document.createElement('button');
+   btn.append(crop(item),item[2]);
+   btn.onclick=()=>choose(j);
+   list.append(btn);
+ });
+ choose(slot);
+}
+labels.forEach((label,i)=>{
+ const btn=document.createElement('button');
+ btn.textContent=label;
+ btn.onclick=()=>switchTo(i);
+ nav.append(btn);
+});
+switchTo(0);
+</script>
+</body></html>

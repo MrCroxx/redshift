@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第六泵站 · 山脊背后</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#eef1f4;font:14px/1.5 system-ui,sans-serif}
+main{max-width:1280px;margin:auto;overflow:hidden;border-radius:8px;color:#e7edf5}
+section{position:relative;isolation:isolate;overflow:hidden}
+img{display:block;width:100%;aspect-ratio:1672/941;object-fit:cover}
+.layer{position:absolute;inset:0;pointer-events:none}
+#unknown{background:linear-gradient(102deg,transparent 45%,#07152633 56%,#071326bb 77%,#0814257a),radial-gradient(ellipse 21% 37% at 88% 52%,#0d1c30 0%,#122239 49%,transparent 80%);backdrop-filter:blur(4px) saturate(.34);mask-image:linear-gradient(107deg,transparent 44%,black 72%)}
+#far{background:linear-gradient(104deg,#081629ed 10%,#0c1c32df 38%,transparent 66%);backdrop-filter:blur(13px) saturate(.3);mask-image:linear-gradient(104deg,black 44%,transparent 65%)}
+svg.layer{width:100%;height:100%}
+#vignette{background:linear-gradient(180deg,#050915c9,transparent 25%,transparent 74%,#060b13cc);box-shadow:inset 0 0 60px #0004}
+header,footer,nav,#views,.caption{display:flex;align-items:center}
+header,footer{position:absolute;left:3%;right:3%;justify-content:space-between}
+header{top:4%}footer{bottom:4%}
+h1{font-size:clamp(14px,2vw,23px);font-weight:550;letter-spacing:.08em;margin:0;text-shadow:0 1px 8px #000}
+small,em{font:10px ui-monospace,monospace;letter-spacing:.14em;color:#ddc19c}
+em{color:#b6c6d9}
+button{font:inherit;cursor:pointer;border:0;background:none;color:#b9c3ce;padding:6px 12px;white-space:nowrap;border-radius:4px}
+button[aria-pressed=true],button:hover{background:#384554;color:white}
+#views{font-size:12px;background:#080f18e8;padding:3px;border:1px solid #ffffff2b;border-radius:6px}
+#views button[aria-pressed=true]{background:#425265}
+#views button:nth-child(1)[aria-pressed=true]{background:#a44824}
+#views button:nth-child(3)[aria-pressed=true]{background:#166688}
+#scope{position:absolute;left:84%;top:51%;width:29%;height:35%;transform:translate(-50%,-50%);border:1.5px dashed currentColor;border-radius:50%;color:#ffd08b;background:radial-gradient(#eca15419,transparent 70%);display:grid;place-content:center}
+#scope.scan{width:22%;height:25%;color:#97e6ff;border-style:solid}
+#scope.memory{width:38%;height:44%;color:#bccbdd;opacity:.77;border-style:dotted}
+#scope span{background:#060e18c7;letter-spacing:.05em;border-radius:3px;padding:4px 8px;font-size:12px;font-weight:550;text-align:center}
+#scope span:before{content:'◇　'}
+#scope.scan span:before{content:'◈　'}
+#pips{position:absolute;inset:0}
+#pips i{position:absolute;width:10px;height:8px;background:#78daff;clip-path:polygon(0 0,100% 0,50% 100%)}
+#pips i:first-child{left:87%;top:38%}#pips i:last-child{left:82%;top:48%}
+nav{padding:12px 16px 6px;gap:6px;background:#101821}
+nav button{flex:1;background:#1c2632;padding:8px 4px;border:1px solid #e4f1ff0c;font-size:13px}
+nav button[aria-pressed=true]{background:#3b3126;border-color:#ddb06d92;color:#ffda9e}
+.caption{background:#101821;padding:10px 18px 17px;gap:16px;min-height:70px}
+strong{color:#f9d49d;white-space:nowrap;font-weight:550}
+p{margin:0;font-size:13px;color:#c1ceda}
+[hidden]{display:none!important}
+@media(max-width:580px){header{top:6px}#views button{font-size:10px;padding:4px 6px}small,em{font-size:8px}h1{font-size:12px}nav{gap:3px;padding:7px 6px 4px}nav button{font-size:11px;padding:8px 1px}.caption{display:block;padding:7px 12px 14px;min-height:94px}p{font-size:12px;margin-top:4px}#scope span{font-size:10px;padding:2px}#scope span:before,#scope.scan span:before{content:''}}
+</style>
+<div><main>
+<section>
+<img alt="橙方采矿基地和山脊后的蓝方车队" src="art/rear-raid.png">
+<div class="layer" id="unknown"></div>
+<div class="layer" id="far" hidden></div>
+<svg class="layer" viewBox="0 0 1672 941" preserveAspectRatio="none"><filter id="cloud"><feTurbulence type="fractalNoise" seed="21" baseFrequency=".005 .01" numOctaves="5"/><feColorMatrix values="0 0 0 0 .54  0 0 0 0 .67  0 0 0 0 .82  .23 .2 .22 0 -.22"/></filter><rect width="100%" height="100%" filter="url(#cloud)" opacity=".48"/></svg>
+<div class="layer" id="vignette"></div>
+<div id="scope"><span></span></div><div id="pips" hidden><i></i><i></i></div>
+<header><h1>山脊背后</h1><div id="views"><button>橙方情报</button><button>全知</button><button>蓝方情报</button></div></header>
+<footer><small>REDSHIFT　/　06</small><em>观战美术推演</em></footer>
+</section>
+<nav><button>隐蔽</button><button>监听</button><button>交叉验证</button><button>扫描</button><button>目视</button><button>失联</button></nav>
+<div class="caption"><strong></strong><p></p></div>
+</main></div>
+<script>
+const info=[
+ ['','','没有报告','两辆车静默慢行。山脊挡住视线，监听点也没有收到动静。此时没有预警。'],
+ ['未知动静','','能确定有动静','一个监听点收到了信号。圆圈是可能区域，无法判断兵种、数量或真伪。'],
+ ['重型信号','','重型特征','两个相隔至少三格的监听点得出一致判断。可能是装甲车队，也可能是诱饵。'],
+ ['车辆','scan','确认类别','侦察机消耗一次扫描，回报车辆特征。敌方也可能截获扫描源。仍不能指定目标开火。'],
+ ['','','目视两辆直射车','侦察机越过山脊，拿到两辆车的编号与坐标。现在可以指定其中一辆集火。'],
+ ['旧信号','memory','线索已过时','这是扫描后两秒的另一种结果。没有新报告，误差范围扩大，旧线索在四秒后淡出。']
+];
+if(self!==top)document.body.style.background='#101821';
+let eye=0,stage=2;
+const $=s=>document.querySelector(s),buttons=s=>[...document.querySelectorAll(s+' button')];
+function show(){
+ const [tag,style,head,body]=info[stage];
+ $('#unknown').hidden=eye!==0||stage===4;
+ $('#far').hidden=eye!==2;
+ $('#scope').hidden=eye!==0||!tag;
+ $('#scope').className=style;
+ $('#scope span').textContent=tag;
+ $('#pips').hidden=eye!==0||stage!==4;
+ $('strong').textContent=eye===0?head:eye===1?'全知观众':'蓝方 · 进攻方';
+ $('p').textContent=eye===0?body:eye===1?'右侧有两辆直射车。切到橙方情报，比较防守方能拿到哪些证据。':'蓝方知道己方两辆车的位置。山脊挡住了矿区，蓝方也看不到橙方收到的监听报告。';
+ for(const [k,v] of [['#views',eye],['nav',stage]])buttons(k).forEach((b,i)=>b.setAttribute('aria-pressed',i===v));
+}
+buttons('#views').forEach((b,i)=>b.onclick=()=>{eye=i;show()});
+buttons('nav').forEach((b,i)=>b.onclick=()=>{stage=i;eye=0;show()});show();
+</script></html>

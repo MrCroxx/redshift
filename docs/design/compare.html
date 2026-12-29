@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Redshift · 战场情报</title>
+<style>
+body{margin:0;font:13px system-ui}
+.bar{display:flex;align-items:center;gap:3px;margin:0 0 9px}
+button{cursor:pointer;font:inherit;border:1px solid #8998ad45;background:transparent;color:inherit;border-radius:5px;padding:6px 14px}
+button[aria-pressed=true]{background:#253341;color:#fff;border-color:#55687a}
+iframe{display:block;background:#101821;width:100%;border:0;border-radius:8px}
+#concept{height:calc(56.28vw + 129px)}
+#match{height:clamp(480px,66vw,900px)}
+[hidden]{display:none}
+@media(max-width:580px){.bar{font-size:12px}button{padding:6px 10px}#concept{height:calc(56.28vw + 146px)}}
+</style>
+<div>
+<div class="bar"><button aria-pressed="true">美术推演</button><button aria-pressed="false">实机回放　08s → 11s</button></div>
+<iframe title="山脊背后的情报推演" id="concept" src="intelligence.html"></iframe>
+<iframe title="第六泵站实时渲染回放" id="match" allowfullscreen hidden></iframe>
+</div>
+<script>
+const [art,live]=document.querySelectorAll('iframe');
+const tabs=document.querySelectorAll('button');
+tabs.forEach((btn,i)=>btn.onclick=()=>{
+ art.hidden=!!i;live.hidden=!i;
+ tabs.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+ if(i&&!live.dataset.started){
+  live.dataset.started='1';
+  live.src='../../index.html#80';
+ }
+});
+</script></html>
